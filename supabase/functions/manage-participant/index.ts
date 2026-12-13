@@ -1,0 +1,405 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const BUCKET = "memory-media";
+
+const consentColumns: Record<string, string> = {
+  gallery: "consent_gallery",
+  contact: "consent_contact",
+  directory: "consent_directory",
+  common_gallery: "consent_common_gallery",
+};
+
+function response(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+function cleanText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value.trim();
+  if (!cleaned || cleaned.length > maxLength) return null;
+  return cleaned;
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function clientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  const connecting = request.headers.get("cf-connecting-ip");
+  return forwarded?.split(",")[0]?.trim() || connecting || "unknown";
+}
+
+// deno-lint-ignore no-explicit-any
+async function findParticipant(supabase: any, code: unknown, token: unknown) {
+  if (typeof code !== "string" || !/^SAWA-[A-HJ-NP-Z2-9]{6}$/.test(code)) {
+    return null;
+  }
+  if (typeof token !== "string" || !/^sawa_mt_[A-Za-z0-9_-]{32}$/.test(token)) {
+    return null;
+  }
+  const hash = await sha256Hex(token);
+  const { data } = await supabase
+    .from("participants")
+    .select("*")
+    .eq("participant_code", code)
+    .eq("manage_token_hash", hash)
+    .maybeSingle();
+  return data || null;
+}
+
+// deno-lint-ignore no-explicit-any
+function publicProfile(me: any) {
+  return {
+    participant_code: me.participant_code,
+    participant_type: me.participant_type,
+    name: me.full_name,
+    campus: me.campus,
+    level: me.level,
+    stream: me.stream,
+    batch: me.cohort,
+    role: me.role,
+    department: me.department,
+    phone: me.phone,
+    instagram: me.instagram,
+    identity: { title: me.identity_title, message: me.identity_message },
+    consents: {
+      gallery: me.consent_gallery,
+      contact: me.consent_contact,
+      directory: me.consent_directory,
+      common_gallery: me.consent_common_gallery,
+    },
+    status: me.status,
+    created_at: me.created_at,
+  };
+}
+
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+  if (request.method !== "POST") {
+    return response({ error: "Method not allowed." }, 405);
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) {
+    return response({ error: "Server configuration is incomplete." }, 500);
+  }
+
+  const supabase = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const rateKey = `manage:${await sha256Hex(clientIp(request))}`;
+  const { data: allowed, error: rateError } = await supabase.rpc(
+    "allow_action_attempt",
+    { p_rate_key: rateKey, p_max: 120 },
+  );
+  if (rateError) {
+    console.error("Rate-limit check failed:", rateError.message);
+    return response({ error: "This service is temporarily unavailable." }, 503);
+  }
+  if (allowed !== true) {
+    return response({ error: "Too many requests. Please try again later." }, 429);
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await request.json();
+  } catch {
+    return response({ error: "Invalid JSON request." }, 400);
+  }
+
+  const me = await findParticipant(supabase, body.participant_code, body.manage_token);
+  if (!me) {
+    return response({ error: "We couldn't verify your participant code and token." }, 401);
+  }
+  if (me.status === "deleted") {
+    return response({ error: "This registration has been deleted." }, 410);
+  }
+
+  const action = String(body.action || "");
+  const nowIso = new Date().toISOString();
+
+  // ---------- LOOKUP / MY MEMORIES ----------
+  if (action === "lookup" || action === "my_memories") {
+    const { data: portrait } = await supabase
+      .from("media")
+      .select("id, storage_path, moderation_status, rejection_reason, created_at")
+      .eq("participant_id", me.id)
+      .in("purpose", ["portrait", "staff_portrait"])
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    let portraitInfo = null;
+    if (portrait) {
+      const { data: signed } = await supabase.storage
+        .from(BUCKET)
+        .createSignedUrl(portrait.storage_path, 900);
+      portraitInfo = {
+        media_id: portrait.id,
+        moderation_status: portrait.moderation_status,
+        rejection_reason: portrait.rejection_reason,
+        photo_url: signed?.signedURL || null,
+        uploaded_at: portrait.created_at,
+      };
+    }
+
+    const { data: deletionRequest } = await supabase
+      .from("deletion_requests")
+      .select("id, status, requested_at")
+      .eq("participant_id", me.id)
+      .order("requested_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    return response({
+      success: true,
+      profile: publicProfile(me),
+      portrait: portraitInfo,
+      deletion_request: deletionRequest || null,
+    });
+  }
+
+  // ---------- UPDATE CONSENTS ----------
+  if (action === "update_consents") {
+    if (me.status === "deletion_requested") {
+      return response({ error: "A deletion request is in progress. Cancel it first." }, 409);
+    }
+
+    const consents = body.consents;
+    if (typeof consents !== "object" || consents === null) {
+      return response({ error: "Please provide consent choices." }, 400);
+    }
+
+    // deno-lint-ignore no-explicit-any
+    const updates: Record<string, any> = {};
+    const events: Array<Record<string, unknown>> = [];
+
+    for (const [key, column] of Object.entries(consentColumns)) {
+      // deno-lint-ignore no-explicit-any
+      const value = (consents as any)[key];
+      if (typeof value !== "boolean") continue;
+      if (value === me[column]) continue;
+
+      if (key === "common_gallery" && value === true && !me.instagram) {
+        return response(
+          { error: "Add your Instagram username first (My details), then enable the Common Gallery." },
+          400,
+        );
+      }
+
+      updates[column] = value;
+      updates[`${column}_at`] = value ? nowIso : null;
+      events.push({ participant_id: me.id, consent_type: key, granted: value });
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return response({ success: true, consents: publicProfile(me).consents, changed: 0 });
+    }
+
+    const { error: updateError } = await supabase
+      .from("participants")
+      .update(updates)
+      .eq("id", me.id);
+
+    if (updateError) {
+      console.error("Consent update failed:", updateError.message);
+      return response({ error: "Couldn't update your choices. Please try again." }, 500);
+    }
+
+    const { error: eventError } = await supabase.from("consent_events").insert(events);
+    if (eventError) console.error("Consent event logging failed:", eventError.message);
+
+    const { data: fresh } = await supabase
+      .from("participants")
+      .select("*")
+      .eq("id", me.id)
+      .single();
+
+    return response({
+      success: true,
+      consents: publicProfile(fresh).consents,
+      changed: events.length,
+    });
+  }
+
+  // ---------- UPDATE CONTACT DETAILS ----------
+  if (action === "update_profile") {
+    if (me.status === "deletion_requested") {
+      return response({ error: "A deletion request is in progress. Cancel it first." }, 409);
+    }
+
+    // deno-lint-ignore no-explicit-any
+    const updates: Record<string, any> = {};
+    const events: Array<Record<string, unknown>> = [];
+
+    if ("phone" in body) {
+      const phone = body.phone == null || body.phone === "" ? null : cleanText(body.phone, 20);
+      if (body.phone != null && body.phone !== "" && phone === null) {
+        return response({ error: "Please check your phone number." }, 400);
+      }
+      if (phone && !/^\+?[0-9\s\-()]{7,20}$/.test(phone)) {
+        return response({ error: "Please enter a valid phone number." }, 400);
+      }
+      updates.phone = phone;
+    }
+
+    if ("instagram" in body) {
+      const raw = body.instagram == null || body.instagram === "" ? null : cleanText(body.instagram, 30);
+      if (body.instagram != null && body.instagram !== "" && raw === null) {
+        return response({ error: "Please check your Instagram username." }, 400);
+      }
+      const instagram = raw?.replace(/^@/, "") || null;
+      if (instagram && !/^[A-Za-z0-9._]+$/.test(instagram)) {
+        return response({ error: "Please enter a valid Instagram username." }, 400);
+      }
+      updates.instagram = instagram;
+
+      // Removing Instagram must also withdraw Common Gallery consent.
+      if (!instagram && me.consent_common_gallery) {
+        updates.consent_common_gallery = false;
+        updates.consent_common_gallery_at = null;
+        events.push({ participant_id: me.id, consent_type: "common_gallery", granted: false });
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return response({ success: true, changed: 0 });
+    }
+
+    const { error: updateError } = await supabase
+      .from("participants")
+      .update(updates)
+      .eq("id", me.id);
+    if (updateError) {
+      console.error("Profile update failed:", updateError.message);
+      return response({ error: "Couldn't update your details. Please try again." }, 500);
+    }
+
+    if (events.length > 0) {
+      const { error: eventError } = await supabase.from("consent_events").insert(events);
+      if (eventError) console.error("Consent event logging failed:", eventError.message);
+    }
+
+    return response({ success: true, changed: Object.keys(updates).length });
+  }
+
+  // ---------- REQUEST DELETION ----------
+  if (action === "request_deletion") {
+    if (me.status === "deletion_requested") {
+      return response({
+        success: true,
+        message: "Your deletion request is already being processed.",
+      });
+    }
+
+    const reason = body.reason == null ? null : cleanText(body.reason, 500);
+
+    // Privacy-first: leave all public surfaces immediately.
+    // deno-lint-ignore no-explicit-any
+    const updates: Record<string, any> = {
+      status: "deletion_requested",
+      deletion_requested_at: nowIso,
+    };
+    const events: Array<Record<string, unknown>> = [];
+    if (me.consent_common_gallery) {
+      updates.consent_common_gallery = false;
+      updates.consent_common_gallery_at = null;
+      events.push({ participant_id: me.id, consent_type: "common_gallery", granted: false });
+    }
+    if (me.consent_directory) {
+      updates.consent_directory = false;
+      updates.consent_directory_at = null;
+      events.push({ participant_id: me.id, consent_type: "directory", granted: false });
+    }
+
+    const { error: updateError } = await supabase
+      .from("participants")
+      .update(updates)
+      .eq("id", me.id);
+    if (updateError) {
+      console.error("Deletion status update failed:", updateError.message);
+      return response({ error: "Couldn't start your deletion request. Please try again." }, 500);
+    }
+
+    if (events.length > 0) {
+      const { error: eventError } = await supabase.from("consent_events").insert(events);
+      if (eventError) console.error("Consent event logging failed:", eventError.message);
+    }
+
+    const { error: requestError } = await supabase.from("deletion_requests").insert({
+      participant_id: me.id,
+      reason,
+    });
+    if (requestError) {
+      console.error("Deletion request insert failed:", requestError.message);
+      return response({ error: "Couldn't record your request. Please try again." }, 500);
+    }
+
+    return response({
+      success: true,
+      message: "Your deletion request was received. You have been removed from public galleries immediately.",
+    });
+  }
+
+  // ---------- CANCEL DELETION ----------
+  if (action === "cancel_deletion") {
+    if (me.status !== "deletion_requested") {
+      return response({ error: "There is no active deletion request." }, 400);
+    }
+
+    const { data: pending } = await supabase
+      .from("deletion_requests")
+      .select("id")
+      .eq("participant_id", me.id)
+      .eq("status", "pending")
+      .maybeSingle();
+
+    if (!pending) {
+      return response({ error: "Your request is already being processed and can no longer be cancelled here." }, 409);
+    }
+
+    const { error: cancelError } = await supabase
+      .from("deletion_requests")
+      .update({ status: "cancelled", processed_at: nowIso })
+      .eq("id", pending.id);
+    if (cancelError) {
+      console.error("Deletion cancel failed:", cancelError.message);
+      return response({ error: "Couldn't cancel your request. Please try again." }, 500);
+    }
+
+    const { error: statusError } = await supabase
+      .from("participants")
+      .update({ status: "active", deletion_requested_at: null })
+      .eq("id", me.id);
+    if (statusError) {
+      console.error("Status restore failed:", statusError.message);
+      return response({ error: "Couldn't restore your registration. Please contact the team." }, 500);
+    }
+
+    return response({
+      success: true,
+      message: "Your deletion request was cancelled. Public visibility stays off until you re-enable it.",
+    });
+  }
+
+  return response({ error: "Unknown action." }, 400);
+});
