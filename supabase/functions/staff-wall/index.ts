@@ -65,21 +65,25 @@ Deno.serve(async (request) => {
   // ---------- LIST APPROVED MESSAGES ----------
   if (action === "list") {
     const limit = Math.min(Math.max(Number(body.limit) || 30, 1), 50);
-    const staffCode = typeof body.staff_code === "string" ? body.staff_code : null;
-    if (staffCode && !/^SAWA-[A-HJ-NP-Z2-9]{6}$/.test(staffCode)) {
-      return response({ error: "Invalid staff participant ID." }, 400);
+    const staffDirectoryId = typeof body.staff_directory_id === "string"
+      ? body.staff_directory_id
+      : null;
+    if (staffDirectoryId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(staffDirectoryId)) {
+      return response({ error: "Invalid staff directory reference." }, 400);
     }
 
     let query = supabase
       .from("staff_messages")
       .select(
-        "author_name, message, created_at, participants!inner(full_name, campus, role, participant_code)",
+        "author_name, message, created_at, participants!inner(full_name, campus, role, status, consent_directory)",
       )
       .eq("status", "approved")
+      .eq("participants.status", "active")
+      .eq("participants.consent_directory", true)
       .order("created_at", { ascending: false })
       .limit(limit);
 
-    if (staffCode) query = query.eq("participants.participant_code", staffCode);
+    if (staffDirectoryId) query = query.eq("participants.public_directory_id", staffDirectoryId);
 
     const { data, error } = await query;
     if (error) {
@@ -95,7 +99,6 @@ Deno.serve(async (request) => {
       staff_name: row.participants.full_name,
       staff_campus: row.participants.campus,
       staff_role: row.participants.role,
-      staff_code: row.participants.participant_code,
     }));
 
     return response({ success: true, items });
@@ -105,7 +108,7 @@ Deno.serve(async (request) => {
   if (action === "staff_directory") {
     const { data, error } = await supabase
       .from("participants")
-      .select("participant_code, full_name, campus, role")
+      .select("public_directory_id, full_name, campus, role")
       .eq("participant_type", "Staff")
       .eq("status", "active")
       .eq("consent_directory", true)
@@ -119,7 +122,7 @@ Deno.serve(async (request) => {
 
     // deno-lint-ignore no-explicit-any
     const items = (data || []).map((row: any) => ({
-      participant_code: row.participant_code,
+      directory_id: row.public_directory_id,
       name: row.full_name,
       campus: row.campus,
       role: row.role,
@@ -145,25 +148,26 @@ Deno.serve(async (request) => {
 
     const authorName = cleanText(body.author_name, 80);
     const message = cleanText(body.message, 500);
-    const staffCode = cleanText(body.staff_code, 12);
+    const staffDirectoryId = cleanText(body.staff_directory_id, 36);
 
     if (!authorName || !message) {
       return response({ error: "Please add your name and a message." }, 400);
     }
-    if (!staffCode || !/^SAWA-[A-HJ-NP-Z2-9]{6}$/.test(staffCode)) {
+    if (!staffDirectoryId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(staffDirectoryId)) {
       return response({ error: "Please choose a staff member to appreciate." }, 400);
     }
 
     const { data: staff } = await supabase
       .from("participants")
       .select("id")
-      .eq("participant_code", staffCode)
+      .eq("public_directory_id", staffDirectoryId)
       .eq("participant_type", "Staff")
       .eq("status", "active")
+      .eq("consent_directory", true)
       .maybeSingle();
 
     if (!staff) {
-      return response({ error: "That staff member wasn't found." }, 404);
+      return response({ error: "That staff member is no longer listed." }, 404);
     }
 
     const { error: insertError } = await supabase.from("staff_messages").insert({
