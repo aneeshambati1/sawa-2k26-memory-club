@@ -1,0 +1,35 @@
+.reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity .7s var(--ease-out), transform .7s var(--ease-out);
+}
+
+.reveal.is-visible { opacity: 1; transform: translateY(0); }
+
+.words .word {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  padding-bottom: .08em;
+}
+
+.words .word-inner {
+  display: inline-block;
+  transform: translateY(120%);
+  transition: transform .8s var(--ease-out);
+}
+
+.words.is-revealed .word-inner { transform: translateY(0); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: .001s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001s !important;
+  }
+  .reveal { opacity: 1; transform: none; }
+  .words .word-inner { transform: none; }
+  .marquee-track { animation: none; }
+  .fluid--a, .fluid--b, .fluid-thread path, .keepsake-art, .stats-dot { animation: none; }
+}
