@@ -17,21 +17,21 @@ if (!configured) {
 }
 
 /* ---------- CONSTANTS ---------- */
-const BRAND = {
-  years: "2025 — 2027",
-  tagline: "Four campuses. A thousand stories. Zero chance we're forgetting this."
-};
+const BRAND = { years: "2025 — 2027" };
 const LOGO_PATH = "/assets/brand/unacademy-symbol.svg";
 const CAMPUSES = ["Benz Circle", "HT Line", "Novotel", "Edupugallu"];
+const STAFF_ROLES = ["Teaching Faculty", "Management", "Administration", "Support Staff", "Other"];
 const COHORTS = {
   Junior: { MPC: ["NRG", "Mains", "Advanced"], BiPC: ["NRG", "Mains", "Advanced"] },
   Senior: { MPC: ["NRG", "Mains", "Advanced"], BiPC: ["NRG", "Mains", "Advanced"] },
-  "Long Term": {
-    MPC: ["MPC Long Term"],
-    BiPC: ["Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"]
-  }
+  "Long Term": { MPC: ["MPC Long Term"], BiPC: ["Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"] }
 };
-const SECTIONS = [
+const ALL_BATCHES = ["NRG", "Mains", "Advanced", "MPC Long Term", "Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"];
+const CODE_RE = /^SAWA-[A-HJ-NP-Z2-9]{6}$/;
+const TOKEN_RE = /^sawa_mt_[A-Za-z0-9_-]{32}$/;
+const PHONE_RE = /^\+?[0-9\s\-()]{7,20}$/;
+
+const STUDENT_SECTIONS = [
   { id: "sec-you", label: "You" },
   { id: "sec-batch", label: "Your batch" },
   { id: "sec-contact", label: "Optional bits" },
@@ -41,28 +41,39 @@ const SECTIONS = [
 
 /* ---------- UTILITIES ---------- */
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function esc(value = "") {
-  return String(value).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;"
-  })[c]);
+function esc(v = "") {
+  return String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[c]);
 }
-
 function orNull(raw) {
   const t = String(raw ?? "").trim();
   return t === "" ? null : t;
 }
-
 function opts(list, placeholder) {
-  return `<option value="">${placeholder}</option>` +
-    list.map((i) => `<option value="${esc(i)}">${esc(i)}</option>`).join("");
+  return `<option value="">${placeholder}</option>` + list.map((i) => `<option value="${esc(i)}">${esc(i)}</option>`).join("");
+}
+function fmtDate(iso) {
+  try { return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }); }
+  catch { return ""; }
+}
+function downloadText(filename, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+async function copyText(text, label) {
+  try { await navigator.clipboard.writeText(text); toast(`${label} copied.`, "success", 2200); }
+  catch { toast("Couldn't copy automatically — please select and copy it manually.", "error", 4000); }
 }
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
-/* ---------- SESSION (code + token only, tab-scoped) ---------- */
+/* ---------- SESSION ---------- */
 const SESSION_KEY = "sawa.session";
-
 function saveSession(code, token) {
   try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ code, token })); } catch { /* unavailable */ }
 }
@@ -74,13 +85,10 @@ function loadSession() {
     return p && typeof p.code === "string" && typeof p.token === "string" ? p : null;
   } catch { return null; }
 }
-function clearSession() {
-  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* unavailable */ }
-}
+function clearSession() { try { sessionStorage.removeItem(SESSION_KEY); } catch { /* unavailable */ } }
 
 /* ---------- TOASTS ---------- */
 let toastRegion = null;
-
 function toast(message, tone = "info", ms = 4200) {
   if (!toastRegion) {
     toastRegion = document.createElement("div");
@@ -160,25 +168,31 @@ const api = {
   gallery: (params) => invoke("public-gallery", params),
   stats: async () => {
     if (!configured) return null;
-    try { return (await invoke("public-gallery", { type: "stats" }))?.stats ?? null; }
-    catch { return null; }
+    try { return (await invoke("public-gallery", { type: "stats" }))?.stats ?? null; } catch { return null; }
   },
-  manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest })
+  manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
+  staffWall: (payload) => invoke("staff-wall", payload),
+  createGroup: ({ code, token, file, caption, codes }) => {
+    const fd = new FormData();
+    fd.append("participant_code", code);
+    fd.append("manage_token", token);
+    fd.append("photo", file);
+    fd.append("caption", caption || "");
+    fd.append("codes", JSON.stringify(codes || []));
+    return invokeForm("group-photos", fd);
+  },
+  group: ({ code, token, ...rest }) => invoke("group-photos", { participant_code: code, manage_token: token, ...rest })
 };
 
 /* ---------- MOTION ---------- */
 let revealObserver = null;
-
 function initReveals(root) {
   const els = root.querySelectorAll(".reveal");
   if (reduced()) { els.forEach((e) => e.classList.add("is-visible")); return; }
   if (revealObserver) revealObserver.disconnect();
   revealObserver = new IntersectionObserver((entries) => {
     entries.forEach((en) => {
-      if (en.isIntersecting) {
-        en.target.classList.add("is-visible");
-        revealObserver.unobserve(en.target);
-      }
+      if (en.isIntersecting) { en.target.classList.add("is-visible"); revealObserver.unobserve(en.target); }
     });
   }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
   els.forEach((e) => revealObserver.observe(e));
@@ -219,7 +233,6 @@ function countUp(el, target, duration = 1200) {
 let parallaxItems = [];
 let parallaxReady = false;
 let parallaxRaf = null;
-
 function initParallax(root) {
   parallaxItems = Array.from(root.querySelectorAll("[data-depth]"));
   if (reduced() || !matchMedia("(pointer: fine)").matches || parallaxReady) return;
@@ -239,6 +252,14 @@ function initParallax(root) {
   }, { passive: true });
 }
 
+function wireImages(scope) {
+  scope.querySelectorAll(".tile-photo img, .memory-thumb img, .invite-thumb img").forEach((img) => {
+    const show = () => img.classList.add("is-loaded");
+    if (img.complete && img.naturalWidth) show();
+    else { img.addEventListener("load", show, { once: true }); img.addEventListener("error", show, { once: true }); }
+  });
+}
+
 /* ---------- ART ---------- */
 const ART = {
   polaroid: `<svg viewBox="0 0 80 92" class="keepsake-art" aria-hidden="true"><rect x="6" y="10" width="68" height="78" rx="6" fill="#FFFDF7" stroke="rgba(67,56,47,.16)"/><rect x="14" y="18" width="52" height="50" rx="3" fill="#F2CDD3"/><circle cx="34" cy="38" r="8" fill="#C4838F" opacity=".55"/><path d="M14 60 L30 48 L44 58 L56 46 L66 54 L66 68 L14 68 Z" fill="#E9DCC8"/><rect x="26" y="2" width="28" height="10" rx="2" fill="#F5EBDD" transform="rotate(-4 40 7)"/></svg>`,
@@ -251,7 +272,10 @@ const ART = {
   gallery: `<svg viewBox="0 0 72 52" aria-hidden="true"><rect x="8" y="12" width="34" height="30" rx="4" fill="#F2CDD3" transform="rotate(-5 25 27)"/><rect x="32" y="10" width="34" height="30" rx="4" fill="#E9DCC8" transform="rotate(4 49 25)"/><rect x="22" y="16" width="30" height="26" rx="4" fill="#FFFDF7" stroke="rgba(67,56,47,.16)"/></svg>`,
   star: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 8 C34 22 42 30 56 32 C42 34 34 42 32 56 C30 42 22 34 8 32 C22 30 30 22 32 8 Z" fill="#C4838F" opacity=".7"/><circle cx="32" cy="32" r="4" fill="#FFFDF7"/></svg>`,
   seal: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 C13 9 15 11 21 12 C15 13 13 15 12 21 C11 15 9 13 3 12 C9 11 11 9 12 3 Z" fill="#FFF3F0" opacity=".92"/></svg>`,
-  ig: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2"/><circle cx="17.5" cy="6.5" r="1.3" fill="currentColor"/></svg>`
+  ig: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2"/><circle cx="17.5" cy="6.5" r="1.3" fill="currentColor"/></svg>`,
+  crest: `<svg viewBox="0 0 64 64" class="dossier-seal" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="#C9A46A" stroke-width="1.2"/><circle cx="32" cy="32" r="24" fill="none" stroke="#C9A46A" stroke-width=".7" opacity=".6"/><path d="M22 44 C14 34 16 22 26 16" fill="none" stroke="#9DB29B" stroke-width="2" stroke-linecap="round"/><path d="M42 44 C50 34 48 22 38 16" fill="none" stroke="#9DB29B" stroke-width="2" stroke-linecap="round"/><path d="M32 20 C33 27 36 30 43 31 C36 32 33 35 32 42 C31 35 28 32 21 31 C28 30 31 27 32 20 Z" fill="#C9A46A" opacity=".85"/></svg>`,
+  crestSmall: `<svg viewBox="0 0 64 64" class="recognition-seal" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="#A9814F" stroke-width="1.2"/><path d="M22 44 C14 34 16 22 26 16" fill="none" stroke="#9DB29B" stroke-width="2" stroke-linecap="round"/><path d="M42 44 C50 34 48 22 38 16" fill="none" stroke="#9DB29B" stroke-width="2" stroke-linecap="round"/><path d="M32 20 C33 27 36 30 43 31 C36 32 33 35 32 42 C31 35 28 32 21 31 C28 30 31 27 32 20 Z" fill="#A9814F" opacity=".8"/></svg>`,
+  portrait: `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="6" width="48" height="52" rx="2" fill="#FAF7F0" stroke="rgba(169,129,79,.5)"/><rect x="14" y="12" width="36" height="34" fill="#DCE3D6"/><path d="M14 40 L26 30 L36 36 L46 26 L50 30 L50 46 L14 46 Z" fill="#B9C6B4"/><circle cx="27" cy="22" r="4" fill="#9DB29B"/></svg>`
 };
 
 /* ---------- FLUID BACKGROUND ---------- */
@@ -261,15 +285,11 @@ function mountFluid() {
   stage.setAttribute("aria-hidden", "true");
   stage.innerHTML = `
     <svg class="fluid fluid--a" viewBox="0 0 600 600" focusable="false">
-      <defs><radialGradient id="sawaA" cx="35%" cy="35%" r="78%">
-        <stop class="stop-a1" offset="0%"/><stop class="stop-a2" offset="100%"/>
-      </radialGradient></defs>
+      <defs><radialGradient id="sawaA" cx="35%" cy="35%" r="78%"><stop class="stop-a1" offset="0%"/><stop class="stop-a2" offset="100%"/></radialGradient></defs>
       <path fill="url(#sawaA)" d="M300 52 C424 34 546 128 552 252 C558 376 470 476 348 514 C226 552 104 500 62 388 C20 276 84 136 196 84 C230 68 264 58 300 52 Z"/>
     </svg>
     <svg class="fluid fluid--b" viewBox="0 0 600 600" focusable="false">
-      <defs><radialGradient id="sawaB" cx="62%" cy="38%" r="80%">
-        <stop class="stop-b1" offset="0%"/><stop class="stop-b2" offset="100%"/>
-      </radialGradient></defs>
+      <defs><radialGradient id="sawaB" cx="62%" cy="38%" r="80%"><stop class="stop-b1" offset="0%"/><stop class="stop-b2" offset="100%"/></radialGradient></defs>
       <path fill="url(#sawaB)" d="M310 70 C430 96 540 190 528 316 C516 442 402 532 280 522 C158 512 60 420 66 296 C72 172 190 44 310 70 Z"/>
     </svg>
     <svg class="fluid-thread" viewBox="0 0 1200 800" preserveAspectRatio="none" focusable="false">
@@ -279,7 +299,7 @@ function mountFluid() {
   document.body.prepend(stage);
 }
 
-/* ---------- BRAND + FOOTER ---------- */
+/* ---------- BRAND / FOOTER / NAV ---------- */
 function brandMark() {
   const wrap = document.createElement("div");
   wrap.className = "brand-mark";
@@ -304,9 +324,10 @@ function buildFooter() {
   nav.className = "footer-nav";
   nav.setAttribute("aria-label", "Footer");
   nav.innerHTML = `
-    <a href="#/gallery">Common Gallery</a>
+    <a href="#/gallery">Galleries</a>
+    <a href="#/groups">Group Photos</a>
+    <a href="#/staff-wall">Appreciation Wall</a>
     <a href="#/memories">My Memories</a>
-    <a href="#/faculty">Faculty &amp; Staff</a>
     <a href="#/admin">Admin</a>`;
   f.appendChild(nav);
   const note = document.createElement("p");
@@ -320,12 +341,12 @@ function buildFooter() {
   return f;
 }
 
-/* ---------- NAV ---------- */
 const NAV_LINKS = [
   { path: "/", label: "Home" },
-  { path: "/gallery", label: "Gallery" },
-  { path: "/memories", label: "My Memories" },
-  { path: "/faculty", label: "Faculty" }
+  { path: "/gallery", label: "Galleries" },
+  { path: "/groups", label: "Groups" },
+  { path: "/staff-wall", label: "Staff Wall" },
+  { path: "/memories", label: "My Memories" }
 ];
 
 function buildNav() {
@@ -341,9 +362,8 @@ function buildNav() {
 }
 
 function syncNav(path) {
-  document.querySelectorAll("[data-nav]").forEach((a) => {
-    a.classList.toggle("is-active", a.dataset.nav === path);
-  });
+  const base = path.startsWith("/student") ? "/student" : path.startsWith("/faculty") ? "/faculty" : path;
+  document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("is-active", a.dataset.nav === base));
 }
 
 /* ---------- ROUTER ---------- */
@@ -354,7 +374,7 @@ let pageCleanup = null;
 
 function route(path, handler, meta = {}) { routes.set(path, { handler, meta }); }
 function currentPath() { return location.hash.replace(/^#/, "") || "/"; }
-function navigate(path) { if (currentPath() !== path) location.hash = path; }
+function navigate(path) { if (currentPath() !== path) location.hash = path; else renderRoute(); }
 
 async function renderRoute() {
   const path = currentPath();
@@ -369,10 +389,7 @@ async function renderRoute() {
 
   if (!reduced() && outlet.childElementCount) {
     try {
-      await outlet.animate(
-        [{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(10px)" }],
-        { duration: 140, easing: "ease-in" }
-      ).finished;
+      await outlet.animate([{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(10px)" }], { duration: 140, easing: "ease-in" }).finished;
     } catch { /* interrupted */ }
   }
 
@@ -382,31 +399,29 @@ async function renderRoute() {
 
   if (!reduced()) {
     try {
-      outlet.animate(
-        [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "translateY(0)" }],
-        { duration: 320, easing: "cubic-bezier(.2,.7,.2,1)" }
-      );
+      outlet.animate([{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "translateY(0)" }], { duration: 320, easing: "cubic-bezier(.2,.7,.2,1)" });
     } catch { /* interrupted */ }
   }
 }
 
-/* ---------- PHOTO ENVELOPE ---------- */
-function createPhotoEnvelope() {
+/* ---------- PHOTO PICKER ---------- */
+function createPhotoPicker({ variant = "student" } = {}) {
   const ACCEPT = ["image/jpeg", "image/png", "image/webp"];
   const MAX = 5 * 1024 * 1024;
+  const formal = variant === "faculty";
   let file = null;
   let url = null;
 
   const root = document.createElement("div");
-  root.className = "envelope";
+  root.className = "envelope" + (formal ? " envelope--formal" : "");
   root.dataset.state = "empty";
   root.innerHTML = `
     <div class="envelope-flap" aria-hidden="true"></div>
     <div class="envelope-body"><div class="envelope-inner">
       <div class="envelope-empty" data-p="empty">
-        ${ART.sleeve}
-        <p class="envelope-title">Slip a photo into your memory sleeve</p>
-        <p class="envelope-hint">JPG, PNG or WebP · up to 5 MB · completely optional</p>
+        ${formal ? ART.portrait : ART.sleeve}
+        <p class="envelope-title">${formal ? "Add a portrait for the staff gallery" : "Slip a photo into your memory sleeve"}</p>
+        <p class="envelope-hint">JPG, PNG or WebP · up to 5 MB · optional</p>
         <div class="envelope-actions">
           <button type="button" class="btn btn--soft" data-act="device">Choose from device</button>
           <button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>
@@ -420,13 +435,13 @@ function createPhotoEnvelope() {
         <div class="envelope-bar">
           <span class="envelope-filename" data-p="name"></span>
           <div class="envelope-bar-actions">
-            <button type="button" class="link-btn" data-act="retake">Retake</button>
+            <button type="button" class="link-btn" data-act="retake">Replace</button>
             <button type="button" class="link-btn link-btn--danger" data-act="remove">Remove</button>
           </div>
         </div>
       </div>
       <div class="envelope-busy" data-p="busy" hidden>
-        <span class="spinner spinner--dark" aria-hidden="true"></span><span>Sealing your photo into the club…</span>
+        <span class="spinner spinner--dark" aria-hidden="true"></span><span>Sending your photo…</span>
       </div>
       <p class="envelope-error" data-p="err" role="alert"></p>
     </div></div>
@@ -445,14 +460,12 @@ function createPhotoEnvelope() {
   };
 
   const size = (b) => b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`;
-
   function state(s) {
     root.dataset.state = s;
     p.empty.hidden = s !== "empty";
     p.preview.hidden = s !== "preview";
     p.busy.hidden = s !== "busy";
   }
-
   function revoke() { if (url) { URL.revokeObjectURL(url); url = null; } }
 
   function pick(f) {
@@ -483,7 +496,6 @@ function createPhotoEnvelope() {
 
   p.device.addEventListener("change", (e) => pick(e.target.files?.[0]));
   p.camera.addEventListener("change", (e) => pick(e.target.files?.[0]));
-
   root.addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
@@ -496,6 +508,7 @@ function createPhotoEnvelope() {
   return {
     element: root,
     getFile: () => file,
+    clear: reset,
     setBusy: (b) => state(b ? "busy" : (file ? "preview" : "empty")),
     destroy: revoke
   };
@@ -536,6 +549,28 @@ function createIdentityCard({ title, message, name, campus, batch, code, photoUr
   return card;
 }
 
+/* ---------- RECOGNITION CERTIFICATE ---------- */
+function createRecognition({ name, role, department, campus, code, photoUrl }) {
+  const el = document.createElement("article");
+  el.className = "recognition";
+  el.setAttribute("aria-label", "Certificate of recognition");
+  el.innerHTML = `
+    <div class="recognition-foil" aria-hidden="true"></div>
+    ${ART.crestSmall}
+    <div class="recognition-photo">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" />` : ART.portrait}</div>
+    <p class="recognition-eyebrow">IN RECOGNITION OF</p>
+    <h2 class="recognition-name">${esc(name)}</h2>
+    <p class="recognition-role">${esc([role, department].filter(Boolean).join(" · "))}</p>
+    <div class="recognition-rule" aria-hidden="true"></div>
+    <p class="recognition-copy">For the patience, the extra hours and the quiet belief in students that never appears on a timetable. SAWA 2K26 remembers the people who made it possible.</p>
+    <footer class="recognition-foot">
+      <span>${esc(campus)}</span>
+      <span>${esc(code)}</span>
+      <span>${BRAND.years}</span>
+    </footer>`;
+  return el;
+}
+
 /* ---------- POUCH ---------- */
 function createPouch() {
   const wrap = document.createElement("div");
@@ -561,23 +596,19 @@ function createPouch() {
 async function playPouch({ card, pouch, onDone }) {
   const done = () => { if (typeof onDone === "function") onDone(); };
   if (!card || !pouch) { done(); return; }
-
   if (reduced()) {
     pouch.show(); pouch.close(); pouch.seal();
     card.classList.add("is-stowed");
     done(); return;
   }
-
   pouch.show();
   await wait(400);
   pouch.open();
   await wait(540);
-
   const c = card.getBoundingClientRect();
   const p = pouch.pouch.getBoundingClientRect();
   const dx = (p.left + p.width / 2) - (c.left + c.width / 2);
   const dy = (p.top + p.height / 2) - (c.top + c.height / 2);
-
   card.style.transformOrigin = "center center";
   card.style.zIndex = "1";
   try {
@@ -587,7 +618,6 @@ async function playPouch({ card, pouch, onDone }) {
       { transform: `translate(${dx}px, ${dy}px) scale(.34) rotate(-8deg)`, opacity: 0 }
     ], { duration: 1150, easing: "cubic-bezier(.4,.05,.3,1)" }).finished;
   } catch { /* interrupted */ }
-
   card.classList.add("is-stowed");
   card.style.transform = "";
   card.style.zIndex = "";
@@ -597,6 +627,177 @@ async function playPouch({ card, pouch, onDone }) {
   pouch.seal();
   await wait(380);
   done();
+}
+
+/* ---------- SHARED: PASS PANEL ---------- */
+function passPanelHTML({ code, token, heading, blurb }) {
+  return `
+  <section class="panel reveal">
+    <h3>${esc(heading)}</h3>
+    <p>${esc(blurb)}</p>
+    <div class="pass-row">
+      <div><span class="pass-label">PARTICIPANT ID · SHAREABLE</span><span class="pass-value">${esc(code)}</span></div>
+      <div class="pass-actions"><button type="button" class="link-btn" data-copy="code">Copy ID</button></div>
+    </div>
+    <div class="pass-row">
+      <div style="min-width:0;flex:1"><span class="pass-label">SECRET TOKEN · PRIVATE</span>
+      <span class="pass-value pass-value--token" data-token-text data-shown="false">••••••••••••••••••••••••••••</span></div>
+      <div class="pass-actions">
+        <button type="button" class="link-btn" data-reveal-token>Reveal</button>
+        <button type="button" class="link-btn" data-copy="token">Copy</button>
+      </div>
+    </div>
+    <div class="pass-actions" style="margin-top:6px"><button type="button" class="btn btn--soft" data-download-pass>Download my pass</button></div>
+    <p class="pass-warning">Save the pass now. The secret token lives only in this browser tab and is never emailed to you. Close the tab without saving it and you'll need the fest team to restore access.</p>
+  </section>`;
+}
+
+function wirePassPanel(root, { code, token, profileLines, filename }) {
+  root.querySelector('[data-copy="code"]')?.addEventListener("click", () => copyText(code, "Participant ID"));
+  root.querySelector('[data-copy="token"]')?.addEventListener("click", () => copyText(token, "Secret token"));
+  const text = root.querySelector("[data-token-text]");
+  const btn = root.querySelector("[data-reveal-token]");
+  btn?.addEventListener("click", () => {
+    const shown = text.dataset.shown === "true";
+    text.dataset.shown = shown ? "false" : "true";
+    text.textContent = shown ? "••••••••••••••••••••••••••••" : token;
+    btn.textContent = shown ? "Reveal" : "Hide";
+  });
+  root.querySelector("[data-download-pass]")?.addEventListener("click", () => {
+    downloadText(filename, [
+      "SAWA 2K26 — THE MEMORY CLUB", "Your memory pass", "================================",
+      ...profileLines, "",
+      `Secret token:    ${token}`, "",
+      "Keep this file private. The participant ID is public and can be shared",
+      "so friends can link you in group photos. The secret token is yours only —",
+      "it unlocks your photo, your permissions and your deletion request.", "",
+      BRAND.years
+    ].join("\n"));
+    toast("Pass downloaded. Keep it somewhere safe.", "success", 4000);
+  });
+}
+
+/* ---------- SHARED: GATE ---------- */
+function renderGate(root, returnPath) {
+  root.innerHTML = `
+  <div class="page">
+    <div class="page-head">
+      <p class="eyebrow reveal">YOUR PRIVATE KEY</p>
+      <h1 class="page-title reveal">Open your <em>shelf.</em></h1>
+      <p class="page-sub reveal">Enter the participant ID and secret token from your memory pass. Nothing here is stored beyond this browser tab.</p>
+    </div>
+    <form class="panel gate reveal" id="gate">
+      <div class="field" data-field="code">
+        <label class="field-label" for="g-code">Participant ID</label>
+        <input class="input" id="g-code" name="code" placeholder="SAWA-7K29P" maxlength="12" autocapitalize="characters" />
+        <p class="error-text" data-error="code"></p>
+      </div>
+      <div class="field" data-field="token">
+        <label class="field-label" for="g-token">Secret token</label>
+        <input class="input" id="g-token" name="token" placeholder="sawa_mt_…" autocomplete="off" />
+        <p class="error-text" data-error="token"></p>
+      </div>
+      <p class="form-error" id="gateError" role="alert"></p>
+      <button class="btn-submit" type="submit" id="gateBtn"><span id="gateLabel">Open my shelf</span></button>
+      <p class="submit-note">Lost your pass? The fest team can verify you and restore access.</p>
+    </form>
+  </div>`;
+
+  const form = root.querySelector("#gate");
+  const btn = root.querySelector("#gateBtn");
+  const label = root.querySelector("#gateLabel");
+  const errEl = root.querySelector("#gateError");
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errEl.textContent = "";
+    root.querySelectorAll(".error-text").forEach((x) => { x.textContent = ""; });
+    root.querySelectorAll(".field.has-error").forEach((x) => x.classList.remove("has-error"));
+
+    const code = root.querySelector("#g-code").value.trim().toUpperCase();
+    const token = root.querySelector("#g-token").value.trim();
+    let bad = false;
+    if (!CODE_RE.test(code)) {
+      root.querySelector('[data-error="code"]').textContent = "Format looks like SAWA-7K29P.";
+      root.querySelector('[data-field="code"]').classList.add("has-error");
+      bad = true;
+    }
+    if (!TOKEN_RE.test(token)) {
+      root.querySelector('[data-error="token"]').textContent = "Paste the full secret token from your pass.";
+      root.querySelector('[data-field="token"]').classList.add("has-error");
+      bad = true;
+    }
+    if (bad) return;
+
+    btn.disabled = true;
+    label.textContent = "Opening…";
+    try {
+      await api.manage({ code, token, action: "lookup" });
+      saveSession(code, token);
+      navigate(returnPath);
+    } catch (err) {
+      errEl.textContent = err.message;
+      btn.disabled = false;
+      label.textContent = "Open my shelf";
+    }
+  });
+
+  initReveals(root);
+}
+
+/* ---------- SHARED: FORM HELPERS ---------- */
+function formHelpers(root, form) {
+  const formError = root.querySelector("#formError");
+  function clearErrors() {
+    if (formError) formError.textContent = "";
+    root.querySelectorAll(".error-text").forEach((e) => { e.textContent = ""; });
+    root.querySelectorAll(".field.has-error").forEach((e) => e.classList.remove("has-error"));
+  }
+  function fieldError(name, msg) {
+    const t = root.querySelector(`[data-error="${name}"]`);
+    if (t) t.textContent = msg;
+    root.querySelector(`[data-field="${name}"]`)?.classList.add("has-error");
+  }
+  function focusFirst(name) {
+    const f = root.querySelector(`[data-field="${name}"]`);
+    f?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+    f?.querySelector("input, select, textarea")?.focus({ preventScroll: true });
+  }
+  function syncSwitches() {
+    root.querySelectorAll(".consent-item").forEach((item) => {
+      const input = item.querySelector('input[type="checkbox"]');
+      if (!input) return;
+      item.classList.toggle("is-on", input.checked);
+      item.classList.toggle("is-disabled", input.disabled);
+    });
+  }
+  function busy(btn, labelEl, b, text, idle) {
+    btn.disabled = b || !configured;
+    labelEl.textContent = b ? text : idle;
+    const spin = btn.querySelector(".spinner");
+    if (b && !spin) {
+      const s = document.createElement("span");
+      s.className = "spinner";
+      btn.prepend(s);
+    } else if (!b && spin) spin.remove();
+  }
+  root.querySelectorAll('input[type="checkbox"]').forEach((i) => i.addEventListener("change", syncSwitches));
+  syncSwitches();
+  return { formError, clearErrors, fieldError, focusFirst, syncSwitches, busy };
+}
+
+function railObserver(root, sections) {
+  const stepEls = new Map(Array.from(root.querySelectorAll("[data-step]")).map((e) => [e.dataset.step, e]));
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => {
+      if (!en.isIntersecting) return;
+      stepEls.forEach((e) => e.classList.remove("is-active"));
+      stepEls.get(en.target.id)?.classList.add("is-active");
+    });
+  }, { rootMargin: "-25% 0px -60% 0px", threshold: 0 });
+  sections.forEach((s) => { const el = root.querySelector(`#${s.id}`); if (el) io.observe(el); });
+  stepEls.get(sections[0]?.id)?.classList.add("is-active");
+  return io;
 }
 
 /* ---------- PAGE: WELCOME ---------- */
@@ -654,7 +855,11 @@ function renderWelcome(root) {
           <p>Opt in, and your name, campus, batch and Instagram become a door for your batchmates to find you. Opt out, and you're invisible. Your call, always.</p>
         </article>
       </div>
-      <div class="load-more" style="margin-top:36px"><a class="btn btn--primary" href="#/gallery">Open the Common Gallery</a></div>
+      <div class="next-grid reveal" style="margin-top:40px">
+        <a class="next-link" href="#/gallery"><strong>Galleries</strong><span>Students, staff, campuses, batches and fest days.</span></a>
+        <a class="next-link" href="#/groups"><strong>Group photos</strong><span>One photo, many stories — everyone approves their place.</span></a>
+        <a class="next-link" href="#/staff-wall"><strong>Appreciation wall</strong><span>Notes of thanks for the people who made it possible.</span></a>
+      </div>
     </section>
   </div>`;
 
@@ -669,18 +874,14 @@ function renderWelcome(root) {
     if (s && s.total > 0) {
       el.innerHTML = `<strong id="statsCount">0</strong>&nbsp;memories already inside`;
       countUp(root.querySelector("#statsCount"), s.total);
-    } else if (s) {
-      el.textContent = "The album is open — be the first memory.";
-    } else {
-      el.textContent = "The album opens soon.";
-    }
+    } else if (s) el.textContent = "The album is open — be the first memory.";
+    else el.textContent = "The album opens soon.";
   });
 }
 
 /* ---------- PAGE: STUDENT REGISTER ---------- */
 function renderStudentRegister(root) {
   const mountedAt = Date.now();
-
   root.innerHTML = `
   <div class="page">
     <div class="page-head">
@@ -688,34 +889,27 @@ function renderStudentRegister(root) {
       <h1 class="page-title reveal">Let's make it <em>official.</em></h1>
       <p class="page-sub reveal">Five little minutes. Then the club hands you a title you didn't choose, and a photo sleeve with your name on it.</p>
     </div>
-
-    ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> This form is live, but nothing can be saved until Supabase keys are added to a <code>.env</code> file in the project root and the dev server is restarted. Nothing is faked in the meantime.</p>`}
-
+    ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> This form is live, but nothing can be saved until Supabase keys are added to a <code>.env</code> file in the project root and the dev server is restarted.</p>`}
     <div class="form-layout">
       <aside class="step-rail" aria-label="Form sections">
         <span class="step-rail-title">YOUR PROGRESS</span>
-        ${SECTIONS.map((s, i) => `<span class="step-item" data-step="${s.id}"><b>0${i + 1}</b>${s.label}</span>`).join("")}
+        ${STUDENT_SECTIONS.map((s, i) => `<span class="step-item" data-step="${s.id}"><b>0${i + 1}</b>${s.label}</span>`).join("")}
       </aside>
-
       <form class="form-shell" id="form" novalidate>
         <input class="honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
-
         <section class="form-section" id="sec-you">
           <div class="section-head"><span class="section-num">01</span><h2 class="section-title">Who's joining?</h2></div>
           <p class="section-hint">Just the essentials. Everything else on this page is optional.</p>
-
           <div class="field" data-field="name">
             <label class="field-label" for="f-name">Your name</label>
             <input class="input" id="f-name" name="name" maxlength="80" autocomplete="name" placeholder="What should the club call you?" />
             <p class="error-text" data-error="name"></p>
           </div>
-
           <div class="field" data-field="campus">
             <label class="field-label" for="f-campus">Your campus</label>
             <select class="select" id="f-campus" name="campus">${opts(CAMPUSES, "Choose your campus")}</select>
             <p class="error-text" data-error="campus"></p>
           </div>
-
           <div class="field">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="under_18" id="f-under18" /><span class="switch-track"></span></span>
@@ -723,7 +917,6 @@ function renderStudentRegister(root) {
               <p>If this is you, we need a parent or guardian's name and permission before you can join. It's a legal requirement, and it protects you.</p></span>
             </label>
           </div>
-
           <div class="guardian-box" id="guardianBox" hidden>
             <h4>Parent / guardian permission</h4>
             <p>Ask a parent or guardian to read this and confirm. We only use their details to verify permission for your participation.</p>
@@ -747,7 +940,6 @@ function renderStudentRegister(root) {
             </div>
           </div>
         </section>
-
         <section class="form-section" id="sec-batch">
           <div class="section-head"><span class="section-num">02</span><h2 class="section-title">Where do you belong?</h2></div>
           <p class="section-hint">Pick your category first — we'll only show the streams and batches that actually apply to you.</p>
@@ -769,7 +961,6 @@ function renderStudentRegister(root) {
             </div>
           </div>
         </section>
-
         <section class="form-section" id="sec-contact">
           <div class="section-head"><span class="section-num">03</span><h2 class="section-title">The optional bits</h2></div>
           <p class="section-hint">Leave these blank if you'd rather not. Your phone number is never shown publicly — ever.</p>
@@ -787,42 +978,36 @@ function renderStudentRegister(root) {
             </div>
           </div>
         </section>
-
         <section class="form-section" id="sec-photo">
           <div class="section-head"><span class="section-num">04</span><h2 class="section-title">Your photo</h2></div>
           <p class="section-hint">Optional, but it's the part people remember. Photos stay private until the team reviews them.</p>
-          <div id="envelopeSlot"></div>
+          <div id="pickerSlot"></div>
         </section>
-
         <section class="form-section" id="sec-consent">
           <div class="section-head"><span class="section-num">05</span><h2 class="section-title">Your permissions</h2></div>
           <p class="section-hint">Every switch is off by default. You can change any of them later from My Memories.</p>
           <div class="consent-list">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_gallery" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>Use my photo in fest galleries</strong>
-              <p>The team may include my approved photo in campus, batch and fest collections.</p></span>
+              <span class="consent-copy"><strong>Use my photo in fest galleries</strong><p>The team may include my approved photo in campus, batch and fest collections.</p></span>
             </label>
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_common_gallery" id="f-common" disabled /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Show me in the Common Gallery</strong>
-              <p>Students from all four campuses will see my approved photo, name, campus, batch and a clickable link to my Instagram profile, so they can find and message me.</p>
+              <p>Students from all four campuses will see my approved photo, name, campus, batch and a clickable link to my Instagram profile.</p>
               <p class="consent-note" id="commonNote">Add your Instagram username above to turn this on.</p></span>
             </label>
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_contact" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>Contact me on the phone number I gave</strong>
-              <p>Only for SAWA 2K26 coordination. Never published, never shared.</p></span>
+              <span class="consent-copy"><strong>Contact me on the phone number I gave</strong><p>Only for SAWA 2K26 coordination. Never published, never shared.</p></span>
             </label>
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_directory" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>List me in the opt-in participant directory</strong>
-              <p>Name, campus and batch only — so batchmates can look you up.</p></span>
+              <span class="consent-copy"><strong>List me in the opt-in participant directory</strong><p>Name, campus and batch only — so batchmates can look you up.</p></span>
             </label>
           </div>
-          <p class="privacy-strip">Your phone number and private IDs never appear anywhere public. You can withdraw any permission, ask for your photo to be removed, or request full deletion at any time.</p>
+          <p class="privacy-strip">Your phone number and private IDs never appear anywhere public. You can withdraw any permission, remove your photo, or request full deletion at any time.</p>
         </section>
-
         <div class="submit-bar">
           <p class="form-error" id="formError" role="alert"></p>
           <button class="btn-submit" type="submit" id="submitBtn" ${configured ? "" : "disabled"}><span id="submitLabel">Make this memory official</span></button>
@@ -833,9 +1018,9 @@ function renderStudentRegister(root) {
   </div>`;
 
   const form = root.querySelector("#form");
+  const h = formHelpers(root, form);
   const submitBtn = root.querySelector("#submitBtn");
   const submitLabel = root.querySelector("#submitLabel");
-  const formError = root.querySelector("#formError");
   const levelSel = root.querySelector("#f-level");
   const streamSel = root.querySelector("#f-stream");
   const cohortSel = root.querySelector("#f-cohort");
@@ -847,25 +1032,8 @@ function renderStudentRegister(root) {
   const commonSwitch = root.querySelector("#f-common");
   const commonNote = root.querySelector("#commonNote");
 
-  const envelope = createPhotoEnvelope();
-  root.querySelector("#envelopeSlot").appendChild(envelope.element);
-
-  function syncSwitches() {
-    root.querySelectorAll(".consent-item").forEach((item) => {
-      const input = item.querySelector('input[type="checkbox"]');
-      if (!input) return;
-      item.classList.toggle("is-on", input.checked);
-      item.classList.toggle("is-disabled", input.disabled);
-    });
-  }
-
-  function refreshCohorts() {
-    const list = COHORTS[levelSel.value]?.[streamSel.value] || [];
-    cohortSel.innerHTML = `<option value="">Choose your batch</option>` +
-      list.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
-    cohortField.hidden = list.length === 0;
-    if (!list.length) cohortSel.value = "";
-  }
+  const picker = createPhotoPicker();
+  root.querySelector("#pickerSlot").appendChild(picker.element);
 
   levelSel.addEventListener("change", () => {
     streamSel.value = "";
@@ -873,55 +1041,34 @@ function renderStudentRegister(root) {
     cohortField.hidden = true;
     streamField.hidden = !levelSel.value;
   });
-  streamSel.addEventListener("change", refreshCohorts);
-
-  under18.addEventListener("change", () => {
-    guardianBox.hidden = !under18.checked;
-    syncSwitches();
+  streamSel.addEventListener("change", () => {
+    const list = COHORTS[levelSel.value]?.[streamSel.value] || [];
+    cohortSel.innerHTML = `<option value="">Choose your batch</option>` + list.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+    cohortField.hidden = list.length === 0;
+    if (!list.length) cohortSel.value = "";
   });
+  under18.addEventListener("change", () => { guardianBox.hidden = !under18.checked; h.syncSwitches(); });
 
   function refreshCommon() {
     const has = igInput.value.trim().replace(/^@/, "").length > 0;
     commonSwitch.disabled = !has;
     if (!has) commonSwitch.checked = false;
-    commonNote.textContent = has
-      ? "Your Instagram will be clickable in the gallery. You can turn this off any time."
-      : "Add your Instagram username above to turn this on.";
-    syncSwitches();
+    commonNote.textContent = has ? "Your Instagram will be clickable in the gallery. You can turn this off any time." : "Add your Instagram username above to turn this on.";
+    h.syncSwitches();
   }
   igInput.addEventListener("input", refreshCommon);
-
-  root.querySelectorAll('input[type="checkbox"]').forEach((i) => i.addEventListener("change", syncSwitches));
-  syncSwitches();
   refreshCommon();
 
-  const stepEls = new Map(Array.from(root.querySelectorAll("[data-step]")).map((e) => [e.dataset.step, e]));
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach((en) => {
-      if (!en.isIntersecting) return;
-      stepEls.forEach((e) => e.classList.remove("is-active"));
-      stepEls.get(en.target.id)?.classList.add("is-active");
-    });
-  }, { rootMargin: "-25% 0px -60% 0px", threshold: 0 });
-  SECTIONS.forEach((s) => { const el = root.querySelector(`#${s.id}`); if (el) io.observe(el); });
-  stepEls.get("sec-you")?.classList.add("is-active");
+  const io = railObserver(root, STUDENT_SECTIONS);
 
-  function clearErrors() {
-    formError.textContent = "";
-    root.querySelectorAll(".error-text").forEach((e) => { e.textContent = ""; });
-    root.querySelectorAll(".field.has-error").forEach((e) => e.classList.remove("has-error"));
-  }
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    h.clearErrors();
+    if (!configured) { h.formError.textContent = OFFLINE_MSG; return; }
 
-  function fieldError(name, msg) {
-    const t = root.querySelector(`[data-error="${name}"]`);
-    if (t) t.textContent = msg;
-    root.querySelector(`[data-field="${name}"]`)?.classList.add("has-error");
-  }
-
-  function payload() {
     const d = new FormData(form);
     const under = d.get("under_18") === "on";
-    return {
+    const p = {
       name: String(d.get("name") || "").trim(),
       participant_type: "Student",
       campus: String(d.get("campus") || ""),
@@ -941,100 +1088,61 @@ function renderStudentRegister(root) {
       website: String(d.get("website") || ""),
       form_seconds: Math.round((Date.now() - mountedAt) / 1000)
     };
-  }
 
-  function validate(p) {
-    const e = [];
-    if (!p.name) e.push(["name", "Please tell us your name."]);
-    if (!CAMPUSES.includes(p.campus)) e.push(["campus", "Please choose your campus."]);
+    const errors = [];
+    if (!p.name) errors.push(["name", "Please tell us your name."]);
+    if (!CAMPUSES.includes(p.campus)) errors.push(["campus", "Please choose your campus."]);
     const allowed = COHORTS[p.level]?.[p.stream] || [];
-    if (!p.level) e.push(["level", "Choose Junior, Senior or Long Term."]);
-    if (!p.stream) e.push(["stream", "Choose MPC or BiPC."]);
-    if (!p.cohort || !allowed.includes(p.cohort)) e.push(["cohort", "Choose the batch that matches your category and stream."]);
-    if (p.phone && !/^\+?[0-9\s\-()]{7,20}$/.test(p.phone)) e.push(["phone", "That phone number doesn't look right."]);
-    if (p.instagram) {
-      const h = p.instagram.replace(/^@/, "");
-      if (!/^[A-Za-z0-9._]+$/.test(h)) e.push(["instagram", "Use only letters, numbers, dots and underscores."]);
+    if (!p.level) errors.push(["level", "Choose Junior, Senior or Long Term."]);
+    if (!p.stream) errors.push(["stream", "Choose MPC or BiPC."]);
+    if (!p.cohort || !allowed.includes(p.cohort)) errors.push(["cohort", "Choose the batch that matches your category and stream."]);
+    if (p.phone && !PHONE_RE.test(p.phone)) errors.push(["phone", "That phone number doesn't look right."]);
+    if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
+    if (p.consent_common_gallery && !p.instagram) errors.push(["instagram", "The Common Gallery needs your Instagram username."]);
+    if (under) {
+      if (!p.guardian_name) errors.push(["guardian_name", "We need a parent or guardian's name."]);
+      if (!p.guardian_consent) errors.push(["guardian_consent", "Please have your parent or guardian confirm."]);
+      if (p.guardian_phone && !PHONE_RE.test(p.guardian_phone)) errors.push(["guardian_phone", "That guardian phone number doesn't look right."]);
     }
-    if (p.consent_common_gallery && !p.instagram) e.push(["instagram", "The Common Gallery needs your Instagram username."]);
-    if (p.under_18) {
-      if (!p.guardian_name) e.push(["guardian_name", "We need a parent or guardian's name."]);
-      if (!p.guardian_consent) e.push(["guardian_consent", "Please have your parent or guardian confirm."]);
-      if (p.guardian_phone && !/^\+?[0-9\s\-()]{7,20}$/.test(p.guardian_phone)) e.push(["guardian_phone", "That guardian phone number doesn't look right."]);
-    }
-    return e;
-  }
-
-  function busy(b, label) {
-    submitBtn.disabled = b || !configured;
-    submitLabel.textContent = label || "Make this memory official";
-    const spin = submitBtn.querySelector(".spinner");
-    if (b && !spin) {
-      const s = document.createElement("span");
-      s.className = "spinner";
-      submitBtn.prepend(s);
-    } else if (!b && spin) spin.remove();
-  }
-
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    clearErrors();
-
-    if (!configured) {
-      formError.textContent = "The server isn't connected yet, so nothing can be saved. Add your Supabase keys to .env and restart.";
-      return;
-    }
-
-    const p = payload();
-    const errors = validate(p);
     if (errors.length) {
-      errors.forEach(([n, m]) => fieldError(n, m));
-      formError.textContent = "A few things need fixing before we can seal this.";
-      const first = root.querySelector(`[data-field="${errors[0][0]}"]`);
-      first?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
-      first?.querySelector("input, select")?.focus({ preventScroll: true });
+      errors.forEach(([n, m]) => h.fieldError(n, m));
+      h.formError.textContent = "A few things need fixing before we can seal this.";
+      h.focusFirst(errors[0][0]);
       return;
     }
 
-    busy(true, "Sealing your registration…");
+    h.busy(submitBtn, submitLabel, true, "Sealing your registration…", "Make this memory official");
     let result;
-    try {
-      result = await api.register(p);
-    } catch (err) {
-      busy(false);
-      formError.textContent = err.message;
+    try { result = await api.register(p); }
+    catch (err) {
+      h.busy(submitBtn, submitLabel, false, "", "Make this memory official");
+      h.formError.textContent = err.message;
       toast(err.message, "error", 6000);
       return;
     }
 
     saveSession(result.participant_code, result.manage_token);
-
-    const file = envelope.getFile();
+    const file = picker.getFile();
     if (file) {
-      envelope.setBusy(true);
-      busy(true, "Slipping your photo in…");
-      try {
-        await api.uploadPortrait({ code: result.participant_code, token: result.manage_token, file });
-      } catch (err) {
-        toast(`Your registration is saved, but the photo didn't upload: ${err.message} Add it later from My Memories.`, "error", 8000);
-      }
-      envelope.setBusy(false);
+      picker.setBusy(true);
+      h.busy(submitBtn, submitLabel, true, "Slipping your photo in…", "Make this memory official");
+      try { await api.uploadPortrait({ code: result.participant_code, token: result.manage_token, file }); }
+      catch (err) { toast(`Your registration is saved, but the photo didn't upload: ${err.message} Add it later from My Memories.`, "error", 8000); }
+      picker.setBusy(false);
     }
-
-    envelope.destroy();
+    picker.destroy();
     io.disconnect();
     toast("You're in. Welcome to the club.", "success", 4000);
     navigate("/student/success");
   });
 
   initReveals(root);
-  return () => { io.disconnect(); envelope.destroy(); };
+  return () => { io.disconnect(); picker.destroy(); };
 }
 
 /* ---------- PAGE: STUDENT SUCCESS ---------- */
 function renderStudentSuccess(root) {
   const session = loadSession();
-
   if (!session) {
     root.innerHTML = `<div class="page"><div class="empty-state">
       <h2>No memory pass here yet</h2>
@@ -1044,31 +1152,23 @@ function renderStudentSuccess(root) {
     return;
   }
 
-  root.innerHTML = `<div class="page"><div class="loading-state">
-    <span class="spinner spinner--dark" aria-hidden="true"></span><p>Opening your memory pouch…</p>
-  </div></div>`;
-
+  root.innerHTML = `<div class="page"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Opening your memory pouch…</p></div></div>`;
   let alive = true;
 
   (async () => {
     let data;
-    try {
-      data = await api.manage({ ...session, action: "lookup" });
-    } catch (err) {
+    try { data = await api.manage({ ...session, action: "lookup" }); }
+    catch (err) {
       if (!alive || !root.isConnected) return;
-      root.innerHTML = `<div class="page"><div class="empty-state">
-        <h2>We couldn't open your pouch</h2><p>${esc(err.message)}</p>
-        <a class="btn btn--primary" href="#/memories">Enter my pass manually</a>
-      </div></div>`;
+      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't open your pouch</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Enter my pass manually</a></div></div>`;
       return;
     }
     if (!alive || !root.isConnected) return;
 
     const profile = data.profile;
     const portrait = data.portrait;
-
     const statusHTML = !portrait
-      ? "<strong>No photo yet.</strong> Add one any time from My Memories with your participant ID and secret token."
+      ? "<strong>No photo yet.</strong> Add one any time from My Memories."
       : portrait.moderation_status === "pending"
         ? "<strong>Your photo is in review.</strong> The team checks every photo before it appears anywhere. You'll show up automatically once it's approved."
         : portrait.moderation_status === "approved"
@@ -1084,110 +1184,47 @@ function renderStudentSuccess(root) {
         <h1 class="page-title reveal">Welcome to <em>the club.</em></h1>
         <p class="page-sub reveal">${esc(profile.name)}, the club just gave you a title. Watch it get tucked away — then keep your pass safe.</p>
       </div>
-
       <div class="card-stage" id="cardStage"></div>
       <div id="pouchSlot"></div>
       <div class="card-toggle"><button type="button" class="link-btn" id="cardToggle" hidden>Take the card out again</button></div>
-
-      <section class="panel reveal">
-        <h3>Your memory pass</h3>
-        <p>Your participant ID is public — share it so friends can link you in group photos. The secret token is private: it's the only key to your photo, your permissions and your deletion request.</p>
-        <div class="pass-row">
-          <div><span class="pass-label">PARTICIPANT ID · SHAREABLE</span><span class="pass-value">${esc(profile.participant_code)}</span></div>
-          <div class="pass-actions"><button type="button" class="link-btn" id="copyCode">Copy ID</button></div>
-        </div>
-        <div class="pass-row">
-          <div style="min-width:0;flex:1"><span class="pass-label">SECRET TOKEN · PRIVATE</span>
-          <span class="pass-value pass-value--token" id="tokenText" data-shown="false">••••••••••••••••••••••••••••</span></div>
-          <div class="pass-actions">
-            <button type="button" class="link-btn" id="revealToken">Reveal</button>
-            <button type="button" class="link-btn" id="copyToken">Copy</button>
-          </div>
-        </div>
-        <div class="pass-actions" style="margin-top:6px"><button type="button" class="btn btn--soft" id="downloadPass">Download my memory pass</button></div>
-        <p class="pass-warning">Save the pass now. The secret token lives only in this browser tab and is never emailed to you. Close the tab without saving it and you'll need the fest team to restore access.</p>
-      </section>
-
+      ${passPanelHTML({ code: profile.participant_code, token: session.token, heading: "Your memory pass", blurb: "Your participant ID is public — share it so friends can link you in group photos. The secret token is private: it's the only key to your photo, your permissions and your deletion request." })}
       <p class="status-note reveal">${statusHTML}</p>
-
       <div class="next-grid reveal">
         <a class="next-link" href="#/gallery"><strong>The Common Gallery</strong><span>See who else has joined across all four campuses.</span></a>
-        <a class="next-link" href="#/memories"><strong>My Memories</strong><span>Your photo, permissions and deletion controls.</span></a>
         <a class="next-link" href="#/groups"><strong>Group photos</strong><span>Link friends by their SAWA IDs and approve your place.</span></a>
+        <a class="next-link" href="#/memories"><strong>My Memories</strong><span>Your photo, permissions and deletion controls.</span></a>
       </div>
-
       <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Forget my pass on this device</button></div>
     </div></div>`;
 
     const card = createIdentityCard({
-      title: profile.identity?.title,
-      message: profile.identity?.message,
-      name: profile.name,
-      campus: profile.campus,
-      batch: profile.batch,
-      code: profile.participant_code,
-      photoUrl: portrait?.photo_url || null
+      title: profile.identity?.title, message: profile.identity?.message,
+      name: profile.name, campus: profile.campus, batch: profile.batch,
+      code: profile.participant_code, photoUrl: portrait?.photo_url || null
     });
     root.querySelector("#cardStage").appendChild(card);
-
     const pouch = createPouch();
     root.querySelector("#pouchSlot").appendChild(pouch.element);
 
     const toggle = root.querySelector("#cardToggle");
     let stowed = false;
     playPouch({ card, pouch, onDone: () => { if (root.isConnected) { stowed = true; toggle.hidden = false; } } });
-
     toggle.addEventListener("click", () => {
       stowed = !stowed;
-      if (stowed) {
-        card.classList.add("is-stowed"); pouch.close(); pouch.seal();
-        toggle.textContent = "Take the card out again";
-      } else {
-        pouch.unseal(); pouch.open(); card.classList.remove("is-stowed");
-        toggle.textContent = "Tuck the card back in";
-      }
+      if (stowed) { card.classList.add("is-stowed"); pouch.close(); pouch.seal(); toggle.textContent = "Take the card out again"; }
+      else { pouch.unseal(); pouch.open(); card.classList.remove("is-stowed"); toggle.textContent = "Tuck the card back in"; }
     });
 
-    async function copy(text, label) {
-      try { await navigator.clipboard.writeText(text); toast(`${label} copied.`, "success", 2200); }
-      catch { toast("Couldn't copy automatically — please select and copy it manually.", "error", 4000); }
-    }
-
-    root.querySelector("#copyCode").addEventListener("click", () => copy(profile.participant_code, "Participant ID"));
-    root.querySelector("#copyToken").addEventListener("click", () => copy(session.token, "Secret token"));
-
-    const tokenText = root.querySelector("#tokenText");
-    const revealBtn = root.querySelector("#revealToken");
-    revealBtn.addEventListener("click", () => {
-      const shown = tokenText.dataset.shown === "true";
-      tokenText.dataset.shown = shown ? "false" : "true";
-      tokenText.textContent = shown ? "••••••••••••••••••••••••••••" : session.token;
-      revealBtn.textContent = shown ? "Reveal" : "Hide";
-    });
-
-    root.querySelector("#downloadPass").addEventListener("click", () => {
-      const text = [
-        "SAWA 2K26 — THE MEMORY CLUB", "Your memory pass", "================================",
+    wirePassPanel(root, {
+      code: profile.participant_code, token: session.token,
+      filename: `sawa-memory-pass-${profile.participant_code}.txt`,
+      profileLines: [
         `Name:            ${profile.name}`,
         `Participant ID:  ${profile.participant_code}`,
         `Campus:          ${profile.campus}`,
         `Batch:           ${[profile.level, profile.stream, profile.batch].filter(Boolean).join(" · ")}`,
-        `Identity:        ${profile.identity?.title || ""}`, "",
-        `Secret token:    ${session.token}`, "",
-        "Keep this file private. The participant ID is public and can be shared",
-        "so friends can link you in group photos. The secret token is yours only —",
-        "it unlocks your photo, your consent switches and your deletion request.", "",
-        BRAND.years
-      ].join("\n");
-      const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `sawa-memory-pass-${profile.participant_code}.txt`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
-      toast("Memory pass downloaded. Keep it somewhere safe.", "success", 4000);
+        `Identity:        ${profile.identity?.title || ""}`
+      ]
     });
 
     root.querySelector("#forget").addEventListener("click", () => {
@@ -1202,9 +1239,297 @@ function renderStudentSuccess(root) {
   return () => { alive = false; };
 }
 
-/* ---------- PAGE: COMMON GALLERY ---------- */
+/* ---------- PAGE: FACULTY REGISTER ---------- */
+function renderFacultyRegister(root) {
+  const mountedAt = Date.now();
+  root.innerHTML = `
+  <div class="page">
+    <div class="page-head">
+      <p class="eyebrow reveal">FACULTY &amp; STAFF</p>
+      <h1 class="page-title tracking-in">The people behind the pages.</h1>
+      <p class="page-sub reveal">A quieter register, kept with care. Your details are recorded so students can thank you — nothing more is asked of you than you wish to give.</p>
+    </div>
+    ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> Add Supabase keys to a <code>.env</code> file and restart before submitting.</p>`}
+    <div class="dossier">
+      <aside class="dossier-aside reveal">
+        ${ART.crest}
+        <p class="eyebrow">SAWA 2K26</p>
+        <h2 class="dossier-title">In recognition of the people who made it possible.</h2>
+        <p>The Memory Club is built from student memories, but every one of them happened inside a place you kept running.</p>
+        <ul class="dossier-list">
+          <li>Your name, role and campus join the staff record.</li>
+          <li>Students may write you a note of thanks — each one is reviewed before it appears.</li>
+          <li>A portrait is optional, and published only with your permission.</li>
+          <li>You may withdraw any permission, or ask for your record to be erased, at any time.</li>
+        </ul>
+        <p class="dossier-years">${BRAND.years}</p>
+      </aside>
+
+      <form class="dossier-form" id="form" novalidate>
+        <input class="honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+
+        <section class="form-section" id="sec-details">
+          <div class="section-head"><span class="section-num">I</span><h2 class="section-title">Your details</h2></div>
+          <p class="section-hint">Name, campus and role are required. Everything else is at your discretion.</p>
+          <div class="field" data-field="name">
+            <label class="field-label" for="s-name">Full name</label>
+            <input class="input" id="s-name" name="name" maxlength="80" autocomplete="name" placeholder="As you would like it recorded" />
+            <p class="error-text" data-error="name"></p>
+          </div>
+          <div class="field-row">
+            <div class="field" data-field="campus">
+              <label class="field-label" for="s-campus">Campus</label>
+              <select class="select" id="s-campus" name="campus">${opts(CAMPUSES, "Select campus")}</select>
+              <p class="error-text" data-error="campus"></p>
+            </div>
+            <div class="field" data-field="role">
+              <label class="field-label" for="s-role">Role</label>
+              <select class="select" id="s-role" name="role">${opts(STAFF_ROLES, "Select role")}</select>
+              <p class="error-text" data-error="role"></p>
+            </div>
+          </div>
+          <div class="field" data-field="department">
+            <label class="field-label" for="s-dept">Department or subject <span>(optional)</span></label>
+            <input class="input" id="s-dept" name="department" maxlength="80" placeholder="e.g. Physics, Examination Cell, Front Office" />
+            <p class="error-text" data-error="department"></p>
+          </div>
+        </section>
+
+        <section class="form-section" id="sec-contact">
+          <div class="section-head"><span class="section-num">II</span><h2 class="section-title">Contact</h2></div>
+          <p class="section-hint">Both optional. A phone number is never published under any circumstance.</p>
+          <div class="field-row">
+            <div class="field" data-field="phone">
+              <label class="field-label" for="s-phone">Phone <span>(optional)</span></label>
+              <input class="input" id="s-phone" name="phone" type="tel" maxlength="20" placeholder="For coordination only" />
+              <p class="error-text" data-error="phone"></p>
+            </div>
+            <div class="field" data-field="instagram">
+              <label class="field-label" for="s-ig">Instagram <span>(optional)</span></label>
+              <input class="input" id="s-ig" name="instagram" maxlength="30" placeholder="@yourusername" />
+              <p class="error-text" data-error="instagram"></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="form-section" id="sec-portrait">
+          <div class="section-head"><span class="section-num">III</span><h2 class="section-title">Portrait</h2></div>
+          <p class="section-hint">Optional. Reviewed by the team before it appears in the staff gallery.</p>
+          <div id="pickerSlot"></div>
+        </section>
+
+        <section class="form-section" id="sec-visibility">
+          <div class="section-head"><span class="section-num">IV</span><h2 class="section-title">Visibility</h2></div>
+          <p class="section-hint">All off by default. You may change these later from My Memories.</p>
+          <div class="consent-list">
+            <label class="consent-item">
+              <span class="switch"><input type="checkbox" name="consent_directory" /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Allow students to find me on the appreciation wall</strong>
+              <p>Shows your name, role and campus so students can address a note of thanks to you. Notes are moderated before publication.</p></span>
+            </label>
+            <label class="consent-item">
+              <span class="switch"><input type="checkbox" name="consent_gallery" /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Use my photograph in staff and team galleries</strong>
+              <p>Approved photographs may appear in staff team collections and campus galleries.</p></span>
+            </label>
+            <label class="consent-item">
+              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="s-common" disabled /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Include me in the public staff gallery with my Instagram</strong>
+              <p>Displays your approved portrait, name, role, campus and a link to your Instagram profile.</p>
+              <p class="consent-note" id="commonNote">Add an Instagram username above to enable this.</p></span>
+            </label>
+            <label class="consent-item">
+              <span class="switch"><input type="checkbox" name="consent_contact" /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>The team may contact me by phone</strong>
+              <p>For SAWA 2K26 coordination only. Never published or shared.</p></span>
+            </label>
+          </div>
+          <p class="privacy-strip">Your record is kept separate from student records. You can withdraw any permission or request complete erasure at any time from My Memories.</p>
+        </section>
+
+        <div class="submit-bar">
+          <p class="form-error" id="formError" role="alert"></p>
+          <button class="btn-submit" type="submit" id="submitBtn" ${configured ? "" : "disabled"}><span id="submitLabel">Record my place in the club</span></button>
+          <p class="submit-note">Thank you for the part you played in all of this.</p>
+        </div>
+      </form>
+    </div>
+  </div>`;
+
+  const form = root.querySelector("#form");
+  const h = formHelpers(root, form);
+  const submitBtn = root.querySelector("#submitBtn");
+  const submitLabel = root.querySelector("#submitLabel");
+  const igInput = root.querySelector("#s-ig");
+  const commonSwitch = root.querySelector("#s-common");
+  const commonNote = root.querySelector("#commonNote");
+
+  const picker = createPhotoPicker({ variant: "faculty" });
+  root.querySelector("#pickerSlot").appendChild(picker.element);
+
+  function refreshCommon() {
+    const has = igInput.value.trim().replace(/^@/, "").length > 0;
+    commonSwitch.disabled = !has;
+    if (!has) commonSwitch.checked = false;
+    commonNote.textContent = has ? "Your Instagram will be linked from the staff gallery." : "Add an Instagram username above to enable this.";
+    h.syncSwitches();
+  }
+  igInput.addEventListener("input", refreshCommon);
+  refreshCommon();
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    h.clearErrors();
+    if (!configured) { h.formError.textContent = OFFLINE_MSG; return; }
+
+    const d = new FormData(form);
+    const p = {
+      name: String(d.get("name") || "").trim(),
+      participant_type: "Staff",
+      campus: String(d.get("campus") || ""),
+      role: orNull(d.get("role")),
+      department: orNull(d.get("department")),
+      phone: orNull(d.get("phone")),
+      instagram: orNull(d.get("instagram")),
+      consent_gallery: d.get("consent_gallery") === "on",
+      consent_contact: d.get("consent_contact") === "on",
+      consent_directory: d.get("consent_directory") === "on",
+      consent_common_gallery: d.get("consent_common_gallery") === "on",
+      website: String(d.get("website") || ""),
+      form_seconds: Math.round((Date.now() - mountedAt) / 1000)
+    };
+
+    const errors = [];
+    if (!p.name) errors.push(["name", "Please enter your name."]);
+    if (!CAMPUSES.includes(p.campus)) errors.push(["campus", "Please select your campus."]);
+    if (!p.role || !STAFF_ROLES.includes(p.role)) errors.push(["role", "Please select your role."]);
+    if (p.phone && !PHONE_RE.test(p.phone)) errors.push(["phone", "That phone number doesn't look right."]);
+    if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
+    if (p.consent_common_gallery && !p.instagram) errors.push(["instagram", "The staff gallery needs your Instagram username."]);
+    if (errors.length) {
+      errors.forEach(([n, m]) => h.fieldError(n, m));
+      h.formError.textContent = "Please review the highlighted fields.";
+      h.focusFirst(errors[0][0]);
+      return;
+    }
+
+    h.busy(submitBtn, submitLabel, true, "Recording…", "Record my place in the club");
+    let result;
+    try { result = await api.register(p); }
+    catch (err) {
+      h.busy(submitBtn, submitLabel, false, "", "Record my place in the club");
+      h.formError.textContent = err.message;
+      toast(err.message, "error", 6000);
+      return;
+    }
+
+    saveSession(result.participant_code, result.manage_token);
+    const file = picker.getFile();
+    if (file) {
+      picker.setBusy(true);
+      h.busy(submitBtn, submitLabel, true, "Sending your portrait…", "Record my place in the club");
+      try { await api.uploadPortrait({ code: result.participant_code, token: result.manage_token, file }); }
+      catch (err) { toast(`Your record is saved, but the portrait didn't upload: ${err.message}`, "error", 8000); }
+      picker.setBusy(false);
+    }
+    picker.destroy();
+    toast("Thank you. Your place in the club is recorded.", "success", 4500);
+    navigate("/faculty/success");
+  });
+
+  initReveals(root);
+  return () => picker.destroy();
+}
+
+/* ---------- PAGE: FACULTY SUCCESS ---------- */
+function renderFacultySuccess(root) {
+  const session = loadSession();
+  if (!session) {
+    root.innerHTML = `<div class="page"><div class="empty-state"><h2>Nothing recorded in this tab</h2><p>This page opens right after staff registration.</p><a class="btn btn--primary" href="#/faculty">Faculty &amp; staff registration</a></div></div>`;
+    return;
+  }
+  root.innerHTML = `<div class="page"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Preparing your recognition…</p></div></div>`;
+  let alive = true;
+
+  (async () => {
+    let data;
+    try { data = await api.manage({ ...session, action: "lookup" }); }
+    catch (err) {
+      if (!alive || !root.isConnected) return;
+      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't load your record</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Enter my pass manually</a></div></div>`;
+      return;
+    }
+    if (!alive || !root.isConnected) return;
+    const p = data.profile;
+    const portrait = data.portrait;
+
+    root.innerHTML = `
+    <div class="page"><div class="success-body">
+      <div class="page-head">
+        <p class="eyebrow reveal">RECORDED WITH THANKS</p>
+        <h1 class="page-title reveal">Your place is kept.</h1>
+        <p class="page-sub reveal">Students may now address notes of thanks to you on the appreciation wall. Every note is reviewed before it appears.</p>
+      </div>
+      <div id="certSlot"></div>
+      ${passPanelHTML({ code: p.participant_code, token: session.token, heading: "Your record credentials", blurb: "The participant ID identifies your record. The secret token is private — it is the only way to change your permissions, replace your portrait, or request erasure." })}
+      <p class="status-note reveal">${portrait
+        ? portrait.moderation_status === "approved"
+          ? "<strong>Your portrait is approved.</strong> It appears in the staff gallery only where you have given permission."
+          : portrait.moderation_status === "pending"
+            ? "<strong>Your portrait is awaiting review.</strong> Nothing is published until the team approves it."
+            : `<strong>Your portrait wasn't approved.</strong> ${esc(portrait.rejection_reason || "You may submit a different photograph from My Memories.")}`
+        : "<strong>No portrait on file.</strong> You can add one at any time from My Memories."}</p>
+      <div class="next-grid reveal">
+        <a class="next-link" href="#/staff-wall"><strong>Appreciation wall</strong><span>See the notes students have left for colleagues.</span></a>
+        <a class="next-link" href="#/gallery"><strong>Staff gallery</strong><span>Portraits and team photographs.</span></a>
+        <a class="next-link" href="#/memories"><strong>My record</strong><span>Permissions, portrait and erasure controls.</span></a>
+      </div>
+      <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Forget my credentials on this device</button></div>
+    </div></div>`;
+
+    root.querySelector("#certSlot").appendChild(createRecognition({
+      name: p.name, role: p.role, department: p.department,
+      campus: p.campus, code: p.participant_code, photoUrl: portrait?.photo_url || null
+    }));
+
+    wirePassPanel(root, {
+      code: p.participant_code, token: session.token,
+      filename: `sawa-staff-pass-${p.participant_code}.txt`,
+      profileLines: [
+        `Name:            ${p.name}`,
+        `Participant ID:  ${p.participant_code}`,
+        `Role:            ${p.role || ""}`,
+        `Department:      ${p.department || ""}`,
+        `Campus:          ${p.campus}`
+      ]
+    });
+
+    root.querySelector("#forget").addEventListener("click", () => {
+      clearSession();
+      toast("Credentials cleared from this tab.", "info", 4000);
+      setTimeout(() => navigate("/"), 900);
+    });
+    initReveals(root);
+  })();
+
+  return () => { alive = false; };
+}
+
+/* ---------- PAGE: GALLERIES ---------- */
+const GALLERY_TABS = [
+  { key: "common", label: "Students" },
+  { key: "staff", label: "Faculty & Staff" },
+  { key: "campus", label: "Campus" },
+  { key: "batch", label: "Batch" },
+  { key: "fest_photos", label: "Fest Photos" },
+  { key: "fest_videos", label: "Fest Videos" },
+  { key: "staff_team", label: "Staff Teams" }
+];
+
 function renderGallery(root) {
+  let tab = "common";
   let campus = "";
+  let batch = "";
   let offset = 0;
   let loading = false;
   let exhausted = false;
@@ -1213,226 +1538,747 @@ function renderGallery(root) {
   root.innerHTML = `
   <div class="page">
     <div class="page-head">
-      <p class="eyebrow reveal">THE COMMON GALLERY</p>
+      <p class="eyebrow reveal">THE GALLERIES</p>
       <h1 class="page-title reveal">A thousand faces, <em>one wall.</em></h1>
-      <p class="page-sub reveal">Everyone here chose to be found. Tap an Instagram handle to say hello — no phone numbers, no private details, ever.</p>
+      <p class="page-sub reveal">Everyone here chose to be seen. Only approved photographs and explicit permissions appear — no phone numbers, no private details, ever.</p>
     </div>
-    <div class="filter-bar" id="filters">
-      <button class="chip is-active" data-campus="">All campuses</button>
-      ${CAMPUSES.map((c) => `<button class="chip" data-campus="${esc(c)}">${esc(c)}</button>`).join("")}
+    <div class="tab-bar" id="tabs">
+      ${GALLERY_TABS.map((t) => `<button class="chip${t.key === "common" ? " is-active" : ""}" data-tab="${t.key}">${t.label}</button>`).join("")}
     </div>
+    <div class="filter-bar" id="filters"></div>
     <p class="gallery-count" id="count"></p>
-    <div class="scrapbook" id="grid"></div>
-    <div class="load-more"><button class="btn btn--primary" id="more" hidden>Load more memories</button></div>
+    <div id="grid"></div>
+    <div class="load-more"><button class="btn btn--primary" id="more" hidden>Load more</button></div>
     <div id="stateSlot"></div>
   </div>`;
 
   const grid = root.querySelector("#grid");
+  const filters = root.querySelector("#filters");
   const moreBtn = root.querySelector("#more");
   const stateSlot = root.querySelector("#stateSlot");
   const countEl = root.querySelector("#count");
 
-  function skeletons(n) {
-    grid.innerHTML = Array.from({ length: n }, (_, i) =>
-      `<div class="skeleton" style="height:${[300, 360, 280, 340][i % 4]}px"></div>`).join("");
+  const isPeople = () => tab === "common" || tab === "staff";
+
+  function renderFilters() {
+    const needsCampus = tab === "campus";
+    const needsBatch = tab === "batch";
+    filters.innerHTML = `
+      ${needsBatch ? "" : `<select class="select" id="campusSel">${opts(CAMPUSES, needsCampus ? "Choose a campus" : "All campuses")}</select>`}
+      ${needsBatch ? `<select class="select" id="batchSel">${opts(ALL_BATCHES, "Choose a batch")}</select>` : ""}`;
+    const cs = filters.querySelector("#campusSel");
+    if (cs) {
+      cs.value = campus;
+      cs.addEventListener("change", () => { campus = cs.value; load(true); });
+    }
+    const bs = filters.querySelector("#batchSel");
+    if (bs) {
+      bs.value = batch;
+      bs.addEventListener("change", () => { batch = bs.value; load(true); });
+    }
   }
 
-  function tileHTML(item) {
+  function personTile(item) {
+    const meta = [item.campus, item.batch || item.role].filter(Boolean).map(esc).join(" · ");
     return `
       <figure class="tile">
         <span class="tile-tape" aria-hidden="true"></span>
         <div class="tile-photo"><img src="${esc(item.photo_url)}" alt="${esc(item.name)}" loading="lazy" decoding="async" /></div>
         <figcaption>
           <p class="tile-name">${esc(item.name)}</p>
-          <p class="tile-meta">${esc(item.campus)}${item.batch ? ` · ${esc(item.batch)}` : ""}</p>
+          <p class="tile-meta">${meta}</p>
           <a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">${ART.ig}@${esc(item.instagram)}</a>
         </figcaption>
       </figure>`;
   }
 
-  function wireImages(scope) {
-    scope.querySelectorAll(".tile-photo img").forEach((img) => {
-      const show = () => img.classList.add("is-loaded");
-      if (img.complete && img.naturalWidth) show();
-      else { img.addEventListener("load", show, { once: true }); img.addEventListener("error", show, { once: true }); }
-    });
+  function mediaTile(item) {
+    const meta = [item.campus, item.batch, fmtDate(item.created_at)].filter(Boolean).map(esc).join(" · ");
+    const frame = item.media_type === "video"
+      ? `<video src="${esc(item.media_url)}" controls preload="metadata" playsinline></video>`
+      : `<img src="${esc(item.media_url)}" alt="${esc(item.caption || "Fest photograph")}" loading="lazy" decoding="async" />`;
+    return `
+      <figure class="media-tile">
+        <div class="media-frame">${frame}</div>
+        <figcaption class="media-cap">
+          ${item.caption ? `<p>${esc(item.caption)}</p>` : ""}
+          <span>${meta}</span>
+        </figcaption>
+      </figure>`;
   }
 
   async function load(reset) {
     if (loading) return;
+    if (tab === "campus" && !campus) {
+      grid.innerHTML = "";
+      grid.className = "";
+      countEl.textContent = "";
+      moreBtn.hidden = true;
+      stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>Choose a campus</h2><p>Pick one of the four campuses above to open its gallery.</p></div>`;
+      return;
+    }
+    if (tab === "batch" && !batch) {
+      grid.innerHTML = "";
+      grid.className = "";
+      countEl.textContent = "";
+      moreBtn.hidden = true;
+      stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>Choose a batch</h2><p>Select a batch above to see photographs tagged to it.</p></div>`;
+      return;
+    }
+
     loading = true;
     moreBtn.hidden = true;
-    if (reset) { offset = 0; exhausted = false; stateSlot.innerHTML = ""; skeletons(6); }
-    else moreBtn.textContent = "Loading…";
+    stateSlot.innerHTML = "";
+    if (reset) {
+      offset = 0;
+      exhausted = false;
+      grid.className = isPeople() ? "scrapbook" : "media-grid";
+      grid.innerHTML = Array.from({ length: 6 }, (_, i) =>
+        isPeople()
+          ? `<div class="skeleton" style="height:${[300, 360, 280, 340][i % 4]}px"></div>`
+          : `<div class="skeleton" style="height:260px;margin:0"></div>`).join("");
+    } else moreBtn.textContent = "Loading…";
 
     try {
-      const data = await api.gallery({ type: "common", campus: campus || undefined, limit: 24, offset });
+      const params = { type: tab, limit: 24, offset };
+      if (campus && tab !== "batch") params.campus = campus;
+      if (tab === "batch") params.cohort = batch;
+      const data = await api.gallery(params);
       if (!alive || !root.isConnected) return;
       const items = data.items || [];
       if (reset) grid.innerHTML = "";
 
       if (items.length) {
         const wrap = document.createElement("div");
-        wrap.innerHTML = items.map(tileHTML).join("");
-        const nodes = Array.from(wrap.children);
-        nodes.forEach((n) => grid.appendChild(n));
+        wrap.innerHTML = items.map(isPeople() ? personTile : mediaTile).join("");
+        Array.from(wrap.children).forEach((n) => grid.appendChild(n));
         wireImages(grid);
         offset += items.length;
       }
-
       exhausted = items.length < 24;
-      countEl.textContent = offset > 0
-        ? `${offset} ${offset === 1 ? "memory" : "memories"} on the wall${campus ? ` · ${campus}` : ""}`
-        : "";
+      countEl.textContent = offset > 0 ? `${offset} ${offset === 1 ? "entry" : "entries"} shown` : "";
 
       if (offset === 0) {
-        stateSlot.innerHTML = `<div class="empty-state">
-          <h2>The wall is waiting</h2>
-          <p>${campus ? `No one from ${esc(campus)} has opted in yet.` : "No one has opted into the Common Gallery yet."} Be the first — register, add a photo, and switch on “Show me in the Common Gallery”.</p>
+        const label = GALLERY_TABS.find((t) => t.key === tab)?.label || "gallery";
+        grid.innerHTML = "";
+        stateSlot.innerHTML = `<div class="empty-state empty-state--inline">
+          <h2>Nothing here yet</h2>
+          <p>${label} fills up as people register, opt in and have their photographs approved. Check back soon.</p>
           <a class="btn btn--primary" href="#/student">Join the club</a>
         </div>`;
       } else if (!exhausted) {
         moreBtn.hidden = false;
-        moreBtn.textContent = "Load more memories";
+        moreBtn.textContent = "Load more";
       }
     } catch (err) {
       if (!alive || !root.isConnected) return;
       grid.innerHTML = "";
-      stateSlot.innerHTML = `<div class="empty-state">
-        <h2>The gallery couldn't open</h2><p>${esc(err.message)}</p>
-        <button class="btn btn--primary" id="retry">Try again</button>
-      </div>`;
+      stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>This gallery couldn't open</h2><p>${esc(err.message)}</p><button class="btn btn--primary" id="retry">Try again</button></div>`;
       stateSlot.querySelector("#retry").addEventListener("click", () => load(true));
-    } finally {
-      loading = false;
-    }
+    } finally { loading = false; }
   }
 
-  root.querySelector("#filters").addEventListener("click", (e) => {
-    const chip = e.target.closest("[data-campus]");
+  root.querySelector("#tabs").addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-tab]");
     if (!chip || loading) return;
-    root.querySelectorAll(".chip").forEach((c) => c.classList.remove("is-active"));
+    root.querySelectorAll("[data-tab]").forEach((c) => c.classList.remove("is-active"));
     chip.classList.add("is-active");
-    campus = chip.dataset.campus;
+    tab = chip.dataset.tab;
+    renderFilters();
     load(true);
   });
 
   moreBtn.addEventListener("click", () => load(false));
+  renderFilters();
   load(true);
   initReveals(root);
   return () => { alive = false; };
 }
 
-/* ---------- PAGE: MY MEMORIES ---------- */
-function renderMemories(root) {
-  const session = loadSession();
-  if (!session) return renderGate(root);
-  return renderDashboard(root, session);
-}
+/* ---------- PAGE: STAFF WALL ---------- */
+function renderStaffWall(root) {
+  let alive = true;
+  let directory = [];
+  let filterCode = "";
 
-function renderGate(root) {
   root.innerHTML = `
   <div class="page">
     <div class="page-head">
-      <p class="eyebrow reveal">YOUR PRIVATE SHELF</p>
-      <h1 class="page-title reveal">My <em>Memories.</em></h1>
-      <p class="page-sub reveal">Enter the participant ID and secret token from your memory pass. Nothing here is stored beyond this browser tab.</p>
+      <p class="eyebrow reveal">THE APPRECIATION WALL</p>
+      <h1 class="page-title tracking-in">For the people who made it possible.</h1>
+      <p class="page-sub reveal">Notes of thanks from students to teachers and staff. Every note is read by the team before it appears here.</p>
     </div>
-    <form class="panel gate reveal" id="gate">
-      <div class="field" data-field="code">
-        <label class="field-label" for="g-code">Participant ID</label>
-        <input class="input" id="g-code" name="code" placeholder="SAWA-7K29P" maxlength="12" autocapitalize="characters" />
-        <p class="error-text" data-error="code"></p>
+
+    <section class="panel reveal" style="margin-top:0">
+      <h3>Write a note</h3>
+      <p>Keep it kind and specific — the small things are the ones people remember. Your name is shown with the note.</p>
+      <form id="noteForm" novalidate>
+        <div class="field-row">
+          <div class="field" data-field="author_name">
+            <label class="field-label" for="n-author">Your name</label>
+            <input class="input" id="n-author" name="author_name" maxlength="80" placeholder="Who is this from?" />
+            <p class="error-text" data-error="author_name"></p>
+          </div>
+          <div class="field" data-field="staff_code">
+            <label class="field-label" for="n-staff">For</label>
+            <select class="select" id="n-staff" name="staff_code"><option value="">Loading staff…</option></select>
+            <p class="error-text" data-error="staff_code"></p>
+          </div>
+        </div>
+        <div class="field" data-field="message">
+          <label class="field-label" for="n-msg">Your note</label>
+          <textarea class="textarea" id="n-msg" name="message" maxlength="500" placeholder="Thank you for…"></textarea>
+          <p class="field-help"><span id="charCount">0</span> / 500</p>
+          <p class="error-text" data-error="message"></p>
+        </div>
+        <p class="form-error" id="noteError" role="alert"></p>
+        <button class="btn btn--soft" type="submit" id="noteBtn">Send for review</button>
+      </form>
+    </section>
+
+    <section id="directorySection">
+      <div class="section-head" style="margin-top:44px"><span class="section-num">I</span><h2 class="section-title">The people</h2></div>
+      <p class="section-hint">Staff who chose to be findable here. Select a name to read only their notes.</p>
+      <div class="filter-bar" style="justify-content:flex-start">
+        <button class="chip is-active" data-filter="">All notes</button>
+        <span id="filterName" style="font-size:12.5px;color:var(--ink-soft)"></span>
       </div>
-      <div class="field" data-field="token">
-        <label class="field-label" for="g-token">Secret token</label>
-        <input class="input" id="g-token" name="token" placeholder="sawa_mt_…" autocomplete="off" />
-        <p class="error-text" data-error="token"></p>
-      </div>
-      <p class="form-error" id="gateError" role="alert"></p>
-      <button class="btn-submit" type="submit" id="gateBtn"><span id="gateLabel">Open my shelf</span></button>
-      <p class="submit-note">Lost your pass? The fest team can verify you and restore access.</p>
-    </form>
+      <div id="plates"><div class="loading-state" style="margin:20px auto"><span class="spinner spinner--dark"></span><p>Loading the staff directory…</p></div></div>
+    </section>
+
+    <section id="notesSection">
+      <div class="section-head" style="margin-top:44px"><span class="section-num">II</span><h2 class="section-title">The wall</h2></div>
+      <p class="section-hint">Approved notes, newest first.</p>
+      <div id="notes"></div>
+    </section>
+
+    <section id="staffGallerySection">
+      <div class="section-head" style="margin-top:44px"><span class="section-num">III</span><h2 class="section-title">Staff gallery</h2></div>
+      <p class="section-hint">Portraits and team photographs, published with permission.</p>
+      <div id="staffGallery"></div>
+    </section>
   </div>`;
 
-  const form = root.querySelector("#gate");
-  const btn = root.querySelector("#gateBtn");
-  const label = root.querySelector("#gateLabel");
-  const errEl = root.querySelector("#gateError");
+  const plates = root.querySelector("#plates");
+  const notes = root.querySelector("#notes");
+  const staffGallery = root.querySelector("#staffGallery");
+  const staffSel = root.querySelector("#n-staff");
+  const noteForm = root.querySelector("#noteForm");
+  const noteBtn = root.querySelector("#noteBtn");
+  const noteError = root.querySelector("#noteError");
+  const msgInput = root.querySelector("#n-msg");
+  const charCount = root.querySelector("#charCount");
+  const filterName = root.querySelector("#filterName");
 
-  form.addEventListener("submit", async (e) => {
+  msgInput.addEventListener("input", () => { charCount.textContent = String(msgInput.value.length); });
+
+  async function loadDirectory() {
+    try {
+      const data = await api.staffWall({ action: "staff_directory" });
+      if (!alive || !root.isConnected) return;
+      directory = data.items || [];
+      staffSel.innerHTML = `<option value="">Choose a staff member</option>` +
+        directory.map((s) => `<option value="${esc(s.participant_code)}">${esc(s.name)} — ${esc(s.role)} · ${esc(s.campus)}</option>`).join("");
+      if (!directory.length) {
+        plates.innerHTML = `<div class="empty-state empty-state--inline"><h2>No one listed yet</h2><p>Staff appear here once they register and switch on “Allow students to find me on the appreciation wall”.</p><a class="btn btn--primary" href="#/faculty">Faculty &amp; staff registration</a></div>`;
+        staffSel.innerHTML = `<option value="">No staff available yet</option>`;
+        noteBtn.disabled = true;
+        return;
+      }
+      plates.innerHTML = `<div class="plate-grid">${directory.map((s) => `
+        <article class="plate">
+          <strong>${esc(s.name)}</strong>
+          <span>${esc(s.role)}</span>
+          <span>${esc(s.campus)}</span>
+          <button class="btn btn--sm" data-plate="${esc(s.participant_code)}">Read their notes</button>
+        </article>`).join("")}</div>`;
+    } catch (err) {
+      if (!alive || !root.isConnected) return;
+      plates.innerHTML = `<div class="empty-state empty-state--inline"><h2>Directory unavailable</h2><p>${esc(err.message)}</p></div>`;
+      noteBtn.disabled = true;
+    }
+  }
+
+  async function loadNotes() {
+    notes.innerHTML = `<div class="loading-state" style="margin:20px auto"><span class="spinner spinner--dark"></span><p>Reading the wall…</p></div>`;
+    try {
+      const data = await api.staffWall({ action: "list", staff_code: filterCode || undefined, limit: 40 });
+      if (!alive || !root.isConnected) return;
+      const items = data.items || [];
+      if (!items.length) {
+        notes.innerHTML = `<div class="empty-state empty-state--inline"><h2>The wall is waiting</h2><p>${filterCode ? "No approved notes for this person yet." : "No approved notes yet."} Be the first to write one above.</p></div>`;
+        return;
+      }
+      notes.innerHTML = `<div class="note-grid">${items.map((n) => `
+        <article class="note-card">
+          <p class="note-quote">“${esc(n.message)}”</p>
+          <p class="note-by">— <strong>${esc(n.author_name)}</strong> · ${esc(fmtDate(n.created_at))}</p>
+          <p class="note-to">For ${esc(n.staff_name)} · ${esc(n.staff_role)} · ${esc(n.staff_campus)}</p>
+        </article>`).join("")}</div>`;
+    } catch (err) {
+      if (!alive || !root.isConnected) return;
+      notes.innerHTML = `<div class="empty-state empty-state--inline"><h2>The wall couldn't open</h2><p>${esc(err.message)}</p></div>`;
+    }
+  }
+
+  async function loadStaffGallery() {
+    staffGallery.innerHTML = `<div class="loading-state" style="margin:20px auto"><span class="spinner spinner--dark"></span><p>Opening the staff gallery…</p></div>`;
+    try {
+      const [people, teams] = await Promise.all([
+        api.gallery({ type: "staff", limit: 12 }),
+        api.gallery({ type: "staff_team", limit: 12 })
+      ]);
+      if (!alive || !root.isConnected) return;
+      const p = people.items || [];
+      const t = teams.items || [];
+      if (!p.length && !t.length) {
+        staffGallery.innerHTML = `<div class="empty-state empty-state--inline"><h2>Nothing published yet</h2><p>Staff portraits and team photographs appear here once they are approved and permitted.</p></div>`;
+        return;
+      }
+      staffGallery.innerHTML = `
+        ${p.length ? `<div class="scrapbook">${p.map((i) => `
+          <figure class="tile">
+            <div class="tile-photo"><img src="${esc(i.photo_url)}" alt="${esc(i.name)}" loading="lazy" /></div>
+            <figcaption>
+              <p class="tile-name">${esc(i.name)}</p>
+              <p class="tile-meta">${esc([i.campus, i.role].filter(Boolean).join(" · "))}</p>
+              <a class="tile-ig" href="${esc(i.instagram_url)}" target="_blank" rel="noopener noreferrer">${ART.ig}@${esc(i.instagram)}</a>
+            </figcaption>
+          </figure>`).join("")}</div>` : ""}
+        ${t.length ? `<div class="media-grid" style="margin-top:24px">${t.map((i) => `
+          <figure class="media-tile">
+            <div class="media-frame"><img src="${esc(i.media_url)}" alt="${esc(i.caption || "Staff team photograph")}" loading="lazy" /></div>
+            <figcaption class="media-cap">${i.caption ? `<p>${esc(i.caption)}</p>` : ""}<span>${esc([i.campus, fmtDate(i.created_at)].filter(Boolean).join(" · "))}</span></figcaption>
+          </figure>`).join("")}</div>` : ""}`;
+      wireImages(staffGallery);
+    } catch (err) {
+      if (!alive || !root.isConnected) return;
+      staffGallery.innerHTML = `<div class="empty-state empty-state--inline"><h2>Gallery unavailable</h2><p>${esc(err.message)}</p></div>`;
+    }
+  }
+
+  plates.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-plate]");
+    if (!b) return;
+    filterCode = b.dataset.plate;
+    const person = directory.find((s) => s.participant_code === filterCode);
+    filterName.textContent = person ? `Showing notes for ${person.name} — click “All notes” to clear.` : "";
+    root.querySelector('[data-filter]').classList.remove("is-active");
+    staffSel.value = filterCode;
+    loadNotes();
+    root.querySelector("#notesSection").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
+  });
+
+  root.querySelector("[data-filter]").addEventListener("click", (e) => {
+    filterCode = "";
+    filterName.textContent = "";
+    e.currentTarget.classList.add("is-active");
+    loadNotes();
+  });
+
+  noteForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    errEl.textContent = "";
-    root.querySelectorAll(".error-text").forEach((x) => { x.textContent = ""; });
-    root.querySelectorAll(".field.has-error").forEach((x) => x.classList.remove("has-error"));
+    noteError.textContent = "";
+    root.querySelectorAll("#noteForm .error-text").forEach((x) => { x.textContent = ""; });
+    root.querySelectorAll("#noteForm .field.has-error").forEach((x) => x.classList.remove("has-error"));
 
-    const code = root.querySelector("#g-code").value.trim().toUpperCase();
-    const token = root.querySelector("#g-token").value.trim();
+    const author = root.querySelector("#n-author").value.trim();
+    const message = msgInput.value.trim();
+    const code = staffSel.value;
     let bad = false;
-    if (!/^SAWA-[A-HJ-NP-Z2-9]{6}$/.test(code)) {
-      root.querySelector('[data-error="code"]').textContent = "Format looks like SAWA-7K29P.";
-      root.querySelector('[data-field="code"]').classList.add("has-error");
+    const fail = (name, msg) => {
+      root.querySelector(`#noteForm [data-error="${name}"]`).textContent = msg;
+      root.querySelector(`#noteForm [data-field="${name}"]`).classList.add("has-error");
       bad = true;
-    }
-    if (!/^sawa_mt_[A-Za-z0-9_-]{32}$/.test(token)) {
-      root.querySelector('[data-error="token"]').textContent = "Paste the full secret token from your pass.";
-      root.querySelector('[data-field="token"]').classList.add("has-error");
-      bad = true;
-    }
+    };
+    if (!author) fail("author_name", "Please add your name.");
+    if (!code) fail("staff_code", "Please choose who this is for.");
+    if (message.length < 5) fail("message", "Please write at least a few words.");
     if (bad) return;
 
-    btn.disabled = true;
-    label.textContent = "Opening…";
+    noteBtn.disabled = true;
+    noteBtn.textContent = "Sending…";
     try {
-      await api.manage({ code, token, action: "lookup" });
-      saveSession(code, token);
-      renderRoute();
+      await api.staffWall({ action: "submit", author_name: author, message, staff_code: code });
+      noteForm.reset();
+      charCount.textContent = "0";
+      toast("Thank you. Your note will appear once the team reviews it.", "success", 5000);
     } catch (err) {
-      errEl.textContent = err.message;
-      btn.disabled = false;
-      label.textContent = "Open my shelf";
+      noteError.textContent = err.message;
+    } finally {
+      noteBtn.disabled = false;
+      noteBtn.textContent = "Send for review";
     }
   });
 
+  loadDirectory();
+  loadNotes();
+  loadStaffGallery();
   initReveals(root);
+  return () => { alive = false; };
 }
 
-function renderDashboard(root, session) {
-  root.innerHTML = `<div class="page"><div class="loading-state">
-    <span class="spinner spinner--dark" aria-hidden="true"></span><p>Opening your shelf…</p>
-  </div></div>`;
+/* ---------- PAGE: GROUP PHOTOS ---------- */
+function renderGroups(root) {
+  const session = loadSession();
+  if (!session) return renderGate(root, "/groups");
 
+  let alive = true;
+  let codes = [];
+  let openDetail = null;
+
+  root.innerHTML = `
+  <div class="page">
+    <div class="page-head">
+      <p class="eyebrow reveal">GROUP MEMORIES</p>
+      <h1 class="page-title reveal">One photo, <em>many stories.</em></h1>
+      <p class="page-sub reveal">Link the people in a photograph by their SAWA IDs. Each person approves their own place before it enters their collection.</p>
+    </div>
+
+    <div class="mem-grid" style="grid-template-columns:1fr;max-width:820px">
+      <section class="panel reveal" style="margin-top:0">
+        <h3>Add a group photograph</h3>
+        <p>You are automatically part of any photo you upload. Everyone else is asked to approve. There is no limit on how many people you can link.</p>
+        <div id="groupPicker"></div>
+        <div class="field" style="margin-top:18px" data-field="caption">
+          <label class="field-label" for="g-cap">Caption <span>(optional)</span></label>
+          <input class="input" id="g-cap" maxlength="200" placeholder="Where was this? Who remembers it?" />
+        </div>
+        <div class="field">
+          <label class="field-label" for="g-code">Link people by participant ID</label>
+          <div class="chips" id="chips"></div>
+          <input class="input" id="g-code" placeholder="SAWA-7K29P — press Enter to add" autocapitalize="characters" />
+          <p class="field-help">Ask your friends for their SAWA ID. You can also add more people later.</p>
+          <p class="error-text" id="codeError"></p>
+        </div>
+        <p class="form-error" id="groupError" role="alert"></p>
+        <button class="btn-submit" id="createBtn"><span id="createLabel">Save this group memory</span></button>
+      </section>
+
+      <section id="invitesSection">
+        <div class="section-head" style="margin-top:40px"><span class="section-num">I</span><h2 class="section-title">Waiting for you</h2></div>
+        <p class="section-hint">Photographs someone linked you to. Approve to keep it in your collection, or decline to be removed from it.</p>
+        <div id="invites"></div>
+      </section>
+
+      <section id="memoriesSection">
+        <div class="section-head" style="margin-top:40px"><span class="section-num">II</span><h2 class="section-title">Your group memories</h2></div>
+        <p class="section-hint">Approved by you. Open one to see who else is in it and what they've decided.</p>
+        <div id="memories"></div>
+      </section>
+
+      <div id="detailSlot"></div>
+    </div>
+  </div>`;
+
+  const picker = createPhotoPicker();
+  root.querySelector("#groupPicker").appendChild(picker.element);
+
+  const chipsEl = root.querySelector("#chips");
+  const codeInput = root.querySelector("#g-code");
+  const codeError = root.querySelector("#codeError");
+  const groupError = root.querySelector("#groupError");
+  const createBtn = root.querySelector("#createBtn");
+  const createLabel = root.querySelector("#createLabel");
+  const invitesEl = root.querySelector("#invites");
+  const memoriesEl = root.querySelector("#memories");
+  const detailSlot = root.querySelector("#detailSlot");
+
+  function renderChips() {
+    chipsEl.innerHTML = codes.map((c) => `<span class="code-chip">${esc(c)}<button type="button" data-remove="${esc(c)}" aria-label="Remove ${esc(c)}">×</button></span>`).join("");
+  }
+  chipsEl.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-remove]");
+    if (!b) return;
+    codes = codes.filter((c) => c !== b.dataset.remove);
+    renderChips();
+  });
+
+  function addCode(raw) {
+    const c = String(raw || "").trim().toUpperCase();
+    codeError.textContent = "";
+    if (!c) return;
+    if (!CODE_RE.test(c)) { codeError.textContent = "IDs look like SAWA-7K29P."; return; }
+    if (c === session.code) { codeError.textContent = "That's your own ID — you're already in the photo."; return; }
+    if (codes.includes(c)) { codeError.textContent = "That ID is already added."; return; }
+    codes.push(c);
+    renderChips();
+  }
+
+  codeInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === "," || e.key === " ") {
+      e.preventDefault();
+      addCode(codeInput.value);
+      codeInput.value = "";
+    } else if (e.key === "Backspace" && codeInput.value === "" && codes.length) {
+      codes.pop();
+      renderChips();
+    }
+  });
+  codeInput.addEventListener("blur", () => { if (codeInput.value.trim()) { addCode(codeInput.value); codeInput.value = ""; } });
+
+  async function loadLists() {
+    invitesEl.innerHTML = `<div class="loading-state" style="margin:16px auto"><span class="spinner spinner--dark"></span><p>Checking for invitations…</p></div>`;
+    memoriesEl.innerHTML = "";
+    try {
+      const data = await api.group({ ...session, action: "list" });
+      if (!alive || !root.isConnected) return;
+      const invites = data.invites || [];
+      const memories = data.memories || [];
+
+      invitesEl.innerHTML = invites.length
+        ? `<div class="invite-list">${invites.map((i) => `
+            <article class="invite-card">
+              <div class="invite-thumb">${i.photo_url ? `<img src="${esc(i.photo_url)}" alt="Group photograph invitation" loading="lazy" />` : ""}</div>
+              <div class="invite-body">
+                <p>${esc(i.caption || "A group photograph")}</p>
+                <span>Linked by ${esc(i.uploaded_by)} · ${esc(fmtDate(i.created_at))}</span>
+                <div class="pass-actions">
+                  <button class="btn btn--soft btn--sm" data-respond="approve" data-id="${esc(i.media_id)}">Approve</button>
+                  <button class="btn btn--danger btn--sm" data-respond="reject" data-id="${esc(i.media_id)}">Decline</button>
+                </div>
+              </div>
+            </article>`).join("")}</div>`
+        : `<div class="empty-state empty-state--inline"><h2>Nothing waiting</h2><p>When someone links you in a photograph, it appears here for your approval.</p></div>`;
+
+      memoriesEl.innerHTML = memories.length
+        ? `<div class="memory-grid">${memories.map((m) => `
+            <button class="memory-card" data-open="${esc(m.media_id)}">
+              <div class="memory-thumb">${m.photo_url ? `<img src="${esc(m.photo_url)}" alt="${esc(m.caption || "Group photograph")}" loading="lazy" />` : ""}</div>
+              <div class="memory-info">
+                <p>${esc(m.caption || "Group photograph")}</p>
+                <span>${m.is_owner ? "Uploaded by you" : `By ${esc(m.uploaded_by)}`} · ${esc(fmtDate(m.created_at))}</span>
+              </div>
+            </button>`).join("")}</div>`
+        : `<div class="empty-state empty-state--inline"><h2>No group memories yet</h2><p>Upload a photograph above and link the people in it. Once they approve, it lives here.</p></div>`;
+
+      wireImages(root);
+    } catch (err) {
+      if (!alive || !root.isConnected) return;
+      invitesEl.innerHTML = `<div class="empty-state empty-state--inline"><h2>Couldn't load</h2><p>${esc(err.message)}</p><button class="btn btn--primary" id="retryGroups">Try again</button></div>`;
+      memoriesEl.innerHTML = "";
+      invitesEl.querySelector("#retryGroups")?.addEventListener("click", loadLists);
+    }
+  }
+
+  invitesEl.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-respond]");
+    if (!b) return;
+    b.disabled = true;
+    b.textContent = "Saving…";
+    try {
+      await api.group({ ...session, action: "respond", media_id: b.dataset.id, decision: b.dataset.respond });
+      toast(b.dataset.respond === "approve" ? "Added to your group memories." : "You were removed from that photograph.", "success", 3500);
+      detailSlot.innerHTML = "";
+      loadLists();
+    } catch (err) {
+      b.disabled = false;
+      b.textContent = b.dataset.respond === "approve" ? "Approve" : "Decline";
+      toast(err.message, "error", 5000);
+    }
+  });
+
+  async function showDetail(mediaId) {
+    openDetail = mediaId;
+    detailSlot.innerHTML = `<div class="loading-state" style="margin:20px auto"><span class="spinner spinner--dark"></span><p>Opening this memory…</p></div>`;
+    detailSlot.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
+    try {
+      const data = await api.group({ ...session, action: "get", media_id: mediaId });
+      if (!alive || !root.isConnected || openDetail !== mediaId) return;
+      const photo = data.photo;
+      const members = data.members || [];
+      detailSlot.innerHTML = `
+      <section class="detail-panel">
+        <div class="detail-head">
+          <div>
+            <h3>${esc(photo.caption || "Group photograph")}</h3>
+            <p style="margin:4px 0 0;font-size:12px;color:var(--ink-soft)">${esc(fmtDate(photo.created_at))} · ${members.length} ${members.length === 1 ? "person" : "people"} linked</p>
+          </div>
+          <button class="link-btn" id="closeDetail">Close</button>
+        </div>
+        <div class="detail-layout">
+          <div class="detail-photo">${photo.photo_url ? `<img src="${esc(photo.photo_url)}" alt="${esc(photo.caption || "Group photograph")}" />` : ""}</div>
+          <div>
+            <span class="pass-label">EVERYONE IN THIS PHOTO</span>
+            <div class="member-list">
+              ${members.map((m) => `
+                <div class="member-row">
+                  <span>${esc(m.name || "Participant")} · ${esc(m.participant_code || "")}</span>
+                  <span class="dot dot--${esc(m.approval_status)}" title="${esc(m.approval_status)}"></span>
+                </div>`).join("")}
+            </div>
+            ${photo.is_owner ? `
+              <div class="field" style="margin-top:16px">
+                <label class="field-label" for="inviteCode">Invite someone else</label>
+                <input class="input" id="inviteCode" placeholder="SAWA-7K29P" autocapitalize="characters" />
+                <p class="error-text" id="inviteError"></p>
+              </div>
+              <button class="btn btn--soft btn--sm" id="inviteBtn">Send invitation</button>
+              <div class="danger-zone" style="margin-top:18px">
+                <h4>Delete this photograph</h4>
+                <p>Removes the photo for everyone linked to it. This cannot be undone.</p>
+                <button class="btn btn--danger btn--sm" id="deletePhoto">Delete for everyone</button>
+              </div>` : `
+              <div class="danger-zone" style="margin-top:18px">
+                <h4>Remove yourself</h4>
+                <p>You'll be unlinked from this photograph. The uploader keeps it for everyone else who approved.</p>
+                <button class="btn btn--danger btn--sm" id="removeMe">Remove me from this photo</button>
+              </div>`}
+          </div>
+        </div>
+      </section>`;
+
+      detailSlot.querySelector("#closeDetail").addEventListener("click", () => { openDetail = null; detailSlot.innerHTML = ""; });
+
+      detailSlot.querySelector("#inviteBtn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        const input = detailSlot.querySelector("#inviteCode");
+        const errEl = detailSlot.querySelector("#inviteError");
+        const value = input.value.trim().toUpperCase();
+        errEl.textContent = "";
+        if (!CODE_RE.test(value)) { errEl.textContent = "IDs look like SAWA-7K29P."; return; }
+        btn.disabled = true;
+        btn.textContent = "Sending…";
+        try {
+          const res = await api.group({ ...session, action: "invite", media_id: mediaId, codes: [value] });
+          toast(res.invited ? "Invitation sent." : "That person is already linked.", "success", 3500);
+          showDetail(mediaId);
+        } catch (err) {
+          errEl.textContent = err.message;
+          btn.disabled = false;
+          btn.textContent = "Send invitation";
+        }
+      });
+
+      detailSlot.querySelector("#deletePhoto")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        if (btn.dataset.confirm !== "yes") {
+          btn.dataset.confirm = "yes";
+          btn.textContent = "Tap again to delete permanently";
+          setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ""; btn.textContent = "Delete for everyone"; } }, 4000);
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = "Deleting…";
+        try {
+          await api.group({ ...session, action: "delete_photo", media_id: mediaId });
+          toast("Photograph deleted.", "success", 3500);
+          openDetail = null;
+          detailSlot.innerHTML = "";
+          loadLists();
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = "Delete for everyone";
+          toast(err.message, "error", 5000);
+        }
+      });
+
+      detailSlot.querySelector("#removeMe")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.textContent = "Removing…";
+        try {
+          await api.group({ ...session, action: "remove_me", media_id: mediaId });
+          toast("You were removed from this photograph.", "success", 3500);
+          openDetail = null;
+          detailSlot.innerHTML = "";
+          loadLists();
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = "Remove me from this photo";
+          toast(err.message, "error", 5000);
+        }
+      });
+    } catch (err) {
+      if (!alive || !root.isConnected) return;
+      detailSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>Couldn't open this memory</h2><p>${esc(err.message)}</p></div>`;
+    }
+  }
+
+  memoriesEl.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-open]");
+    if (b) showDetail(b.dataset.open);
+  });
+
+  createBtn.addEventListener("click", async () => {
+    groupError.textContent = "";
+    const file = picker.getFile();
+    if (!file) { groupError.textContent = "Choose a photograph first."; return; }
+    if (codeInput.value.trim()) { addCode(codeInput.value); codeInput.value = ""; }
+
+    createBtn.disabled = true;
+    createLabel.textContent = "Saving your group memory…";
+    const spin = document.createElement("span");
+    spin.className = "spinner";
+    createBtn.prepend(spin);
+    picker.setBusy(true);
+
+    try {
+      const res = await api.createGroup({
+        ...session,
+        file,
+        caption: root.querySelector("#g-cap").value.trim(),
+        codes
+      });
+      toast(`Group memory saved. ${res.invited || 0} ${res.invited === 1 ? "person" : "people"} invited to approve.`, "success", 5000);
+      codes = [];
+      renderChips();
+      picker.clear();
+      root.querySelector("#g-cap").value = "";
+      loadLists();
+    } catch (err) {
+      groupError.textContent = err.message;
+      toast(err.message, "error", 6000);
+    } finally {
+      picker.setBusy(false);
+      spin.remove();
+      createBtn.disabled = false;
+      createLabel.textContent = "Save this group memory";
+    }
+  });
+
+  renderChips();
+  loadLists();
+  initReveals(root);
+  return () => { alive = false; picker.destroy(); };
+}
+
+/* ---------- PAGE: MY MEMORIES ---------- */
+function renderMemories(root) {
+  const session = loadSession();
+  if (!session) return renderGate(root, "/memories");
+
+  root.innerHTML = `<div class="page"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Opening your shelf…</p></div></div>`;
   let alive = true;
 
   (async () => {
     let data;
-    try {
-      data = await api.manage({ ...session, action: "lookup" });
-    } catch (err) {
+    try { data = await api.manage({ ...session, action: "lookup" }); }
+    catch (err) {
       if (!alive || !root.isConnected) return;
       clearSession();
-      root.innerHTML = `<div class="page"><div class="empty-state">
-        <h2>We couldn't open your shelf</h2><p>${esc(err.message)}</p>
-        <a class="btn btn--primary" href="#/memories">Try again</a>
-      </div></div>`;
+      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't open your shelf</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Try again</a></div></div>`;
       return;
     }
     if (!alive || !root.isConnected) return;
 
     const p = data.profile;
     const portrait = data.portrait;
-    const del = data.deletion_request;
+    const isStaff = p.participant_type === "Staff";
     const pendingDelete = p.status === "deletion_requested";
+    if (isStaff) document.documentElement.dataset.theme = "faculty";
 
-    const badge = !portrait
-      ? `<span class="badge badge--none">NO PHOTO</span>`
-      : portrait.moderation_status === "approved"
-        ? `<span class="badge badge--approved">APPROVED</span>`
-        : portrait.moderation_status === "pending"
-          ? `<span class="badge badge--pending">IN REVIEW</span>`
-          : `<span class="badge badge--rejected">NOT APPROVED</span>`;
+    const badge = !portrait ? `<span class="badge badge--none">NO PHOTO</span>`
+      : portrait.moderation_status === "approved" ? `<span class="badge badge--approved">APPROVED</span>`
+      : portrait.moderation_status === "pending" ? `<span class="badge badge--pending">IN REVIEW</span>`
+      : `<span class="badge badge--rejected">NOT APPROVED</span>`;
 
-    const consentDefs = [
+    const consentDefs = isStaff ? [
+      ["directory", "Findable on the appreciation wall", "Name, role and campus so students can address a note to you."],
+      ["gallery", "Staff and team galleries", "Approved photographs in staff collections."],
+      ["common_gallery", "Public staff gallery with Instagram", p.instagram ? "Portrait, name, role, campus and your Instagram link." : "Add your Instagram below to enable this."],
+      ["contact", "The team may contact me by phone", p.phone ? "Coordination only. Never published." : "Add a phone number below to enable this."]
+    ] : [
       ["gallery", "Use my photo in fest galleries", "Campus, batch and fest collections."],
       ["common_gallery", "Show me in the Common Gallery", p.instagram ? "Photo, name, campus, batch and your Instagram link." : "Add your Instagram below to enable this."],
       ["contact", "Contact me by phone", p.phone ? "Fest coordination only. Never published." : "Add a phone number below to enable this."],
@@ -1443,12 +2289,10 @@ function renderDashboard(root, session) {
     <div class="page">
       <div class="page-head">
         <p class="eyebrow reveal">YOUR PRIVATE SHELF</p>
-        <h1 class="page-title reveal">${esc(p.name.split(" ")[0])}'s <em>memories.</em></h1>
-        <p class="page-sub reveal">${esc(p.identity?.title || "")} · ${esc(p.campus)}${p.batch ? ` · ${esc(p.batch)}` : ""}</p>
+        <h1 class="page-title reveal">${esc(p.name.split(" ")[0])}'s <em>record.</em></h1>
+        <p class="page-sub reveal">${esc(isStaff ? [p.role, p.department].filter(Boolean).join(" · ") : p.identity?.title || "")} · ${esc(p.campus)}${p.batch ? ` · ${esc(p.batch)}` : ""}</p>
       </div>
-
       ${pendingDelete ? `<p class="banner"><strong>Deletion requested.</strong> You're already hidden from every public surface. The team will finish erasing your record shortly. Changed your mind? Cancel below.</p>` : ""}
-
       <div class="mem-grid">
         <div>
           <figure class="mem-portrait">
@@ -1458,8 +2302,8 @@ function renderDashboard(root, session) {
             ${badge}
           </figure>
           <div class="card-toggle"><button class="link-btn" id="copyId">Copy my ID</button></div>
+          <div class="card-toggle"><a class="link-btn" href="#/groups">My group photos →</a></div>
         </div>
-
         <div>
           <section class="panel" style="margin-top:0">
             <h3>Your permissions</h3>
@@ -1478,7 +2322,7 @@ function renderDashboard(root, session) {
 
           <section class="panel">
             <h3>Your contact details</h3>
-            <p>Optional. Your phone number is never public. Instagram is only shown if the Common Gallery switch is on.</p>
+            <p>Optional. Your phone number is never public. Instagram is only shown where you have permitted it.</p>
             <div class="field-row">
               <div class="field"><label class="field-label" for="m-phone">Phone</label>
               <input class="input" id="m-phone" type="tel" maxlength="20" value="${esc(p.phone || "")}" placeholder="Optional" /></div>
@@ -1492,7 +2336,7 @@ function renderDashboard(root, session) {
           <section class="panel">
             <h3>Your photo</h3>
             <p>${portrait ? (portrait.moderation_status === "rejected" ? esc(portrait.rejection_reason || "The team asked for a different photo.") : "Replacing your photo sends the new one back for review.") : "No photo on file yet."}</p>
-            <div id="memEnvelope"></div>
+            <div id="memPicker"></div>
             <div class="pass-actions" style="margin-top:14px">
               <button class="btn btn--soft" id="uploadBtn" ${pendingDelete ? "disabled" : ""}>Upload this photo</button>
               ${portrait ? `<button class="btn btn--danger" id="removePhoto">Remove my photo</button>` : ""}
@@ -1505,31 +2349,23 @@ function renderDashboard(root, session) {
               ? "You are already invisible publicly. Cancelling restores your record — your permissions stay off until you switch them back on."
               : "Request full erasure: your details, your photo and every group-photo link. You're hidden from public surfaces immediately, and the team completes the erase."}</p>
             <div class="confirm-row" id="dangerRow">
-              ${pendingDelete
-                ? `<button class="btn btn--soft" id="cancelDelete">Cancel my deletion request</button>`
-                : `<button class="btn btn--danger" id="askDelete">Request deletion</button>`}
+              ${pendingDelete ? `<button class="btn btn--soft" id="cancelDelete">Cancel my deletion request</button>` : `<button class="btn btn--danger" id="askDelete">Request deletion</button>`}
             </div>
           </div>
 
-          <div class="card-toggle" style="margin-top:24px">
-            <button class="link-btn link-btn--danger" id="signOut">Close my shelf on this device</button>
-          </div>
+          <div class="card-toggle" style="margin-top:24px"><button class="link-btn link-btn--danger" id="signOut">Close my shelf on this device</button></div>
         </div>
       </div>
     </div>`;
 
-    const env = createPhotoEnvelope();
-    root.querySelector("#memEnvelope").appendChild(env.element);
+    const picker = createPhotoPicker({ variant: isStaff ? "faculty" : "student" });
+    root.querySelector("#memPicker").appendChild(picker.element);
 
-    root.querySelector("#copyId").addEventListener("click", async () => {
-      try { await navigator.clipboard.writeText(p.participant_code); toast("Participant ID copied.", "success", 2200); }
-      catch { toast("Please copy it manually.", "error", 3000); }
-    });
+    root.querySelector("#copyId").addEventListener("click", () => copyText(p.participant_code, "Participant ID"));
 
     root.querySelector("#consents").addEventListener("change", async (e) => {
       const input = e.target.closest("[data-consent]");
       if (!input) return;
-      const key = input.dataset.consent;
       const previous = !input.checked;
       const values = {};
       root.querySelectorAll("[data-consent]").forEach((i) => { values[i.dataset.consent] = i.checked; });
@@ -1553,12 +2389,12 @@ function renderDashboard(root, session) {
       btn.textContent = "Saving…";
       try {
         await api.manage({
-          ...session,
-          action: "update_profile",
+          ...session, action: "update_profile",
           phone: orNull(root.querySelector("#m-phone").value),
           instagram: orNull(root.querySelector("#m-ig").value)
         });
         toast("Details saved.", "success", 2600);
+        picker.destroy();
         renderRoute();
       } catch (err) {
         errEl.textContent = err.message;
@@ -1569,18 +2405,18 @@ function renderDashboard(root, session) {
 
     root.querySelector("#uploadBtn").addEventListener("click", async (e) => {
       const btn = e.currentTarget;
-      const file = env.getFile();
+      const file = picker.getFile();
       if (!file) { toast("Choose a photo first.", "error", 3000); return; }
       btn.disabled = true;
       btn.textContent = "Uploading…";
-      env.setBusy(true);
+      picker.setBusy(true);
       try {
         await api.uploadPortrait({ ...session, file });
         toast("Photo uploaded. It's now in review.", "success", 4000);
-        env.destroy();
+        picker.destroy();
         renderRoute();
       } catch (err) {
-        env.setBusy(false);
+        picker.setBusy(false);
         btn.disabled = false;
         btn.textContent = "Upload this photo";
         toast(err.message, "error", 6000);
@@ -1594,7 +2430,7 @@ function renderDashboard(root, session) {
       try {
         await api.removePortrait(session);
         toast("Your photo was removed.", "success", 3000);
-        env.destroy();
+        picker.destroy();
         renderRoute();
       } catch (err) {
         btn.disabled = false;
@@ -1617,17 +2453,14 @@ function renderDashboard(root, session) {
           <button class="btn" id="backDelete">Keep my memories</button>`;
         return;
       }
-      if (back) {
-        dangerRow.innerHTML = `<button class="btn btn--danger" id="askDelete">Request deletion</button>`;
-        return;
-      }
+      if (back) { dangerRow.innerHTML = `<button class="btn btn--danger" id="askDelete">Request deletion</button>`; return; }
       if (confirm) {
         confirm.disabled = true;
         confirm.textContent = "Requesting…";
         try {
           await api.manage({ ...session, action: "request_deletion" });
           toast("Deletion requested. You're hidden from public surfaces now.", "success", 5000);
-          env.destroy();
+          picker.destroy();
           renderRoute();
         } catch (err) {
           confirm.disabled = false;
@@ -1642,7 +2475,7 @@ function renderDashboard(root, session) {
         try {
           await api.manage({ ...session, action: "cancel_deletion" });
           toast("Deletion cancelled. Welcome back.", "success", 4000);
-          env.destroy();
+          picker.destroy();
           renderRoute();
         } catch (err) {
           cancel.disabled = false;
@@ -1654,19 +2487,18 @@ function renderDashboard(root, session) {
 
     root.querySelector("#signOut").addEventListener("click", () => {
       clearSession();
-      env.destroy();
+      picker.destroy();
       toast("Shelf closed on this device.", "info", 3000);
       navigate("/");
     });
 
     initReveals(root);
-    return () => env.destroy();
   })();
 
   return () => { alive = false; };
 }
 
-/* ---------- STAGE DOORS ---------- */
+/* ---------- STAGE DOOR ---------- */
 function stageDoor({ eyebrow, title, copy, batch }) {
   return (root) => {
     root.innerHTML = `
@@ -1678,7 +2510,7 @@ function stageDoor({ eyebrow, title, copy, batch }) {
         <p class="stage-badge">Arrives in ${batch} — its backend is already live.</p>
         <div class="pass-actions" style="justify-content:center">
           <a class="btn btn--primary" href="#/">Back to the beginning</a>
-          <a class="btn" href="#/gallery">See the gallery</a>
+          <a class="btn" href="#/gallery">See the galleries</a>
         </div>
       </div>
     </div>`;
@@ -1688,7 +2520,6 @@ function stageDoor({ eyebrow, title, copy, batch }) {
 
 /* ---------- BOOT ---------- */
 mountFluid();
-
 const shell = document.getElementById("root");
 const nav = buildNav();
 const main = document.createElement("main");
@@ -1699,35 +2530,18 @@ outlet = main;
 route("/", renderWelcome, { title: "The Memory Club" });
 route("/student", renderStudentRegister, { title: "Join the club" });
 route("/student/success", renderStudentSuccess, { title: "You're in" });
-route("/gallery", renderGallery, { title: "Common Gallery" });
+route("/faculty", renderFacultyRegister, { title: "Faculty & Staff", theme: "faculty" });
+route("/faculty/success", renderFacultySuccess, { title: "Recorded with thanks", theme: "faculty" });
+route("/gallery", renderGallery, { title: "Galleries" });
+route("/staff-wall", renderStaffWall, { title: "Appreciation Wall", theme: "faculty" });
+route("/groups", renderGroups, { title: "Group Photos" });
 route("/memories", renderMemories, { title: "My Memories" });
-
-route("/faculty", stageDoor({
-  eyebrow: "THE FACULTY DOOR",
-  title: "A quieter door, built with respect.",
-  copy: "The faculty and staff experience — registration, the appreciation wall and the staff gallery — arrives with its own visual identity.",
-  batch: "Batch 5"
-}), { title: "Faculty & Staff", theme: "faculty" });
-
-route("/staff-wall", stageDoor({
-  eyebrow: "THE APPRECIATION WALL",
-  title: "For the people who made it possible.",
-  copy: "Moderated notes of thanks for teachers and staff, in a space designed for them.",
-  batch: "Batch 5"
-}), { title: "Staff Wall", theme: "faculty" });
-
-route("/groups", stageDoor({
-  eyebrow: "GROUP MEMORIES",
-  title: "One photo, many stories.",
-  copy: "Link batchmates by their SAWA IDs, and let each person approve their place in the picture.",
-  batch: "Batch 6"
-}), { title: "Group Photos" });
 
 route("/admin", stageDoor({
   eyebrow: "THE BACK OFFICE",
   title: "Where the club is kept safe.",
-  copy: "Moderation, consents, deletions and statistics — behind real sign-in and role checks.",
-  batch: "Batch 7"
+  copy: "Moderation queues, consent history, deletion processing, exports and the audit log — behind real sign-in and role checks.",
+  batch: "Batch 5"
 }), { title: "Admin", theme: "faculty" });
 
 fallbackHandler = renderWelcome;
