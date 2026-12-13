@@ -43,14 +43,21 @@ const COHORTS = {
 const ALL_BATCHES = ["NRG", "Mains", "Advanced", "MPC Long Term", "Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"];
 const CODE_RE = /^SAWA-[A-HJ-NP-Z2-9]{6}$/;
 const TOKEN_RE = /^sawa_mt_[A-Za-z0-9_-]{32}$/;
-const PHONE_RE = /^\+?[0-9\s\-()]{7,20}$/;
-
 const STUDENT_SECTIONS = [
-  { id: "sec-you", label: "You" },
-  { id: "sec-batch", label: "Your batch" },
-  { id: "sec-contact", label: "Optional bits" },
+  { id: "sec-you", label: "Your details" },
+  { id: "sec-batch", label: "Your campus & batch" },
+  { id: "sec-social", label: "Optional details" },
   { id: "sec-photo", label: "Your photo" },
-  { id: "sec-consent", label: "Permissions" }
+  { id: "sec-consent", label: "Permissions" },
+  { id: "sec-review", label: "Review" }
+];
+const FACULTY_SECTIONS = [
+  { id: "sec-campus", label: "Your campus" },
+  { id: "sec-details", label: "Your details" },
+  { id: "sec-details-social", label: "Optional details" },
+  { id: "sec-portrait", label: "Portrait" },
+  { id: "sec-visibility", label: "Visibility" },
+  { id: "sec-review", label: "Review" }
 ];
 
 /* ---------- UTILITIES ---------- */
@@ -66,6 +73,41 @@ function orNull(raw) {
 }
 function opts(list, placeholder) {
   return `<option value="">${placeholder}</option>` + list.map((i) => `<option value="${esc(i)}">${esc(i)}</option>`).join("");
+}
+function campusChoices(id) {
+  const details = [
+    ["Benz Circle", "The city pulse", "campus-art--benz", "M6 22h36M14 22V12h20v10M19 12V6h10v6M20 17h2m5 0h2m5 0h2"],
+    ["HT Line", "The familiar route", "campus-art--ht", "M7 25h34M12 25V12h24v13M17 12V7h14v5M18 18h3m5 0h3m5 0h2"],
+    ["Novotel", "The gathering place", "campus-art--novotel", "M8 25h32M12 25V10h24v15M17 10V6h14v4M18 17h3m5 0h3m5 0h2"],
+    ["Edupugallu", "Room to grow", "campus-art--edu", "M6 25h36M11 25V14l13-8 13 8v11M18 25v-7h12v7M24 7V3"]
+  ];
+  return `<fieldset class="field campus-field" data-field="campus" aria-labelledby="${id}-legend">
+    <legend class="field-label" id="${id}-legend">Choose your campus</legend>
+    <div class="campus-grid">
+      ${details.map(([name, mood, style, path], index) => `
+        <label class="campus-choice ${style}">
+          <input class="campus-radio" type="radio" name="campus" value="${esc(name)}" aria-label="${esc(name)}" />
+          <span class="campus-choice-art" aria-hidden="true">
+            <svg viewBox="0 0 48 32" fill="none"><path d="${path}" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${[38, 9, 38, 8][index]}" cy="${[7, 7, 6, 8][index]}" r="2" fill="currentColor"/></svg>
+          </span>
+          <span class="campus-choice-name">${esc(name)}</span>
+          <span class="campus-choice-mood">${esc(mood)}</span>
+          <span class="campus-choice-check" aria-hidden="true">✓</span>
+        </label>`).join("")}
+    </div>
+    <span class="error-text" data-error="campus" role="alert"></span>
+  </fieldset>`;
+}
+function journeyRail(sections, orientation = "vertical") {
+  return `<nav class="step-rail step-rail--${orientation}" aria-label="Registration journey" style="--journey-progress:0">
+    <span class="step-rail-title">YOUR JOURNEY</span>
+    <svg class="step-trail step-trail--vertical" viewBox="0 0 30 100" preserveAspectRatio="none" aria-hidden="true"><path d="M15 2 C2 22 28 38 15 53 S2 79 15 98" fill="none"/></svg>
+    <svg class="step-trail step-trail--horizontal" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d="M2 10 C22 0 38 20 52 10 S80 0 98 10" fill="none"/></svg>
+    <svg class="journey-rocket" viewBox="0 0 36 36" aria-hidden="true"><path d="M18 3 31 32l-13-7L5 32 18 3Z" fill="#FFFDF7" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m18 25 13-22M18 25l-1 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+    ${sections.map((section, index) => `<button type="button" class="step-item" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled=\"true\"" : ""}>
+      <b>0${index + 1}</b><span>${esc(section.label)}</span>
+    </button>`).join("")}
+  </nav>`;
 }
 function fmtDate(iso) {
   try { return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }); }
@@ -358,7 +400,7 @@ function buildFooter() {
   f.appendChild(nav);
   const note = document.createElement("p");
   note.className = "footer-note";
-  note.textContent = "Phone numbers and private details never appear publicly. Photos are stored privately and shown only with consent.";
+  note.textContent = "Phone numbers are not collected. Photos are stored privately and shown only with consent.";
   f.appendChild(note);
   const line = document.createElement("p");
   line.className = "footer-line";
@@ -814,15 +856,56 @@ function formHelpers(root) {
 
 function railObserver(root, sections) {
   const stepEls = new Map(Array.from(root.querySelectorAll("[data-step]")).map((e) => [e.dataset.step, e]));
+  const rail = root.querySelector(".step-rail");
+  function positionRocket() {
+    const activeStep = rail?.querySelector('[aria-current="step"]');
+    if (!rail || !activeStep) return;
+    const railBox = rail.getBoundingClientRect();
+    const stepBox = activeStep.getBoundingClientRect();
+    if (matchMedia("(max-width: 900px)").matches) {
+      rail.style.setProperty("--rocket-x", `${stepBox.left - railBox.left + rail.scrollLeft + stepBox.width / 2}px`);
+    } else {
+      rail.style.setProperty("--rocket-y", `${stepBox.top - railBox.top + stepBox.height / 2}px`);
+    }
+  }
+  function activate(id) {
+    const activeIndex = sections.findIndex((section) => section.id === id);
+    if (activeIndex < 0) return;
+    rail?.style.setProperty("--journey-progress", String(activeIndex / Math.max(sections.length - 1, 1)));
+    const activeStep = stepEls.get(id);
+    stepEls.forEach((element, key) => {
+      const active = key === id;
+      element.classList.toggle("is-active", active);
+      element.classList.toggle("is-complete", sections.findIndex((section) => section.id === key) < activeIndex);
+      if (active) element.setAttribute("aria-current", "step");
+      else element.removeAttribute("aria-current");
+    });
+    if (rail && activeStep && matchMedia("(max-width: 900px)").matches) {
+      const stepStart = activeStep.offsetLeft;
+      const stepEnd = stepStart + activeStep.offsetWidth;
+      if (stepStart < rail.scrollLeft || stepEnd > rail.scrollLeft + rail.clientWidth) {
+        rail.scrollTo({ left: Math.max(0, stepStart - 12), behavior: reduced() ? "auto" : "smooth" });
+      }
+    }
+    positionRocket();
+  }
   const io = new IntersectionObserver((entries) => {
     entries.forEach((en) => {
       if (!en.isIntersecting) return;
-      stepEls.forEach((e) => e.classList.remove("is-active"));
-      stepEls.get(en.target.id)?.classList.add("is-active");
+      activate(en.target.id);
     });
   }, { rootMargin: "-25% 0px -60% 0px", threshold: 0 });
   sections.forEach((s) => { const el = root.querySelector(`#${s.id}`); if (el) io.observe(el); });
-  stepEls.get(sections[0]?.id)?.classList.add("is-active");
+  activate(sections[0]?.id);
+  rail?.addEventListener("scroll", positionRocket, { passive: true });
+  rail?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-step]");
+    if (!button) return;
+    root.querySelector(`#${button.dataset.step}`)?.scrollIntoView({
+      behavior: reduced() ? "auto" : "smooth",
+      block: "start"
+    });
+  });
   return io;
 }
 
@@ -917,52 +1000,31 @@ function renderStudentRegister(root) {
     </div>
     ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> This form is live, but nothing can be saved until Supabase keys are added to a <code>.env</code> file in the project root and the dev server is restarted.</p>`}
     <div class="form-layout">
-      <aside class="step-rail" aria-label="Form sections">
-        <span class="step-rail-title">YOUR PROGRESS</span>
-        ${STUDENT_SECTIONS.map((s, i) => `<span class="step-item" data-step="${s.id}"><b>0${i + 1}</b>${s.label}</span>`).join("")}
-      </aside>
+      ${journeyRail(STUDENT_SECTIONS)}
       <form class="form-shell" id="form" novalidate>
         <input class="honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
         <section class="form-section" id="sec-you">
           <div class="section-head"><span class="section-num">01</span><h2 class="section-title">Who's joining?</h2></div>
-          <p class="section-hint">Just the essentials. Everything else on this page is optional.</p>
+          <p class="section-hint">Start with your campus. You can keep the extra details and photo to yourself.</p>
+          ${campusChoices("f-campus")}
           <div class="field" data-field="name">
             <label class="field-label" for="f-name">Your name</label>
             <input class="input" id="f-name" name="name" maxlength="80" autocomplete="name" placeholder="What should the club call you?" />
             <p class="error-text" data-error="name"></p>
           </div>
-          <div class="field" data-field="campus">
-            <label class="field-label" for="f-campus">Your campus</label>
-            <select class="select" id="f-campus" name="campus">${opts(CAMPUSES, "Choose your campus")}</select>
-            <p class="error-text" data-error="campus"></p>
-          </div>
           <div class="field">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="under_18" id="f-under18" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>I'm under 18</strong>
-              <p>If this is you, we need a parent or guardian's name and permission before you can join. It's a legal requirement, and it protects you.</p></span>
+              <span class="consent-copy"><strong>I'm under 18</strong><p>We keep this only to apply the right safeguards. No parent contact details are collected.</p></span>
             </label>
           </div>
-          <div class="guardian-box" id="guardianBox" hidden>
-            <h4>Parent / guardian permission</h4>
-            <p>Ask a parent or guardian to read this and confirm. We only use their details to verify permission for your participation.</p>
-            <div class="field" data-field="guardian_name">
-              <label class="field-label" for="f-gname">Parent / guardian name</label>
-              <input class="input" id="f-gname" name="guardian_name" maxlength="80" placeholder="Their full name" />
-              <p class="error-text" data-error="guardian_name"></p>
-            </div>
-            <div class="field" data-field="guardian_phone">
-              <label class="field-label" for="f-gphone">Their phone <span>(optional)</span></label>
-              <input class="input" id="f-gphone" name="guardian_phone" type="tel" maxlength="20" placeholder="Only if we need to verify" />
-              <p class="error-text" data-error="guardian_phone"></p>
-            </div>
-            <div class="field" data-field="guardian_consent">
+          <div class="minor-permission-box" id="permissionBox" hidden>
+            <div class="field" data-field="minor_permission_confirmed">
               <label class="consent-item">
-                <span class="switch"><input type="checkbox" name="guardian_consent" /><span class="switch-track"></span></span>
-                <span class="consent-copy"><strong>My parent / guardian agrees</strong>
-                <p>They allow me to join The Memory Club and share the details on this form.</p></span>
+                <span class="switch"><input type="checkbox" name="minor_permission_confirmed" /><span class="switch-track"></span></span>
+                <span class="consent-copy"><strong>I have the permission I need to take part</strong><p>Please confirm the permission required for you to participate has been arranged.</p></span>
               </label>
-              <p class="error-text" data-error="guardian_consent"></p>
+              <p class="error-text" data-error="minor_permission_confirmed" role="alert"></p>
             </div>
           </div>
         </section>
@@ -987,21 +1049,14 @@ function renderStudentRegister(root) {
             </div>
           </div>
         </section>
-        <section class="form-section" id="sec-contact">
-          <div class="section-head"><span class="section-num">03</span><h2 class="section-title">The optional bits</h2></div>
-          <p class="section-hint">Leave these blank if you'd rather not. Your phone number is never shown publicly — ever.</p>
-          <div class="field-row">
-            <div class="field" data-field="phone">
-              <label class="field-label" for="f-phone">Phone <span>(optional)</span></label>
-              <input class="input" id="f-phone" name="phone" type="tel" maxlength="20" autocomplete="tel" placeholder="Only for fest updates" />
-              <p class="error-text" data-error="phone"></p>
-            </div>
-            <div class="field" data-field="instagram">
-              <label class="field-label" for="f-instagram">Instagram <span>(optional)</span></label>
-              <input class="input" id="f-instagram" name="instagram" maxlength="30" placeholder="@yourusername" />
-              <p class="error-text" data-error="instagram"></p>
-              <p class="field-help">Needed only if you want to appear in the Common Gallery.</p>
-            </div>
+        <section class="form-section" id="sec-social">
+          <div class="section-head"><span class="section-num">03</span><h2 class="section-title">A little extra</h2></div>
+          <p class="section-hint">Instagram is optional, and only needed for the Common Gallery.</p>
+          <div class="field" data-field="instagram">
+            <label class="field-label" for="f-instagram">Instagram <span>(optional)</span></label>
+            <input class="input" id="f-instagram" name="instagram" maxlength="30" placeholder="@yourusername" />
+            <p class="error-text" data-error="instagram"></p>
+            <p class="field-help">Needed only if you choose to appear in the Common Gallery.</p>
           </div>
         </section>
         <section class="form-section" id="sec-photo">
@@ -1024,19 +1079,22 @@ function renderStudentRegister(root) {
               <p class="consent-note" id="commonNote">Add your Instagram username above to turn this on.</p></span>
             </label>
             <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="consent_contact" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>Contact me on the phone number I gave</strong><p>Only for SAWA 2K26 coordination. Never published, never shared.</p></span>
-            </label>
-            <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_directory" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>List me in the opt-in participant directory</strong><p>Name, campus and batch only — so batchmates can look you up.</p></span>
             </label>
           </div>
-          <p class="privacy-strip">Your phone number and private IDs never appear anywhere public. You can withdraw any permission, remove your photo, or request full deletion at any time.</p>
+          <p class="privacy-strip">No phone numbers or parent contact details are collected. You can withdraw any permission, remove your photo, or request full deletion at any time.</p>
+        </section>
+        <section class="form-section form-review" id="sec-review" hidden aria-live="polite">
+          <div class="section-head"><span class="section-num">06</span><h2 class="section-title">One last look</h2></div>
+          <p class="section-hint">Check your details before they are securely sent to the club.</p>
+          <div class="review-summary" id="reviewSummary"></div>
+          <button type="button" class="btn btn--ghost" id="editDetails">Edit my details</button>
         </section>
         <div class="submit-bar">
           <p class="form-error" id="formError" role="alert"></p>
-          <button class="btn-submit" type="submit" id="submitBtn" ${configured ? "" : "disabled"}><span id="submitLabel">Make this memory official</span></button>
+          <button class="btn-submit" type="submit" id="submitBtn" hidden ${configured ? "" : "disabled"}><span id="submitLabel">Confirm &amp; join the club</span></button>
+          <button class="btn-submit" type="submit" id="reviewBtn" ${configured ? "" : "disabled"}>Review my registration</button>
           <p class="submit-note">By joining you confirm the details above are yours and accurate.</p>
         </div>
       </form>
@@ -1053,7 +1111,7 @@ function renderStudentRegister(root) {
   const streamField = root.querySelector("#streamField");
   const cohortField = root.querySelector("#cohortField");
   const under18 = root.querySelector("#f-under18");
-  const guardianBox = root.querySelector("#guardianBox");
+  const permissionBox = root.querySelector("#permissionBox");
   const igInput = root.querySelector("#f-instagram");
   const commonSwitch = root.querySelector("#f-common");
   const commonNote = root.querySelector("#commonNote");
@@ -1073,7 +1131,7 @@ function renderStudentRegister(root) {
     cohortField.hidden = list.length === 0;
     if (!list.length) cohortSel.value = "";
   });
-  under18.addEventListener("change", () => { guardianBox.hidden = !under18.checked; h.syncSwitches(); });
+  under18.addEventListener("change", () => { permissionBox.hidden = !under18.checked; h.syncSwitches(); });
 
   function refreshCommon() {
     const has = igInput.value.trim().replace(/^@/, "").length > 0;
@@ -1101,16 +1159,12 @@ function renderStudentRegister(root) {
       level: orNull(d.get("level")),
       stream: orNull(d.get("stream")),
       cohort: orNull(d.get("cohort")),
-      phone: orNull(d.get("phone")),
       instagram: orNull(d.get("instagram")),
       consent_gallery: d.get("consent_gallery") === "on",
-      consent_contact: d.get("consent_contact") === "on",
       consent_directory: d.get("consent_directory") === "on",
       consent_common_gallery: d.get("consent_common_gallery") === "on",
       under_18: under,
-      guardian_name: under ? orNull(d.get("guardian_name")) : null,
-      guardian_phone: under ? orNull(d.get("guardian_phone")) : null,
-      guardian_consent: under ? d.get("guardian_consent") === "on" : false,
+      minor_permission_confirmed: under ? d.get("minor_permission_confirmed") === "on" : false,
       website: String(d.get("website") || ""),
       form_seconds: Math.round((Date.now() - mountedAt) / 1000)
     };
@@ -1122,18 +1176,36 @@ function renderStudentRegister(root) {
     if (!p.level) errors.push(["level", "Choose Junior, Senior or Long Term."]);
     if (!p.stream) errors.push(["stream", "Choose MPC or BiPC."]);
     if (!p.cohort || !allowed.includes(p.cohort)) errors.push(["cohort", "Choose the batch that matches your category and stream."]);
-    if (p.phone && !PHONE_RE.test(p.phone)) errors.push(["phone", "That phone number doesn't look right."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
     if (p.consent_common_gallery && !p.instagram) errors.push(["instagram", "The Common Gallery needs your Instagram username."]);
     if (under) {
-      if (!p.guardian_name) errors.push(["guardian_name", "We need a parent or guardian's name."]);
-      if (!p.guardian_consent) errors.push(["guardian_consent", "Please have your parent or guardian confirm."]);
-      if (p.guardian_phone && !PHONE_RE.test(p.guardian_phone)) errors.push(["guardian_phone", "That guardian phone number doesn't look right."]);
+      if (!p.minor_permission_confirmed) errors.push(["minor_permission_confirmed", "Please confirm you have the permission required to participate."]);
     }
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "A few things need fixing before we can seal this.";
       h.focusFirst(errors[0][0]);
+      return;
+    }
+
+    if (!form.dataset.reviewed) {
+      root.querySelector("#reviewSummary").innerHTML = [
+        ["Name", p.name],
+        ["Campus", p.campus],
+        ["Category", [p.level, p.stream, p.cohort].filter(Boolean).join(" · ")],
+        ["Instagram", p.instagram ? `@${p.instagram.replace(/^@/, "")}` : "Not provided"],
+        ["Photo", picker.getFile() ? "Selected (will be reviewed before publication)" : "Not added"],
+        ["Common Gallery", p.consent_common_gallery ? "Opted in" : "Not opted in"],
+        ["Participant directory", p.consent_directory ? "Opted in" : "Not opted in"],
+        ...(under ? [["Permission", "Confirmed by participant"]] : [])
+      ].map(([label, value]) => `<div class="review-line"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("");
+      root.querySelector("#sec-review").hidden = false;
+      const reviewStep = root.querySelector('[data-step="sec-review"]');
+      if (reviewStep) { reviewStep.disabled = false; reviewStep.removeAttribute("aria-disabled"); }
+      root.querySelector("#reviewBtn").hidden = true;
+      submitBtn.hidden = false;
+      form.dataset.reviewed = "true";
+      root.querySelector("#sec-review").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
       return;
     }
 
@@ -1161,6 +1233,27 @@ function renderStudentRegister(root) {
     toast("You're in. Welcome to the club.", "success", 4000);
     navigate("/student/success");
   });
+
+  root.querySelector("#editDetails").addEventListener("click", () => {
+    delete form.dataset.reviewed;
+    root.querySelector("#sec-review").hidden = true;
+    const reviewStep = root.querySelector('[data-step="sec-review"]');
+    if (reviewStep) { reviewStep.disabled = true; reviewStep.setAttribute("aria-disabled", "true"); }
+    submitBtn.hidden = true;
+    root.querySelector("#reviewBtn").hidden = false;
+    root.querySelector("#sec-you").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
+  });
+  const invalidateReview = () => {
+    if (!form.dataset.reviewed) return;
+    delete form.dataset.reviewed;
+    root.querySelector("#sec-review").hidden = true;
+    const reviewStep = root.querySelector('[data-step="sec-review"]');
+    if (reviewStep) { reviewStep.disabled = true; reviewStep.setAttribute("aria-disabled", "true"); }
+    submitBtn.hidden = true;
+    root.querySelector("#reviewBtn").hidden = false;
+  };
+  form.addEventListener("input", invalidateReview);
+  form.addEventListener("change", invalidateReview);
 
   initReveals(root);
   return () => { io.disconnect(); picker.destroy(); };
@@ -1294,25 +1387,25 @@ function renderFacultyRegister(root) {
       <form class="dossier-form" id="form" novalidate>
         <input class="honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
 
+        ${journeyRail(FACULTY_SECTIONS)}
+        <section class="form-section" id="sec-campus">
+          <div class="section-head"><span class="section-num">I</span><h2 class="section-title">Choose your campus</h2></div>
+          <p class="section-hint">Pick the place that feels like yours.</p>
+          ${campusChoices("s-campus")}
+        </section>
+
         <section class="form-section" id="sec-details">
-          <div class="section-head"><span class="section-num">I</span><h2 class="section-title">Your details</h2></div>
-          <p class="section-hint">Name, campus and role are required. Everything else is at your discretion.</p>
+          <div class="section-head"><span class="section-num">II</span><h2 class="section-title">Your details</h2></div>
+          <p class="section-hint">Name and role are required. Everything else is at your discretion.</p>
           <div class="field" data-field="name">
             <label class="field-label" for="s-name">Full name</label>
             <input class="input" id="s-name" name="name" maxlength="80" autocomplete="name" placeholder="As you would like it recorded" />
             <p class="error-text" data-error="name"></p>
           </div>
-          <div class="field-row">
-            <div class="field" data-field="campus">
-              <label class="field-label" for="s-campus">Campus</label>
-              <select class="select" id="s-campus" name="campus">${opts(CAMPUSES, "Select campus")}</select>
-              <p class="error-text" data-error="campus"></p>
-            </div>
-            <div class="field" data-field="role">
-              <label class="field-label" for="s-role">Role</label>
-              <select class="select" id="s-role" name="role">${opts(STAFF_ROLES, "Select role")}</select>
-              <p class="error-text" data-error="role"></p>
-            </div>
+          <div class="field" data-field="role">
+            <label class="field-label" for="s-role">Role</label>
+            <select class="select" id="s-role" name="role">${opts(STAFF_ROLES, "Select role")}</select>
+            <p class="error-text" data-error="role"></p>
           </div>
           <div class="field" data-field="department">
             <label class="field-label" for="s-dept">Department or subject <span>(optional)</span></label>
@@ -1321,31 +1414,24 @@ function renderFacultyRegister(root) {
           </div>
         </section>
 
-        <section class="form-section" id="sec-contact">
-          <div class="section-head"><span class="section-num">II</span><h2 class="section-title">Contact</h2></div>
-          <p class="section-hint">Both optional. A phone number is never published under any circumstance.</p>
-          <div class="field-row">
-            <div class="field" data-field="phone">
-              <label class="field-label" for="s-phone">Phone <span>(optional)</span></label>
-              <input class="input" id="s-phone" name="phone" type="tel" maxlength="20" placeholder="For coordination only" />
-              <p class="error-text" data-error="phone"></p>
-            </div>
-            <div class="field" data-field="instagram">
-              <label class="field-label" for="s-ig">Instagram <span>(optional)</span></label>
-              <input class="input" id="s-ig" name="instagram" maxlength="30" placeholder="@yourusername" />
-              <p class="error-text" data-error="instagram"></p>
-            </div>
+        <section class="form-section" id="sec-details-social">
+          <div class="section-head"><span class="section-num">III</span><h2 class="section-title">A little extra</h2></div>
+          <p class="section-hint">Instagram is optional, and only needed for the public staff gallery.</p>
+          <div class="field" data-field="instagram">
+            <label class="field-label" for="s-ig">Instagram <span>(optional)</span></label>
+            <input class="input" id="s-ig" name="instagram" maxlength="30" placeholder="@yourusername" />
+            <p class="error-text" data-error="instagram"></p>
           </div>
         </section>
 
         <section class="form-section" id="sec-portrait">
-          <div class="section-head"><span class="section-num">III</span><h2 class="section-title">Portrait</h2></div>
+          <div class="section-head"><span class="section-num">IV</span><h2 class="section-title">Portrait</h2></div>
           <p class="section-hint">Optional. Reviewed by the team before it appears in the staff gallery.</p>
           <div id="pickerSlot"></div>
         </section>
 
         <section class="form-section" id="sec-visibility">
-          <div class="section-head"><span class="section-num">IV</span><h2 class="section-title">Visibility</h2></div>
+          <div class="section-head"><span class="section-num">V</span><h2 class="section-title">Visibility</h2></div>
           <p class="section-hint">All off by default. You may change these later from My Memories.</p>
           <div class="consent-list">
             <label class="consent-item">
@@ -1364,18 +1450,20 @@ function renderFacultyRegister(root) {
               <p>Displays your approved portrait, name, role, campus and a link to your Instagram profile.</p>
               <p class="consent-note" id="commonNote">Add an Instagram username above to enable this.</p></span>
             </label>
-            <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="consent_contact" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>The team may contact me by phone</strong>
-              <p>For SAWA 2K26 coordination only. Never published or shared.</p></span>
-            </label>
           </div>
           <p class="privacy-strip">Your record is kept separate from student records. You can withdraw any permission or request complete erasure at any time from My Memories.</p>
         </section>
 
+        <section class="form-section form-review" id="sec-review" hidden aria-live="polite">
+          <div class="section-head"><span class="section-num">VI</span><h2 class="section-title">One last look</h2></div>
+          <p class="section-hint">Check your details before they are securely sent to the club.</p>
+          <div class="review-summary" id="reviewSummary"></div>
+          <button type="button" class="btn btn--ghost" id="editDetails">Edit my details</button>
+        </section>
         <div class="submit-bar">
           <p class="form-error" id="formError" role="alert"></p>
-          <button class="btn-submit" type="submit" id="submitBtn" ${configured ? "" : "disabled"}><span id="submitLabel">Record my place in the club</span></button>
+          <button class="btn-submit" type="submit" id="reviewBtn" ${configured ? "" : "disabled"}>Review my registration</button>
+          <button class="btn-submit" type="submit" id="submitBtn" hidden ${configured ? "" : "disabled"}><span id="submitLabel">Confirm &amp; join the club</span></button>
           <p class="submit-note">Thank you for the part you played in all of this.</p>
         </div>
       </form>
@@ -1392,6 +1480,7 @@ function renderFacultyRegister(root) {
 
   const picker = createPhotoPicker({ variant: "faculty" });
   root.querySelector("#pickerSlot").appendChild(picker.element);
+  const io = railObserver(root, FACULTY_SECTIONS);
 
   function refreshCommon() {
     const has = igInput.value.trim().replace(/^@/, "").length > 0;
@@ -1415,10 +1504,8 @@ function renderFacultyRegister(root) {
       campus: String(d.get("campus") || ""),
       role: orNull(d.get("role")),
       department: orNull(d.get("department")),
-      phone: orNull(d.get("phone")),
       instagram: orNull(d.get("instagram")),
       consent_gallery: d.get("consent_gallery") === "on",
-      consent_contact: d.get("consent_contact") === "on",
       consent_directory: d.get("consent_directory") === "on",
       consent_common_gallery: d.get("consent_common_gallery") === "on",
       website: String(d.get("website") || ""),
@@ -1429,13 +1516,34 @@ function renderFacultyRegister(root) {
     if (!p.name) errors.push(["name", "Please enter your name."]);
     if (!CAMPUSES.includes(p.campus)) errors.push(["campus", "Please select your campus."]);
     if (!p.role || !STAFF_ROLES.includes(p.role)) errors.push(["role", "Please select your role."]);
-    if (p.phone && !PHONE_RE.test(p.phone)) errors.push(["phone", "That phone number doesn't look right."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
     if (p.consent_common_gallery && !p.instagram) errors.push(["instagram", "The staff gallery needs your Instagram username."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "Please review the highlighted fields.";
       h.focusFirst(errors[0][0]);
+      return;
+    }
+
+    if (!form.dataset.reviewed) {
+      root.querySelector("#reviewSummary").innerHTML = [
+        ["Name", p.name],
+        ["Campus", p.campus],
+        ["Role", p.role],
+        ["Department", p.department || "Not provided"],
+        ["Instagram", p.instagram ? `@${p.instagram.replace(/^@/, "")}` : "Not provided"],
+        ["Portrait", picker.getFile() ? "Selected (will be reviewed before publication)" : "Not added"],
+        ["Staff directory", p.consent_directory ? "Opted in" : "Not opted in"],
+        ["Staff gallery", p.consent_gallery ? "Opted in" : "Not opted in"],
+        ["Public staff gallery", p.consent_common_gallery ? "Opted in" : "Not opted in"]
+      ].map(([label, value]) => `<div class="review-line"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("");
+      root.querySelector("#sec-review").hidden = false;
+      const reviewStep = root.querySelector('[data-step="sec-review"]');
+      if (reviewStep) { reviewStep.disabled = false; reviewStep.removeAttribute("aria-disabled"); }
+      root.querySelector("#reviewBtn").hidden = true;
+      submitBtn.hidden = false;
+      form.dataset.reviewed = "true";
+      root.querySelector("#sec-review").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
       return;
     }
 
@@ -1459,12 +1567,34 @@ function renderFacultyRegister(root) {
       picker.setBusy(false);
     }
     picker.destroy();
+    io.disconnect();
     toast("Thank you. Your place in the club is recorded.", "success", 4500);
     navigate("/faculty/success");
   });
 
+  root.querySelector("#editDetails").addEventListener("click", () => {
+    delete form.dataset.reviewed;
+    root.querySelector("#sec-review").hidden = true;
+    const reviewStep = root.querySelector('[data-step="sec-review"]');
+    if (reviewStep) { reviewStep.disabled = true; reviewStep.setAttribute("aria-disabled", "true"); }
+    submitBtn.hidden = true;
+    root.querySelector("#reviewBtn").hidden = false;
+    root.querySelector("#sec-campus").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
+  });
+  const invalidateReview = () => {
+    if (!form.dataset.reviewed) return;
+    delete form.dataset.reviewed;
+    root.querySelector("#sec-review").hidden = true;
+    const reviewStep = root.querySelector('[data-step="sec-review"]');
+    if (reviewStep) { reviewStep.disabled = true; reviewStep.setAttribute("aria-disabled", "true"); }
+    submitBtn.hidden = true;
+    root.querySelector("#reviewBtn").hidden = false;
+  };
+  form.addEventListener("input", invalidateReview);
+  form.addEventListener("change", invalidateReview);
+
   initReveals(root);
-  return () => picker.destroy();
+  return () => { io.disconnect(); picker.destroy(); };
 }
 
 /* ---------- PAGE: FACULTY SUCCESS ---------- */
@@ -2295,12 +2425,10 @@ function renderMemories(root) {
     const consentDefs = isStaff ? [
       ["directory", "Findable on the appreciation wall", "Name, role and campus so students can address a note to you."],
       ["gallery", "Staff and team galleries", "Approved photographs in staff collections."],
-      ["common_gallery", "Public staff gallery with Instagram", p.instagram ? "Portrait, name, role, campus and your Instagram link." : "Add your Instagram below to enable this."],
-      ["contact", "The team may contact me by phone", p.phone ? "Coordination only. Never published." : "Add a phone number below to enable this."]
+      ["common_gallery", "Public staff gallery with Instagram", p.instagram ? "Portrait, name, role, campus and your Instagram link." : "Add your Instagram below to enable this."]
     ] : [
       ["gallery", "Use my photo in fest galleries", "Campus, batch and fest collections."],
       ["common_gallery", "Show me in the Common Gallery", p.instagram ? "Photo, name, campus, batch and your Instagram link." : "Add your Instagram below to enable this."],
-      ["contact", "Contact me by phone", p.phone ? "Fest coordination only. Never published." : "Add a phone number below to enable this."],
       ["directory", "List me in the participant directory", "Name, campus and batch only."]
     ];
 
@@ -2330,7 +2458,7 @@ function renderMemories(root) {
             <div class="consent-list" id="consents">
               ${consentDefs.map(([key, title, copy]) => {
                 const on = Boolean(p.consents?.[key]);
-                const disabled = (key === "common_gallery" && !p.instagram) || (key === "contact" && !p.phone) || pendingDelete;
+                const disabled = (key === "common_gallery" && !p.instagram) || pendingDelete;
                 return `<label class="consent-item ${on ? "is-on" : ""} ${disabled ? "is-disabled" : ""}">
                   <span class="switch"><input type="checkbox" data-consent="${key}" ${on ? "checked" : ""} ${disabled ? "disabled" : ""} /><span class="switch-track"></span></span>
                   <span class="consent-copy"><strong>${esc(title)}</strong><p>${esc(copy)}</p></span>
@@ -2340,13 +2468,11 @@ function renderMemories(root) {
           </section>
 
           <section class="panel">
-            <h3>Your contact details</h3>
-            <p>Optional. Your phone number is never public. Instagram is only shown where you have permitted it.</p>
-            <div class="field-row">
-              <div class="field"><label class="field-label" for="m-phone">Phone</label>
-              <input class="input" id="m-phone" type="tel" maxlength="20" value="${esc(p.phone || "")}" placeholder="Optional" /></div>
-              <div class="field"><label class="field-label" for="m-ig">Instagram</label>
-              <input class="input" id="m-ig" maxlength="30" value="${esc(p.instagram || "")}" placeholder="@yourusername" /></div>
+            <h3>Your Instagram</h3>
+            <p>Optional. Your profile is shown only where you have explicitly permitted it.</p>
+            <div class="field">
+              <label class="field-label" for="m-ig">Instagram</label>
+              <input class="input" id="m-ig" maxlength="30" value="${esc(p.instagram || "")}" placeholder="@yourusername" />
             </div>
             <p class="form-error" id="profileError" role="alert"></p>
             <button class="btn btn--soft" id="saveProfile">Save details</button>
@@ -2410,7 +2536,6 @@ function renderMemories(root) {
       try {
         await api.manage({
           ...session, action: "update_profile",
-          phone: orNull(root.querySelector("#m-phone").value),
           instagram: orNull(root.querySelector("#m-ig").value)
         });
         toast("Details saved.", "success", 2600);

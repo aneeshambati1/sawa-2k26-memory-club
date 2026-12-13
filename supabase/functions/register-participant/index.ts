@@ -168,18 +168,9 @@ Deno.serve(async (request) => {
     return response({ error: "Please choose a valid campus." }, 400);
   }
 
-  const phone = body.phone == null ? null : cleanText(body.phone, 20);
   const instagramRaw = body.instagram == null
     ? null
     : cleanText(body.instagram, 30);
-
-  if (body.phone != null && phone === null) {
-    return response({ error: "Please check your phone number." }, 400);
-  }
-
-  if (phone && !/^\+?[0-9\s\-()]{7,20}$/.test(phone)) {
-    return response({ error: "Please enter a valid phone number." }, 400);
-  }
 
   if (body.instagram != null && instagramRaw === null) {
     return response({ error: "Please check your Instagram username." }, 400);
@@ -195,7 +186,6 @@ Deno.serve(async (request) => {
   }
 
   const consentGallery = body.consent_gallery === true;
-  const consentContact = body.consent_contact === true;
   const consentDirectory = body.consent_directory === true;
   const consentCommonGallery = body.consent_common_gallery === true;
 
@@ -216,9 +206,7 @@ Deno.serve(async (request) => {
   let role: string | null = null;
   let department: string | null = null;
   let under18 = false;
-  let guardianName: string | null = null;
-  let guardianPhone: string | null = null;
-  let guardianConsent = false;
+  let minorPermissionConfirmed = false;
 
   if (participantType === "Student") {
     level = cleanText(body.level, 30);
@@ -239,24 +227,15 @@ Deno.serve(async (request) => {
     under18 = body.under_18 === true;
 
     if (under18) {
-      guardianConsent = body.guardian_consent === true;
-      guardianName = cleanText(body.guardian_name, 80);
-      guardianPhone = body.guardian_phone == null
-        ? null
-        : cleanText(body.guardian_phone, 20);
-
-      if (!guardianConsent || !guardianName) {
+      minorPermissionConfirmed = body.minor_permission_confirmed === true;
+      if (!minorPermissionConfirmed) {
         return response(
           {
             error:
-              "Participants under 18 need a parent or guardian's name and consent to join.",
+              "Participants under 18 must confirm that the required permission to participate has been arranged.",
           },
           400,
         );
-      }
-
-      if (body.guardian_phone != null && guardianPhone === null) {
-        return response({ error: "Please check the guardian phone number." }, 400);
       }
     }
   } else {
@@ -308,22 +287,17 @@ Deno.serve(async (request) => {
     cohort,
     role,
     department,
-    phone,
     instagram,
     consent_gallery: consentGallery,
-    consent_contact: consentContact,
     consent_directory: consentDirectory,
     consent_common_gallery: consentCommonGallery,
     consent_gallery_at: consentGallery ? nowIso : null,
-    consent_contact_at: consentContact ? nowIso : null,
     consent_directory_at: consentDirectory ? nowIso : null,
     consent_common_gallery_at: consentCommonGallery ? nowIso : null,
     identity_title: identity[0],
     identity_message: identity[1],
     under_18: under18,
-    guardian_name: guardianName,
-    guardian_phone: guardianPhone,
-    guardian_consent: guardianConsent,
+    minor_permission_confirmed: minorPermissionConfirmed,
   };
 
   // Generate the public code AND the secret manage token on the server.
@@ -349,17 +323,14 @@ Deno.serve(async (request) => {
       if (consentGallery) {
         events.push({ participant_id: inserted.id, consent_type: "gallery", granted: true });
       }
-      if (consentContact) {
-        events.push({ participant_id: inserted.id, consent_type: "contact", granted: true });
-      }
       if (consentDirectory) {
         events.push({ participant_id: inserted.id, consent_type: "directory", granted: true });
       }
       if (consentCommonGallery) {
         events.push({ participant_id: inserted.id, consent_type: "common_gallery", granted: true });
       }
-      if (guardianConsent) {
-        events.push({ participant_id: inserted.id, consent_type: "guardian", granted: true });
+      if (minorPermissionConfirmed) {
+        events.push({ participant_id: inserted.id, consent_type: "minor_permission", granted: true });
       }
       if (events.length > 0) {
         const { error: eventError } = await supabase

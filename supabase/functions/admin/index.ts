@@ -218,9 +218,9 @@ Deno.serve(async (request) => {
     const header = [
       "participant_code", "participant_type", "full_name", "campus",
       "level", "stream", "cohort", "role", "department",
-      "phone", "instagram",
-      "consent_gallery", "consent_contact", "consent_directory", "consent_common_gallery",
-      "under_18", "guardian_name", "guardian_consent",
+      "instagram",
+      "consent_gallery", "consent_directory", "consent_common_gallery",
+      "under_18", "minor_permission_confirmed",
       "status", "created_at",
     ];
     const lines = [header.join(",")];
@@ -531,7 +531,7 @@ Deno.serve(async (request) => {
 
     const { data: participant } = await supabase
       .from("participants")
-      .select("id, participant_code, full_name, consent_gallery, consent_contact, consent_directory, consent_common_gallery, consent_gallery_at, consent_contact_at, consent_directory_at, consent_common_gallery_at")
+      .select("id, participant_code, full_name, consent_gallery, consent_directory, consent_common_gallery, consent_gallery_at, consent_directory_at, consent_common_gallery_at")
       .eq("participant_code", code)
       .maybeSingle();
     if (!participant) return response({ error: "Participant not found." }, 404);

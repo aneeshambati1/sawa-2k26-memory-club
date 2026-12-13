@@ -226,7 +226,7 @@ export function createAdminPage(deps) {
       let filters = { type: "", campus: "", status: "active", search: "" };
       let offset = 0;
 
-      w.innerHTML = head("Registrations", "Students and staff are kept separate. Phone numbers are visible here only to authorised admins.") + `
+      w.innerHTML = head("Registrations", "Students and staff are kept separate. Only the details needed to manage registration are shown here.") + `
         <div class="admin-filters">
           <select class="select" id="fType">
             <option value="">Students &amp; staff</option><option value="Student">Students</option><option value="Staff">Staff</option>
@@ -276,12 +276,11 @@ export function createAdminPage(deps) {
                 <span>${esc(p.participant_type)}</span>
                 <span>${esc(p.campus)}</span>
                 <span>${esc(p.participant_type === "Student" ? [p.level, p.stream, p.cohort].filter(Boolean).join(" · ") : [p.role, p.department].filter(Boolean).join(" · "))}</span>
-                <span>${esc(p.phone || "no phone")}</span>
                 <span>${esc(p.instagram ? "@" + p.instagram : "no instagram")}</span>
                 <span class="badge badge--${p.status === "active" ? "approved" : "pending"}">${esc(p.status)}</span>
               </div>
               <div class="admin-row-consents">
-                ${[["gallery", p.consent_gallery], ["common", p.consent_common_gallery], ["contact", p.consent_contact], ["directory", p.consent_directory]]
+                ${[["gallery", p.consent_gallery], ["common", p.consent_common_gallery], ["directory", p.consent_directory]]
                   .map(([k, v]) => `<span class="consent-pill${v ? " is-on" : ""}">${esc(k)}</span>`).join("")}
               </div>
             </article>`).join("");

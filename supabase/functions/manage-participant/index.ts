@@ -11,7 +11,6 @@ const BUCKET = "memory-media";
 
 const consentColumns: Record<string, string> = {
   gallery: "consent_gallery",
-  contact: "consent_contact",
   directory: "consent_directory",
   common_gallery: "consent_common_gallery",
 };
@@ -74,12 +73,10 @@ function publicProfile(me: any) {
     batch: me.cohort,
     role: me.role,
     department: me.department,
-    phone: me.phone,
     instagram: me.instagram,
     identity: { title: me.identity_title, message: me.identity_message },
     consents: {
       gallery: me.consent_gallery,
-      contact: me.consent_contact,
       directory: me.consent_directory,
       common_gallery: me.consent_common_gallery,
     },
@@ -241,7 +238,7 @@ Deno.serve(async (request) => {
     });
   }
 
-  // ---------- UPDATE CONTACT DETAILS ----------
+  // ---------- UPDATE PROFILE DETAILS ----------
   if (action === "update_profile") {
     if (me.status === "deletion_requested") {
       return response({ error: "A deletion request is in progress. Cancel it first." }, 409);
@@ -250,17 +247,6 @@ Deno.serve(async (request) => {
     // deno-lint-ignore no-explicit-any
     const updates: Record<string, any> = {};
     const events: Array<Record<string, unknown>> = [];
-
-    if ("phone" in body) {
-      const phone = body.phone == null || body.phone === "" ? null : cleanText(body.phone, 20);
-      if (body.phone != null && body.phone !== "" && phone === null) {
-        return response({ error: "Please check your phone number." }, 400);
-      }
-      if (phone && !/^\+?[0-9\s\-()]{7,20}$/.test(phone)) {
-        return response({ error: "Please enter a valid phone number." }, 400);
-      }
-      updates.phone = phone;
-    }
 
     if ("instagram" in body) {
       const raw = body.instagram == null || body.instagram === "" ? null : cleanText(body.instagram, 30);

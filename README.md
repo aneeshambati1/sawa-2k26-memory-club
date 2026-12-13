@@ -4,16 +4,14 @@ A memory and registration experience for SAWA 2K26.
 
 ## Current features
 
-- Baby-pink responsive landing page
-- Student and staff entry journeys
-- Four campus selection
-- Student category and stream selection
-- Conditional cohort options
-- Optional contact and Instagram fields
-- Optional photo preview
-- Separate optional consent choices
-- Random memory identity card
-- Local demo registration
+- Responsive student and faculty/staff experiences with distinct visual themes
+- Four illustrated, interactive campus choices
+- Student categories, streams and conditional cohort options
+- Guided registration journey with paper-plane progress navigation and review
+- Optional Instagram and private photo upload
+- Separate, opt-in photo and directory permissions
+- Server-issued participant ID and digital memory identity card
+- Moderated galleries, staff appreciation wall and group-photo approvals
 
 ## Technology
 
@@ -55,32 +53,26 @@ Open the local address printed in the terminal.
 3. Copy the project URL and anon/public key.
 4. Create a local `.env` file based on `.env.example`.
 5. Add the two values to `.env`.
-6. Run the SQL migration in the Supabase SQL Editor.
+6. Apply the SQL files in `supabase/migrations/` in numeric order.
+7. Deploy the Supabase Edge Functions from `supabase/functions/`.
 
 Do not expose the service-role key in frontend code.
 
-The current registration form intentionally does not submit
-personal information to Supabase. A secure registration
-Edge Function must be implemented before enabling real
-registration.
+Student and staff registrations are sent to the server-side
+`register-participant` Edge Function. The forms do not collect
+phone numbers or guardian contact details. For participants under
+18, the student confirms that the permission required to participate
+has been arranged; no guardian identity is collected.
 
 ## Important before launch
 
-The current version is a frontend demo, not a production
-registration platform.
+Before accepting real registrations, confirm that all migrations
+through `007_remove_contact_data.sql` and the Edge Functions are
+deployed to your Supabase project. Applying migration 007 removes
+stored phone numbers and guardian identity columns. Configure the
+Vite public URL and anon key in your deployment environment, and
+keep the service-role key exclusively in Supabase secrets.
 
-Still required:
-
-- Secure server-side registration
-- Participant ID generation
-- Private photo uploads
-- Photo moderation
-- Group-photo invitations and approvals
-- Secure staff and student directories
-- Admin authentication and permissions
-- Dean photo mosaic generation
-- Data deletion workflow
-- Privacy and consent review
-
-Never collect real participant information until the secure
-backend, storage permissions, and privacy controls are ready.
+Review the privacy notice and applicable permission requirements
+for minors before opening registration. Do not collect or publish
+participant contact details.
