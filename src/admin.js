@@ -1,0 +1,758 @@
+/* ==========================================================================
+   SAWA 2K26 — THE MEMORY CLUB
+   Back office. Role-gated. No public signup.
+   Dependencies are injected by main.js — this module imports nothing.
+   ========================================================================== */
+
+const ROLE_LABELS = {
+  super_admin: "Super Admin",
+  registration_admin: "Registration Admin",
+  photo_moderator: "Photo Moderator",
+  staff_coordinator: "Staff Coordinator",
+  gallery_manager: "Gallery Manager"
+};
+
+const ALL_ROLES = ["super_admin", "registration_admin", "photo_moderator", "staff_coordinator", "gallery_manager"];
+
+const SECTIONS = [
+  { key: "overview", label: "Overview", roles: ALL_ROLES },
+  { key: "registrations", label: "Registrations", roles: ["super_admin", "registration_admin"] },
+  { key: "photos", label: "Photo desk", roles: ["super_admin", "photo_moderator", "gallery_manager", "staff_coordinator"] },
+  { key: "groups", label: "Group photos", roles: ["super_admin", "photo_moderator", "gallery_manager"] },
+  { key: "notes", label: "Staff notes", roles: ["super_admin", "staff_coordinator", "gallery_manager"] },
+  { key: "deletions", label: "Deletions", roles: ["super_admin", "registration_admin"] },
+  { key: "publish", label: "Publish", roles: ["super_admin", "gallery_manager", "staff_coordinator"] },
+  { key: "team", label: "Team", roles: ["super_admin"] },
+  { key: "audit", label: "Audit", roles: ["super_admin"] }
+];
+
+export function createAdminPage(deps) {
+  const {
+    sb, configured, invoke, toast, esc, initReveals, reduced,
+    CAMPUSES, ALL_BATCHES, fmtDate, SUPABASE_URL, SUPABASE_ANON_KEY
+  } = deps;
+
+  async function accessToken() {
+    const { data } = await sb.auth.getSession();
+    return data?.session?.access_token || "";
+  }
+
+  async function call(action, extra = {}) {
+    return invoke("admin", { action, ...extra }, 40000);
+  }
+
+  return function renderAdmin(root) {
+    let alive = true;
+    let role = null;
+    let userEmail = "";
+    let active = "overview";
+
+    if (!configured) {
+      root.innerHTML = `<div class="page"><div class="empty-state">
+        <h2>Back office unavailable</h2>
+        <p>The Supabase connection isn't configured. Add your project URL and anon key to a <code>.env</code> file and restart the dev server.</p>
+        <a class="btn btn--primary" href="#/">Back to the club</a>
+      </div></div>`;
+      return;
+    }
+
+    root.innerHTML = `<div class="page"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Checking your access…</p></div></div>`;
+
+    function signInScreen(message) {
+      root.innerHTML = `
+      <div class="page">
+        <div class="page-head">
+          <p class="eyebrow reveal">THE BACK OFFICE</p>
+          <h1 class="page-title tracking-in">Where the club is kept safe.</h1>
+          <p class="page-sub reveal">Sign in with the account the institution created for you. There is no public administrator signup.</p>
+        </div>
+        <form class="panel gate reveal" id="signIn">
+          ${message ? `<p class="form-error" role="alert">${esc(message)}</p>` : ""}
+          <div class="field">
+            <label class="field-label" for="a-email">Email</label>
+            <input class="input" id="a-email" type="email" autocomplete="username" placeholder="you@institution" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="a-pass">Password</label>
+            <input class="input" id="a-pass" type="password" autocomplete="current-password" placeholder="Your password" />
+          </div>
+          <p class="form-error" id="signError" role="alert"></p>
+          <button class="btn-submit" type="submit" id="signBtn"><span id="signLabel">Sign in</span></button>
+          <p class="submit-note">Access is granted per role. Every action you take is written to the audit log.</p>
+        </form>
+      </div>`;
+
+      const form = root.querySelector("#signIn");
+      const btn = root.querySelector("#signBtn");
+      const label = root.querySelector("#signLabel");
+      const err = root.querySelector("#signError");
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        err.textContent = "";
+        const email = root.querySelector("#a-email").value.trim();
+        const password = root.querySelector("#a-pass").value;
+        if (!email || !password) { err.textContent = "Enter your email and password."; return; }
+        btn.disabled = true;
+        label.textContent = "Signing in…";
+        try {
+          const { error } = await sb.auth.signInWithPassword({ email, password });
+          if (error) throw new Error(error.message);
+          await boot();
+        } catch (e2) {
+          err.textContent = e2.message || "Sign-in failed.";
+          btn.disabled = false;
+          label.textContent = "Sign in";
+        }
+      });
+      initReveals(root);
+    }
+
+    function shell() {
+      const allowed = SECTIONS.filter((s) => role === "super_admin" || s.roles.includes(role));
+      if (!allowed.some((s) => s.key === active)) active = allowed[0]?.key || "overview";
+
+      root.innerHTML = `
+      <div class="page">
+        <div class="admin-shell">
+          <aside class="admin-rail">
+            <span class="admin-rail-brand">SAWA <em>2K26</em></span>
+            <span class="admin-rail-sub">BACK OFFICE</span>
+            <span class="role-badge">${esc(ROLE_LABELS[role] || role)}</span>
+            <nav class="admin-nav" aria-label="Back office sections">
+              ${allowed.map((s) => `<button class="admin-nav-btn${s.key === active ? " is-active" : ""}" data-sec="${s.key}">${esc(s.label)}</button>`).join("")}
+            </nav>
+            <div class="admin-rail-foot">
+              <span class="admin-user" title="${esc(userEmail)}">${esc(userEmail)}</span>
+              <button class="link-btn link-btn--danger" id="signOut">Sign out</button>
+            </div>
+          </aside>
+          <section class="admin-work" id="work"></section>
+        </div>
+      </div>`;
+
+      root.querySelector(".admin-nav").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-sec]");
+        if (!b) return;
+        active = b.dataset.sec;
+        root.querySelectorAll("[data-sec]").forEach((x) => x.classList.toggle("is-active", x.dataset.sec === active));
+        openSection();
+      });
+
+      root.querySelector("#signOut").addEventListener("click", async () => {
+        await sb.auth.signOut();
+        role = null;
+        userEmail = "";
+        toast("Signed out.", "info", 2500);
+        signInScreen();
+      });
+
+      openSection();
+    }
+
+    function work() { return root.querySelector("#work"); }
+
+    function head(title, sub) {
+      return `<header class="admin-head"><h2>${esc(title)}</h2><p>${esc(sub)}</p></header>`;
+    }
+    function loading(text) {
+      return `<div class="loading-state" style="margin:24px 0"><span class="spinner spinner--dark"></span><p>${esc(text)}</p></div>`;
+    }
+    function empty(title, body) {
+      return `<div class="empty-state empty-state--inline"><h2>${esc(title)}</h2><p>${esc(body)}</p></div>`;
+    }
+    function failure(message, retryId) {
+      return `<div class="empty-state empty-state--inline"><h2>Couldn't load</h2><p>${esc(message)}</p><button class="btn btn--primary" id="${retryId}">Try again</button></div>`;
+    }
+
+    function openSection() {
+      const w = work();
+      if (!w) return;
+      if (active === "overview") return sectionOverview(w);
+      if (active === "registrations") return sectionRegistrations(w);
+      if (active === "photos") return sectionPhotos(w);
+      if (active === "groups") return sectionGroups(w);
+      if (active === "notes") return sectionNotes(w);
+      if (active === "deletions") return sectionDeletions(w);
+      if (active === "publish") return sectionPublish(w);
+      if (active === "team") return sectionTeam(w);
+      if (active === "audit") return sectionAudit(w);
+    }
+
+    /* ---------- OVERVIEW ---------- */
+    async function sectionOverview(w) {
+      w.innerHTML = head("Overview", "Live counts across every campus.") + loading("Counting the club…");
+      try {
+        const data = await call("overview");
+        if (!alive || !w.isConnected) return;
+        const o = data.overview || {};
+        const campuses = o.campuses || {};
+        const max = Math.max(1, ...Object.values(campuses).map(Number));
+        const tiles = [
+          ["Students", o.students], ["Staff", o.staff],
+          ["Photos awaiting review", o.media_pending],
+          ["Group photos awaiting review", o.group_media_pending],
+          ["Staff notes awaiting review", o.staff_messages_pending],
+          ["Deletion requests open", o.deletion_requests_pending],
+          ["Records marked for deletion", o.deletion_requested_participants]
+        ];
+        w.innerHTML = head("Overview", "Live counts across every campus.") + `
+          <div class="stat-grid">
+            ${tiles.map(([label, value]) => `
+              <article class="stat">
+                <strong>${Number(value || 0)}</strong>
+                <span>${esc(label)}</span>
+              </article>`).join("")}
+          </div>
+          <section class="panel">
+            <h3>By campus</h3>
+            <p>Active registrations only.</p>
+            ${Object.keys(campuses).length ? Object.entries(campuses).map(([name, n]) => `
+              <div class="bar-row">
+                <span class="bar-label">${esc(name)}</span>
+                <span class="bar-track"><span class="bar-fill" style="width:${Math.round((Number(n) / max) * 100)}%"></span></span>
+                <span class="bar-value">${Number(n)}</span>
+              </div>`).join("") : empty("No registrations yet", "Counts appear as people join.")}
+          </section>`;
+      } catch (err) {
+        if (!alive || !w.isConnected) return;
+        w.innerHTML = head("Overview", "Live counts across every campus.") + failure(err.message, "retryOv");
+        w.querySelector("#retryOv")?.addEventListener("click", () => sectionOverview(w));
+      }
+    }
+
+    /* ---------- REGISTRATIONS ---------- */
+    function sectionRegistrations(w) {
+      let filters = { type: "", campus: "", status: "active", search: "" };
+      let offset = 0;
+
+      w.innerHTML = head("Registrations", "Students and staff are kept separate. Phone numbers are visible here only to authorised admins.") + `
+        <div class="admin-filters">
+          <select class="select" id="fType">
+            <option value="">Students &amp; staff</option><option value="Student">Students</option><option value="Staff">Staff</option>
+          </select>
+          <select class="select" id="fCampus"><option value="">All campuses</option>${CAMPUSES.map((c) => `<option>${esc(c)}</option>`).join("")}</select>
+          <select class="select" id="fStatus">
+            <option value="active">Active</option><option value="deletion_requested">Deletion requested</option><option value="">Any status</option>
+          </select>
+          <input class="input" id="fSearch" placeholder="Search name or ID" />
+          <button class="btn btn--soft btn--sm" id="apply">Apply</button>
+          <button class="btn btn--sm" id="export">Export CSV</button>
+        </div>
+        <div id="rows"></div>
+        <div class="load-more"><button class="btn btn--sm" id="more" hidden>Load more</button></div>
+        <section class="panel">
+          <h3>Consent history</h3>
+          <p>Every grant and withdrawal for one participant, newest first.</p>
+          <div class="admin-filters">
+            <input class="input" id="histCode" placeholder="SAWA-7K29P" autocapitalize="characters" />
+            <button class="btn btn--soft btn--sm" id="histBtn">Look up</button>
+          </div>
+          <div id="histOut"></div>
+        </section>`;
+
+      const rows = w.querySelector("#rows");
+      const more = w.querySelector("#more");
+
+      async function load(reset) {
+        if (reset) { offset = 0; rows.innerHTML = loading("Loading registrations…"); }
+        more.hidden = true;
+        try {
+          const data = await call("registrations", { ...filters, limit: 50, offset });
+          if (!alive || !rows.isConnected) return;
+          const items = data.items || [];
+          if (reset) rows.innerHTML = "";
+          if (!items.length && offset === 0) {
+            rows.innerHTML = empty("Nothing matches", "Adjust the filters above.");
+            return;
+          }
+          const html = items.map((p) => `
+            <article class="admin-row">
+              <div class="admin-row-main">
+                <strong>${esc(p.full_name)}</strong>
+                <span class="admin-code">${esc(p.participant_code)}</span>
+              </div>
+              <div class="admin-row-meta">
+                <span>${esc(p.participant_type)}</span>
+                <span>${esc(p.campus)}</span>
+                <span>${esc(p.participant_type === "Student" ? [p.level, p.stream, p.cohort].filter(Boolean).join(" · ") : [p.role, p.department].filter(Boolean).join(" · "))}</span>
+                <span>${esc(p.phone || "no phone")}</span>
+                <span>${esc(p.instagram ? "@" + p.instagram : "no instagram")}</span>
+                <span class="badge badge--${p.status === "active" ? "approved" : "pending"}">${esc(p.status)}</span>
+              </div>
+              <div class="admin-row-consents">
+                ${[["gallery", p.consent_gallery], ["common", p.consent_common_gallery], ["contact", p.consent_contact], ["directory", p.consent_directory]]
+                  .map(([k, v]) => `<span class="consent-pill${v ? " is-on" : ""}">${esc(k)}</span>`).join("")}
+              </div>
+            </article>`).join("");
+          const holder = document.createElement("div");
+          holder.innerHTML = html;
+          Array.from(holder.children).forEach((n) => rows.appendChild(n));
+          offset += items.length;
+          more.hidden = items.length < 50;
+        } catch (err) {
+          if (!alive || !rows.isConnected) return;
+          rows.innerHTML = failure(err.message, "retryReg");
+          rows.querySelector("#retryReg")?.addEventListener("click", () => load(true));
+        }
+      }
+
+      w.querySelector("#apply").addEventListener("click", () => {
+        filters = {
+          type: w.querySelector("#fType").value,
+          campus: w.querySelector("#fCampus").value,
+          status: w.querySelector("#fStatus").value,
+          search: w.querySelector("#fSearch").value.trim()
+        };
+        load(true);
+      });
+      more.addEventListener("click", () => load(false));
+
+      w.querySelector("#export").addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.textContent = "Preparing…";
+        try {
+          const token = await accessToken();
+          const res = await fetch(`${SUPABASE_URL}/functions/v1/admin`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ action: "export_registrations", ...filters })
+          });
+          if (!res.ok) {
+            let msg = "Export failed.";
+            try { msg = (await res.json()).error || msg; } catch { /* non-JSON */ }
+            throw new Error(msg);
+          }
+          const csv = await res.text();
+          const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `sawa-registrations-${new Date().toISOString().slice(0, 10)}.csv`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          toast("Export downloaded. This action was logged.", "success", 4000);
+        } catch (err) {
+          toast(err.message, "error", 6000);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Export CSV";
+        }
+      });
+
+      w.querySelector("#histBtn").addEventListener("click", async () => {
+        const out = w.querySelector("#histOut");
+        const code = w.querySelector("#histCode").value.trim().toUpperCase();
+        if (!/^SAWA-[A-HJ-NP-Z2-9]{6}$/.test(code)) { out.innerHTML = `<p class="error-text">IDs look like SAWA-7K29P.</p>`; return; }
+        out.innerHTML = loading("Reading consent history…");
+        try {
+          const data = await call("consent_history", { participant_code: code });
+          if (!alive || !out.isConnected) return;
+          const events = data.events || [];
+          out.innerHTML = `
+            <p style="font-size:13px;margin:0 0 12px"><strong>${esc(data.participant.full_name)}</strong> · ${esc(code)}</p>
+            ${events.length ? `<div class="audit-list">${events.map((ev) => `
+              <div class="audit-row">
+                <span class="dot dot--${ev.granted ? "approved" : "rejected"}"></span>
+                <span>${esc(ev.consent_type)} — ${ev.granted ? "granted" : "withdrawn"}</span>
+                <span class="audit-time">${esc(fmtDate(ev.created_at))}</span>
+              </div>`).join("")}</div>` : empty("No consent events", "This participant has not changed any permissions yet.")}`;
+        } catch (err) {
+          if (!alive || !out.isConnected) return;
+          out.innerHTML = `<p class="error-text">${esc(err.message)}</p>`;
+        }
+      });
+
+      load(true);
+    }
+
+    /* ---------- PHOTO DESK ---------- */
+    async function sectionPhotos(w) {
+      w.innerHTML = head("Photo desk", "Nothing reaches a public gallery until it is approved here.") + loading("Loading the review queue…");
+      try {
+        const data = await call("pending_media");
+        if (!alive || !w.isConnected) return;
+        const items = data.items || [];
+        w.innerHTML = head("Photo desk", "Nothing reaches a public gallery until it is approved here.") +
+          (items.length ? `<div class="queue">${items.map((m) => `
+            <article class="review-card" data-id="${esc(m.media_id)}">
+              <div class="review-photo">${m.preview_url ? `<img src="${esc(m.preview_url)}" alt="Submission awaiting review" loading="lazy" />` : ""}</div>
+              <div class="review-side">
+                <strong>${esc(m.participant_name || "Institution upload")}</strong>
+                <span>${esc(m.participant_code || "")} ${esc(m.participant_type || "")}</span>
+                <span class="badge badge--pending">${esc(m.purpose)}</span>
+                ${m.caption ? `<p class="review-caption">${esc(m.caption)}</p>` : ""}
+                <span class="review-date">${esc(fmtDate(m.created_at))}</span>
+                <input class="input review-reason" placeholder="Reason (only if rejecting)" maxlength="300" />
+                <div class="pass-actions">
+                  <button class="btn btn--soft btn--sm" data-decision="approve">Approve</button>
+                  <button class="btn btn--danger btn--sm" data-decision="reject">Reject</button>
+                </div>
+              </div>
+            </article>`).join("")}</div>` : empty("Queue is clear", "Every submitted photograph has been reviewed."));
+
+        w.querySelector(".queue")?.addEventListener("click", async (e) => {
+          const btn = e.target.closest("[data-decision]");
+          if (!btn) return;
+          const card = btn.closest("[data-id]");
+          const reason = card.querySelector(".review-reason").value.trim();
+          btn.disabled = true;
+          btn.textContent = "Saving…";
+          try {
+            await call("moderate_media", { media_id: card.dataset.id, decision: btn.dataset.decision, reason: reason || null });
+            toast(btn.dataset.decision === "approve" ? "Approved." : "Rejected.", "success", 2500);
+            card.remove();
+            if (!w.querySelector(".review-card")) sectionPhotos(w);
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = btn.dataset.decision === "approve" ? "Approve" : "Reject";
+            toast(err.message, "error", 5000);
+          }
+        });
+      } catch (err) {
+        if (!alive || !w.isConnected) return;
+        w.innerHTML = head("Photo desk", "") + failure(err.message, "retryPh");
+        w.querySelector("#retryPh")?.addEventListener("click", () => sectionPhotos(w));
+      }
+    }
+
+    /* ---------- GROUPS ---------- */
+    async function sectionGroups(w) {
+      w.innerHTML = head("Group photos", "Approval counts show who has agreed to appear. Moderation removes unsafe content for everyone.") + loading("Loading group photographs…");
+      try {
+        const data = await call("group_overview");
+        if (!alive || !w.isConnected) return;
+        const items = data.items || [];
+        w.innerHTML = head("Group photos", "Approval counts show who has agreed to appear. Moderation removes unsafe content for everyone.") +
+          (items.length ? `<div class="queue">${items.map((g) => `
+            <article class="admin-row admin-row--group" data-id="${esc(g.media_id)}">
+              <div class="admin-row-main">
+                <strong>${esc(g.caption || "Group photograph")}</strong>
+                <span class="admin-code">${esc(g.uploader_code || "")} · ${esc(g.uploaded_by || "")}</span>
+              </div>
+              <div class="admin-row-meta">
+                <span class="badge badge--approved">${g.approved} approved</span>
+                <span class="badge badge--pending">${g.pending} pending</span>
+                <span class="badge badge--rejected">${g.rejected} declined</span>
+                <span class="badge badge--${g.moderation_status === "approved" ? "approved" : g.moderation_status === "pending" ? "pending" : "rejected"}">${esc(g.moderation_status)}</span>
+                <span>${esc(fmtDate(g.created_at))}</span>
+              </div>
+              <div class="pass-actions">
+                <input class="input review-reason" placeholder="Reason (only if rejecting)" maxlength="300" />
+                <button class="btn btn--soft btn--sm" data-decision="approve">Approve</button>
+                <button class="btn btn--danger btn--sm" data-decision="reject">Reject</button>
+              </div>
+            </article>`).join("")}</div>` : empty("No group photographs", "Group uploads will appear here."));
+
+        w.querySelector(".queue")?.addEventListener("click", async (e) => {
+          const btn = e.target.closest("[data-decision]");
+          if (!btn) return;
+          const row = btn.closest("[data-id]");
+          const reason = row.querySelector(".review-reason").value.trim();
+          btn.disabled = true;
+          btn.textContent = "Saving…";
+          try {
+            await call("moderate_media", { media_id: row.dataset.id, decision: btn.dataset.decision, reason: reason || null });
+            toast("Decision saved.", "success", 2500);
+            sectionGroups(w);
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = btn.dataset.decision === "approve" ? "Approve" : "Reject";
+            toast(err.message, "error", 5000);
+          }
+        });
+      } catch (err) {
+        if (!alive || !w.isConnected) return;
+        w.innerHTML = head("Group photos", "") + failure(err.message, "retryGr");
+        w.querySelector("#retryGr")?.addEventListener("click", () => sectionGroups(w));
+      }
+    }
+
+    /* ---------- STAFF NOTES ---------- */
+    async function sectionNotes(w) {
+      w.innerHTML = head("Staff notes", "Notes of thanks appear on the wall only after approval.") + loading("Loading notes…");
+      try {
+        const data = await call("staff_messages");
+        if (!alive || !w.isConnected) return;
+        const items = data.items || [];
+        w.innerHTML = head("Staff notes", "Notes of thanks appear on the wall only after approval.") +
+          (items.length ? `<div class="note-grid">${items.map((n) => `
+            <article class="note-card" data-id="${esc(n.id)}">
+              <p class="note-quote">“${esc(n.message)}”</p>
+              <p class="note-by">— <strong>${esc(n.author_name)}</strong> · ${esc(fmtDate(n.created_at))}</p>
+              <p class="note-to">For ${esc(n.participants?.full_name || "")} · ${esc(n.participants?.campus || "")}</p>
+              <div class="pass-actions" style="margin-top:12px">
+                <button class="btn btn--soft btn--sm" data-decision="approve">Approve</button>
+                <button class="btn btn--danger btn--sm" data-decision="reject">Reject</button>
+              </div>
+            </article>`).join("")}</div>` : empty("No notes waiting", "Every submitted note has been reviewed."));
+
+        w.querySelector(".note-grid")?.addEventListener("click", async (e) => {
+          const btn = e.target.closest("[data-decision]");
+          if (!btn) return;
+          const card = btn.closest("[data-id]");
+          btn.disabled = true;
+          btn.textContent = "Saving…";
+          try {
+            await call("moderate_staff_message", { message_id: card.dataset.id, decision: btn.dataset.decision });
+            toast("Decision saved.", "success", 2500);
+            card.remove();
+            if (!w.querySelector(".note-card")) sectionNotes(w);
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = btn.dataset.decision === "approve" ? "Approve" : "Reject";
+            toast(err.message, "error", 5000);
+          }
+        });
+      } catch (err) {
+        if (!alive || !w.isConnected) return;
+        w.innerHTML = head("Staff notes", "") + failure(err.message, "retryNt");
+        w.querySelector("#retryNt")?.addEventListener("click", () => sectionNotes(w));
+      }
+    }
+
+    /* ---------- DELETIONS ---------- */
+    async function sectionDeletions(w) {
+      w.innerHTML = head("Deletion requests", "Requesters are already hidden publicly. Completing a request erases their record and files permanently.") + loading("Loading requests…");
+      try {
+        const data = await call("deletion_requests", { status: "pending" });
+        if (!alive || !w.isConnected) return;
+        const items = data.items || [];
+        w.innerHTML = head("Deletion requests", "Requesters are already hidden publicly. Completing a request erases their record and files permanently.") +
+          (items.length ? `<div class="queue">${items.map((r) => `
+            <article class="admin-row" data-id="${esc(r.id)}">
+              <div class="admin-row-main">
+                <strong>${esc(r.participants?.full_name || "Participant")}</strong>
+                <span class="admin-code">${esc(r.participants?.participant_code || "")} · ${esc(r.participants?.campus || "")}</span>
+              </div>
+              <div class="admin-row-meta">
+                <span>${esc(r.participants?.participant_type || "")}</span>
+                <span>Requested ${esc(fmtDate(r.requested_at))}</span>
+              </div>
+              ${r.reason ? `<p class="review-caption">${esc(r.reason)}</p>` : ""}
+              <div class="pass-actions">
+                <button class="btn btn--danger btn--sm" data-act="complete">Erase permanently</button>
+                <button class="btn btn--sm" data-act="cancel">Cancel request</button>
+              </div>
+            </article>`).join("")}</div>` : empty("No open requests", "Nothing is waiting to be erased."));
+
+        w.querySelector(".queue")?.addEventListener("click", async (e) => {
+          const btn = e.target.closest("[data-act]");
+          if (!btn) return;
+          const row = btn.closest("[data-id]");
+          if (btn.dataset.act === "complete" && btn.dataset.confirm !== "yes") {
+            btn.dataset.confirm = "yes";
+            btn.textContent = "Tap again to erase permanently";
+            setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ""; btn.textContent = "Erase permanently"; } }, 4000);
+            return;
+          }
+          btn.disabled = true;
+          btn.textContent = "Working…";
+          try {
+            await call("process_deletion", { request_id: row.dataset.id, decision: btn.dataset.act });
+            toast(btn.dataset.act === "complete" ? "Record erased. Logged in the audit trail." : "Request cancelled.", "success", 4000);
+            sectionDeletions(w);
+          } catch (err) {
+            btn.disabled = false;
+            btn.dataset.confirm = "";
+            btn.textContent = btn.dataset.act === "complete" ? "Erase permanently" : "Cancel request";
+            toast(err.message, "error", 6000);
+          }
+        });
+      } catch (err) {
+        if (!alive || !w.isConnected) return;
+        w.innerHTML = head("Deletion requests", "") + failure(err.message, "retryDl");
+        w.querySelector("#retryDl")?.addEventListener("click", () => sectionDeletions(w));
+      }
+    }
+
+    /* ---------- PUBLISH ---------- */
+    function sectionPublish(w) {
+      const purposes = role === "staff_coordinator"
+        ? [["staff_team", "Staff team photograph"]]
+        : [["fest_photo", "Fest photograph"], ["fest_video", "Fest video (MP4)"], ["staff_team", "Staff team photograph"]];
+
+      w.innerHTML = head("Publish", "Institution uploads are trusted and published immediately, with your name recorded against them.") + `
+        <section class="panel" style="margin-top:0">
+          <h3>Add to a gallery</h3>
+          <p>Tag a campus or batch so the item appears in those galleries too.</p>
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label" for="pPurpose">Type</label>
+              <select class="select" id="pPurpose">${purposes.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="pCampus">Campus <span>(optional)</span></label>
+              <select class="select" id="pCampus"><option value="">None</option>${CAMPUSES.map((c) => `<option>${esc(c)}</option>`).join("")}</select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label" for="pBatch">Batch <span>(optional)</span></label>
+              <select class="select" id="pBatch"><option value="">None</option>${ALL_BATCHES.map((b) => `<option>${esc(b)}</option>`).join("")}</select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="pCaption">Caption <span>(optional)</span></label>
+              <input class="input" id="pCaption" maxlength="200" placeholder="What is this moment?" />
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="pFile">File</label>
+            <input class="input" id="pFile" type="file" accept="image/jpeg,image/png,image/webp,video/mp4" />
+            <p class="field-help">Photographs up to 5 MB (JPG, PNG, WebP). Videos up to 50 MB (MP4).</p>
+          </div>
+          <p class="form-error" id="pubError" role="alert"></p>
+          <button class="btn btn--soft" id="pubBtn">Publish to the gallery</button>
+        </section>`;
+
+      w.querySelector("#pubBtn").addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        const err = w.querySelector("#pubError");
+        err.textContent = "";
+        const file = w.querySelector("#pFile").files?.[0];
+        if (!file) { err.textContent = "Choose a file first."; return; }
+        const purpose = w.querySelector("#pPurpose").value;
+        const isVideo = purpose === "fest_video";
+        if (isVideo && file.type !== "video/mp4") { err.textContent = "Fest videos must be MP4."; return; }
+        if (!isVideo && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) { err.textContent = "Photographs must be JPG, PNG or WebP."; return; }
+        if (file.size > (isVideo ? 50 : 5) * 1024 * 1024) { err.textContent = `File is too large for this type.`; return; }
+
+        const fd = new FormData();
+        fd.append("action", "upload_fest_media");
+        fd.append("purpose", purpose);
+        fd.append("campus", w.querySelector("#pCampus").value);
+        fd.append("cohort", w.querySelector("#pBatch").value);
+        fd.append("caption", w.querySelector("#pCaption").value.trim());
+        fd.append("file", file);
+
+        btn.disabled = true;
+        btn.textContent = "Uploading…";
+        try {
+          const token = await accessToken();
+          const res = await fetch(`${SUPABASE_URL}/functions/v1/admin`, {
+            method: "POST",
+            headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
+            body: fd
+          });
+          let data = {};
+          try { data = await res.json(); } catch { /* non-JSON */ }
+          if (!res.ok) throw new Error(data.error || "Upload failed.");
+          toast("Published to the gallery.", "success", 4000);
+          w.querySelector("#pFile").value = "";
+          w.querySelector("#pCaption").value = "";
+        } catch (e2) {
+          err.textContent = e2.message;
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Publish to the gallery";
+        }
+      });
+    }
+
+    /* ---------- TEAM ---------- */
+    function sectionTeam(w) {
+      w.innerHTML = head("Team", "Grant or revoke back-office roles. Create the person's login first in Supabase → Authentication → Users, then paste their UUID here.") + `
+        <section class="panel" style="margin-top:0">
+          <h3>Set a role</h3>
+          <p>Super Admin can do everything. The last Super Admin cannot be removed.</p>
+          <div class="field">
+            <label class="field-label" for="tUser">Auth user UUID</label>
+            <input class="input" id="tUser" placeholder="00000000-0000-0000-0000-000000000000" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="tRole">Role</label>
+            <select class="select" id="tRole">
+              ${ALL_ROLES.map((r) => `<option value="${r}">${esc(ROLE_LABELS[r])}</option>`).join("")}
+              <option value="">Remove all access</option>
+            </select>
+          </div>
+          <p class="form-error" id="teamError" role="alert"></p>
+          <button class="btn btn--soft" id="teamBtn">Apply role</button>
+        </section>`;
+
+      w.querySelector("#teamBtn").addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        const err = w.querySelector("#teamError");
+        err.textContent = "";
+        const userId = w.querySelector("#tUser").value.trim();
+        const roleValue = w.querySelector("#tRole").value;
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+          err.textContent = "Paste the full user UUID from the Authentication table.";
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = "Applying…";
+        try {
+          await call("set_admin_role", { user_id: userId, role: roleValue || null });
+          toast(roleValue ? "Role granted." : "Access removed.", "success", 3500);
+        } catch (e2) {
+          err.textContent = e2.message;
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Apply role";
+        }
+      });
+    }
+
+    /* ---------- AUDIT ---------- */
+    async function sectionAudit(w) {
+      w.innerHTML = head("Audit", "Every administrative mutation, newest first.") + loading("Reading the audit log…");
+      try {
+        const data = await call("audit_log");
+        if (!alive || !w.isConnected) return;
+        const items = data.items || [];
+        w.innerHTML = head("Audit", "Every administrative mutation, newest first.") + `
+          <div class="pass-actions" style="margin-bottom:16px">
+            <button class="btn btn--sm" id="purge">Clear expired rate limits</button>
+          </div>
+          ${items.length ? `<div class="audit-list">${items.map((a) => `
+            <div class="audit-row">
+              <span class="dot dot--approved"></span>
+              <span><strong>${esc(a.action)}</strong>${a.target_id ? ` · ${esc(String(a.target_id).slice(0, 8))}` : ""}</span>
+              <span class="audit-time">${esc(fmtDate(a.created_at))}</span>
+            </div>`).join("")}</div>` : empty("Nothing logged yet", "Administrative actions will appear here.")}`;
+
+        w.querySelector("#purge").addEventListener("click", async (e) => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          btn.textContent = "Clearing…";
+          try {
+            await call("purge_rate_limits");
+            toast("Expired rate-limit rows cleared.", "success", 3000);
+          } catch (err) {
+            toast(err.message, "error", 5000);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "Clear expired rate limits";
+          }
+        });
+      } catch (err) {
+        if (!alive || !w.isConnected) return;
+        w.innerHTML = head("Audit", "") + failure(err.message, "retryAu");
+        w.querySelector("#retryAu")?.addEventListener("click", () => sectionAudit(w));
+      }
+    }
+
+    /* ---------- BOOT ---------- */
+    async function boot() {
+      const { data } = await sb.auth.getSession();
+      const session = data?.session;
+      if (!session) { signInScreen(); return; }
+      userEmail = session.user?.email || "";
+      try {
+        const res = await call("overview");
+        role = res.your_role;
+        shell();
+      } catch (err) {
+        await sb.auth.signOut();
+        role = null;
+        signInScreen(err.message || "This account has no back-office access.");
+      }
+    }
+
+    boot();
+    return () => { alive = false; };
+  };
+}
