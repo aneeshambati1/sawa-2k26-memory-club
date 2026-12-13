@@ -1,16 +1,30 @@
 /* ==========================================================================
    SAWA 2K26 — THE MEMORY CLUB
-   Complete application. Self-contained: this file + style.css are the app.
+   Complete application. Files needed: this, src/admin.js, src/style.css.
    ========================================================================== */
 
 import { createClient } from "@supabase/supabase-js";
+import { createAdminPage } from "./admin.js";
 import "./style.css";
 
 /* ---------- CONFIG ---------- */
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
 const configured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
-const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+// Auth session lives in sessionStorage (tab-scoped), never localStorage.
+const browserStorage = typeof sessionStorage !== "undefined" ? sessionStorage : undefined;
+
+const sb = configured
+  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: {
+        storage: browserStorage,
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false
+      }
+    })
+  : null;
 
 if (!configured) {
   console.warn("[SAWA] Supabase keys missing. Create a .env file with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY, then restart.");
@@ -125,7 +139,12 @@ async function invoke(name, body, timeout = 20000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
-    const { data, error } = await sb.functions.invoke(name, { body, signal: ctrl.signal });
+    // Signed-in admins send their own JWT; everyone else sends the anon key.
+    const headers = {};
+    const { data: sess } = await sb.auth.getSession();
+    if (sess?.session?.access_token) headers.Authorization = `Bearer ${sess.session.access_token}`;
+
+    const { data, error } = await sb.functions.invoke(name, { body, headers, signal: ctrl.signal });
     if (error) throw await unwrap(error);
     return data;
   } catch (err) {
@@ -630,7 +649,7 @@ async function playPouch({ card, pouch, onDone }) {
 }
 
 /* ---------- SHARED: PASS PANEL ---------- */
-function passPanelHTML({ code, token, heading, blurb }) {
+function passPanelHTML({ code, heading, blurb }) {
   return `
   <section class="panel reveal">
     <h3>${esc(heading)}</h3>
@@ -746,7 +765,7 @@ function renderGate(root, returnPath) {
 }
 
 /* ---------- SHARED: FORM HELPERS ---------- */
-function formHelpers(root, form) {
+function formHelpers(root) {
   const formError = root.querySelector("#formError");
   function clearErrors() {
     if (formError) formError.textContent = "";
@@ -1018,7 +1037,7 @@ function renderStudentRegister(root) {
   </div>`;
 
   const form = root.querySelector("#form");
-  const h = formHelpers(root, form);
+  const h = formHelpers(root);
   const submitBtn = root.querySelector("#submitBtn");
   const submitLabel = root.querySelector("#submitLabel");
   const levelSel = root.querySelector("#f-level");
@@ -1187,7 +1206,7 @@ function renderStudentSuccess(root) {
       <div class="card-stage" id="cardStage"></div>
       <div id="pouchSlot"></div>
       <div class="card-toggle"><button type="button" class="link-btn" id="cardToggle" hidden>Take the card out again</button></div>
-      ${passPanelHTML({ code: profile.participant_code, token: session.token, heading: "Your memory pass", blurb: "Your participant ID is public — share it so friends can link you in group photos. The secret token is private: it's the only key to your photo, your permissions and your deletion request." })}
+      ${passPanelHTML({ code: profile.participant_code, heading: "Your memory pass", blurb: "Your participant ID is public — share it so friends can link you in group photos. The secret token is private: it's the only key to your photo, your permissions and your deletion request." })}
       <p class="status-note reveal">${statusHTML}</p>
       <div class="next-grid reveal">
         <a class="next-link" href="#/gallery"><strong>The Common Gallery</strong><span>See who else has joined across all four campuses.</span></a>
@@ -1357,7 +1376,7 @@ function renderFacultyRegister(root) {
   </div>`;
 
   const form = root.querySelector("#form");
-  const h = formHelpers(root, form);
+  const h = formHelpers(root);
   const submitBtn = root.querySelector("#submitBtn");
   const submitLabel = root.querySelector("#submitLabel");
   const igInput = root.querySelector("#s-ig");
@@ -1471,7 +1490,7 @@ function renderFacultySuccess(root) {
         <p class="page-sub reveal">Students may now address notes of thanks to you on the appreciation wall. Every note is reviewed before it appears.</p>
       </div>
       <div id="certSlot"></div>
-      ${passPanelHTML({ code: p.participant_code, token: session.token, heading: "Your record credentials", blurb: "The participant ID identifies your record. The secret token is private — it is the only way to change your permissions, replace your portrait, or request erasure." })}
+      ${passPanelHTML({ code: p.participant_code, heading: "Your record credentials", blurb: "The participant ID identifies your record. The secret token is private — it is the only way to change your permissions, replace your portrait, or request erasure." })}
       <p class="status-note reveal">${portrait
         ? portrait.moderation_status === "approved"
           ? "<strong>Your portrait is approved.</strong> It appears in the staff gallery only where you have given permission."
@@ -1532,7 +1551,6 @@ function renderGallery(root) {
   let batch = "";
   let offset = 0;
   let loading = false;
-  let exhausted = false;
   let alive = true;
 
   root.innerHTML = `
@@ -1610,18 +1628,12 @@ function renderGallery(root) {
   async function load(reset) {
     if (loading) return;
     if (tab === "campus" && !campus) {
-      grid.innerHTML = "";
-      grid.className = "";
-      countEl.textContent = "";
-      moreBtn.hidden = true;
+      grid.innerHTML = ""; grid.className = ""; countEl.textContent = ""; moreBtn.hidden = true;
       stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>Choose a campus</h2><p>Pick one of the four campuses above to open its gallery.</p></div>`;
       return;
     }
     if (tab === "batch" && !batch) {
-      grid.innerHTML = "";
-      grid.className = "";
-      countEl.textContent = "";
-      moreBtn.hidden = true;
+      grid.innerHTML = ""; grid.className = ""; countEl.textContent = ""; moreBtn.hidden = true;
       stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>Choose a batch</h2><p>Select a batch above to see photographs tagged to it.</p></div>`;
       return;
     }
@@ -1631,7 +1643,6 @@ function renderGallery(root) {
     stateSlot.innerHTML = "";
     if (reset) {
       offset = 0;
-      exhausted = false;
       grid.className = isPeople() ? "scrapbook" : "media-grid";
       grid.innerHTML = Array.from({ length: 6 }, (_, i) =>
         isPeople()
@@ -1655,7 +1666,7 @@ function renderGallery(root) {
         wireImages(grid);
         offset += items.length;
       }
-      exhausted = items.length < 24;
+      const exhausted = items.length < 24;
       countEl.textContent = offset > 0 ? `${offset} ${offset === 1 ? "entry" : "entries"} shown` : "";
 
       if (offset === 0) {
@@ -1663,7 +1674,7 @@ function renderGallery(root) {
         grid.innerHTML = "";
         stateSlot.innerHTML = `<div class="empty-state empty-state--inline">
           <h2>Nothing here yet</h2>
-          <p>${label} fills up as people register, opt in and have their photographs approved. Check back soon.</p>
+          <p>${esc(label)} fills up as people register, opt in and have their photographs approved. Check back soon.</p>
           <a class="btn btn--primary" href="#/student">Join the club</a>
         </div>`;
       } else if (!exhausted) {
@@ -1674,7 +1685,7 @@ function renderGallery(root) {
       if (!alive || !root.isConnected) return;
       grid.innerHTML = "";
       stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>This gallery couldn't open</h2><p>${esc(err.message)}</p><button class="btn btn--primary" id="retry">Try again</button></div>`;
-      stateSlot.querySelector("#retry").addEventListener("click", () => load(true));
+      stateSlot.querySelector("#retry")?.addEventListener("click", () => load(true));
     } finally { loading = false; }
   }
 
@@ -1863,7 +1874,7 @@ function renderStaffWall(root) {
     filterCode = b.dataset.plate;
     const person = directory.find((s) => s.participant_code === filterCode);
     filterName.textContent = person ? `Showing notes for ${person.name} — click “All notes” to clear.` : "";
-    root.querySelector('[data-filter]').classList.remove("is-active");
+    root.querySelector("[data-filter]").classList.remove("is-active");
     staffSel.value = filterCode;
     loadNotes();
     root.querySelector("#notesSection").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
@@ -2250,6 +2261,7 @@ function renderMemories(root) {
 
   root.innerHTML = `<div class="page"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Opening your shelf…</p></div></div>`;
   let alive = true;
+  let pickerRef = null;
 
   (async () => {
     let data;
@@ -2359,6 +2371,7 @@ function renderMemories(root) {
     </div>`;
 
     const picker = createPhotoPicker({ variant: isStaff ? "faculty" : "student" });
+    pickerRef = picker;
     root.querySelector("#memPicker").appendChild(picker.element);
 
     root.querySelector("#copyId").addEventListener("click", () => copyText(p.participant_code, "Participant ID"));
@@ -2480,7 +2493,7 @@ function renderMemories(root) {
         } catch (err) {
           cancel.disabled = false;
           cancel.textContent = "Cancel my deletion request";
-          toast(err.message, "error", 5000);
+          toast(err.message, 5000);
         }
       }
     });
@@ -2495,27 +2508,7 @@ function renderMemories(root) {
     initReveals(root);
   })();
 
-  return () => { alive = false; };
-}
-
-/* ---------- STAGE DOOR ---------- */
-function stageDoor({ eyebrow, title, copy, batch }) {
-  return (root) => {
-    root.innerHTML = `
-    <div class="page">
-      <div class="stage-panel">
-        <p class="eyebrow">${eyebrow}</p>
-        <h1 class="stage-title">${title}</h1>
-        <p class="stage-copy">${copy}</p>
-        <p class="stage-badge">Arrives in ${batch} — its backend is already live.</p>
-        <div class="pass-actions" style="justify-content:center">
-          <a class="btn btn--primary" href="#/">Back to the beginning</a>
-          <a class="btn" href="#/gallery">See the galleries</a>
-        </div>
-      </div>
-    </div>`;
-    initReveals(root);
-  };
+  return () => { alive = false; if (pickerRef) pickerRef.destroy(); };
 }
 
 /* ---------- BOOT ---------- */
@@ -2537,12 +2530,10 @@ route("/staff-wall", renderStaffWall, { title: "Appreciation Wall", theme: "facu
 route("/groups", renderGroups, { title: "Group Photos" });
 route("/memories", renderMemories, { title: "My Memories" });
 
-route("/admin", stageDoor({
-  eyebrow: "THE BACK OFFICE",
-  title: "Where the club is kept safe.",
-  copy: "Moderation queues, consent history, deletion processing, exports and the audit log — behind real sign-in and role checks.",
-  batch: "Batch 5"
-}), { title: "Admin", theme: "faculty" });
+route("/admin", createAdminPage({
+  sb, configured, invoke, toast, esc, initReveals, reduced,
+  CAMPUSES, ALL_BATCHES, fmtDate, SUPABASE_URL, SUPABASE_ANON_KEY
+}), { title: "Back office", theme: "faculty" });
 
 fallbackHandler = renderWelcome;
 addEventListener("hashchange", renderRoute);
