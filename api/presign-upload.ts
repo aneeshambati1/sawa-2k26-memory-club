@@ -11,6 +11,7 @@ const videoExt = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": 
 const campuses = ["Benz Circle", "HT Line", "Novotel", "Edupugallu"];
 const knownCohorts = new Set(["NRG", "Mains", "Advanced", "MPC Long Term", "Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"]);
 const staffPurposes = ["staff_team"];
+const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
 
 function response(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -174,7 +175,7 @@ async function handle(request) {
       purpose: filePurpose,
       media_type: isVideo ? "video" : "photo",
       storage_path: path,
-      bucket: "memory-media",
+      bucket: BUCKET,
       file_name: name,
       size_bytes: size,
       mime_type: type,
@@ -186,7 +187,7 @@ async function handle(request) {
     };
     const saved = await db.from("upload_intents").insert(item).select("id, media_id, storage_path").single();
     if (saved.error || !saved.data) return response({ error: "Couldn't prepare the upload. Please try again." }, 500);
-    const signed = await db.storage.from("memory-media").createSignedUploadUrl(path, type, 600);
+    const signed = await db.storage.from(BUCKET).createSignedUploadUrl(path, type, 600);
     if (signed.error || !signed.data?.signedURL) return response({ error: "Couldn't create a secure upload link." }, 503);
     prepared.push({
       intent_id: item.id,
