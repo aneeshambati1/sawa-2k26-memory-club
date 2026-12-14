@@ -223,6 +223,7 @@ Deno.serve(async (request) => {
         .from("media")
         .select("id, purpose, media_type, moderation_status, caption, created_at, size_bytes, rejection_reason, batch_id, removed_at")
         .eq("participant_id", me.id)
+        .in("purpose", ["gallery_photo", "gallery_video"])
         .order("created_at", { ascending: false })
         .limit(200);
       if (error) {
@@ -236,6 +237,7 @@ Deno.serve(async (request) => {
         .from("media")
         .select("id, storage_path")
         .eq("participant_id", me.id)
+        .in("purpose", ["gallery_photo", "gallery_video"])
         .is("removed_at", null);
       const pathById = new Map<string, string>(
         // deno-lint-ignore no-explicit-any
@@ -280,11 +282,14 @@ Deno.serve(async (request) => {
       if (!mediaId) return response({ error: "Please choose an item to remove." }, 400);
       const { data: row } = await supabase
         .from("media")
-        .select("id, storage_path, size_bytes, participant_id")
+        .select("id, storage_path, size_bytes, participant_id, purpose")
         .eq("id", mediaId)
         .maybeSingle();
       if (!row || row.participant_id !== me.id) {
         return response({ error: "That upload isn't yours." }, 403);
+      }
+      if (!["gallery_photo", "gallery_video"].includes(row.purpose)) {
+        return response({ error: "Only personal gallery uploads can be removed here." }, 400);
       }
       const { error: storageError } = await supabase.storage.from(BUCKET).remove([row.storage_path]);
       if (storageError) {
