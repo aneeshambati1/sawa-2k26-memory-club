@@ -1,0 +1,375 @@
+/* ==========================================================================
+   SAWA 2K26 — STYLE FIXES
+   Additive layer. Load AFTER style.css. Overrides only the broken rocket
+   rules and adds styles for the new features. Nothing here deletes existing
+   working styles.
+   ========================================================================== */
+
+/* ------------------------------------------------------------------
+   1. PAPER ROCKET — real curved flight
+   The old rule animated a single axis with a fixed rotation.
+   main.js now drives position along the SVG path every frame, so we
+   remove the CSS transition entirely and let JS own the transform.
+   ------------------------------------------------------------------ */
+.step-rail {
+  position: relative;
+}
+
+.step-rail .journey-rocket {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  left: 1px;
+  top: 4px;
+  color: var(--rose-deep, #A96672);
+  filter: drop-shadow(0 3px 6px rgba(120, 80, 70, .35));
+  transition: none !important;      /* JS animates it frame-by-frame */
+  will-change: left, top, transform;
+  pointer-events: none;
+  z-index: 6;
+}
+
+:root[data-theme="faculty"] .step-rail .journey-rocket {
+  color: var(--accent, #A9814F);
+}
+
+/* Dotted organic trail the rocket travels along */
+.step-rail .step-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+  overflow: visible;
+}
+
+.step-rail .step-trail path {
+  stroke: color-mix(in srgb, var(--rose, #C4838F) 55%, transparent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 1 9;
+  fill: none;
+  opacity: .8;
+}
+
+:root[data-theme="faculty"] .step-rail .step-trail path {
+  stroke: color-mix(in srgb, var(--accent, #A9814F) 50%, transparent);
+}
+
+/* Trail for horizontal (faculty) rail */
+.step-rail--horizontal .step-trail--vertical { display: none; }
+.step-rail--vertical .step-trail--horizontal { display: none; }
+
+/* Soft glow pulse at the rocket's destination step */
+.step-item.is-active {
+  position: relative;
+}
+.step-item.is-active b {
+  animation: stepGlow 2.4s ease-in-out infinite;
+}
+@keyframes stepGlow {
+  0%, 100% { text-shadow: 0 0 0 transparent; }
+  50% { text-shadow: 0 0 12px color-mix(in srgb, var(--rose, #C4838F) 60%, transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-rail .journey-rocket,
+  .step-rail .step-trail path,
+  .step-item.is-active b {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ------------------------------------------------------------------
+   2. GALLERY — like / report actions
+   ------------------------------------------------------------------ */
+.media-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.like-btn,
+.report-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: color .25s, background .25s, border-color .25s, transform .2s var(--ease);
+}
+
+.like-btn svg,
+.report-btn svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.like-btn:hover {
+  color: var(--rose-deep);
+  background: color-mix(in srgb, var(--blush, #F2CDD3) 40%, transparent);
+  transform: translateY(-1px);
+}
+
+.like-btn.is-liked {
+  color: var(--rose-deep);
+  border-color: color-mix(in srgb, var(--rose, #C4838F) 55%, transparent);
+  background: color-mix(in srgb, var(--blush, #F2CDD3) 35%, transparent);
+}
+
+.like-btn.is-liked svg path {
+  fill: currentColor;
+}
+
+.like-btn .like-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.like-btn:disabled,
+.report-btn:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.report-btn {
+  padding: 6px 8px;
+}
+
+.report-btn:hover {
+  color: var(--danger, #A34A45);
+  background: color-mix(in srgb, #FBEDEB 55%, transparent);
+}
+
+/* Tiny pop when a like lands */
+@keyframes likePop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+.like-btn.is-liked svg {
+  animation: likePop .45s var(--ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .like-btn.is-liked svg { animation: none; }
+}
+
+/* ------------------------------------------------------------------
+   3. GALLERY — video tiles
+   ------------------------------------------------------------------ */
+.media-frame video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  background: #141414;
+}
+
+.media-frame {
+  position: relative;
+}
+
+.media-frame .video-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(20, 20, 20, .7);
+  color: #FFFDF7;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  backdrop-filter: blur(4px);
+}
+
+/* ------------------------------------------------------------------
+   4. BATCH UPLOADS — multi-file picker preview
+   ------------------------------------------------------------------ */
+.envelope-preview [data-p="previewContainer"] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.envelope-preview [data-p="previewContainer"] img,
+.envelope-preview [data-p="previewContainer"] video {
+  border-radius: 3px;
+  display: block;
+}
+
+.batch-count {
+  font-size: 12px;
+  color: var(--ink-soft);
+  margin-top: 8px;
+}
+
+/* Per-file progress rows during batch upload */
+.batch-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.batch-progress-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.batch-progress-row .bar-track {
+  grid-column: 1 / -1;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--cream);
+  overflow: hidden;
+}
+
+.batch-progress-row .bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--rose), var(--accent));
+  transition: width .4s var(--ease);
+}
+
+/* ------------------------------------------------------------------
+   5. MY MEMORIES — storage quota bar
+   ------------------------------------------------------------------ */
+.quota-bar {
+  height: 10px;
+  border-radius: 99px;
+  background: var(--cream);
+  overflow: hidden;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+}
+
+.quota-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--rose), var(--accent));
+  transition: width .8s var(--ease);
+}
+
+.quota-bar-fill.is-warning {
+  background: linear-gradient(90deg, var(--warning), #D9A05A);
+}
+
+.quota-bar-fill.is-full {
+  background: linear-gradient(90deg, var(--danger), #C97F79);
+}
+
+.quota-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  margin-top: 8px;
+}
+
+/* ------------------------------------------------------------------
+   6. UPLOADS LIST (My Memories gallery uploads)
+   ------------------------------------------------------------------ */
+.upload-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.upload-row {
+  display: grid;
+  grid-template-columns: 64px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.upload-thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--beige);
+  display: grid;
+  place-items: center;
+}
+
+.upload-thumb img,
+.upload-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.upload-info {
+  min-width: 0;
+}
+
+.upload-info p {
+  margin: 0 0 3px;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-info span {
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+/* ------------------------------------------------------------------
+   7. MOBILE — keep the rocket and actions tidy on small screens
+   ------------------------------------------------------------------ */
+@media (max-width: 900px) {
+  .step-rail--horizontal .journey-rocket {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+@media (max-width: 620px) {
+  .media-actions {
+    gap: 6px;
+  }
+  .like-btn,
+  .report-btn {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .upload-row {
+    grid-template-columns: 52px 1fr auto;
+    gap: 10px;
+  }
+  .upload-thumb {
+    width: 52px;
+    height: 52px;
+  }
+}
