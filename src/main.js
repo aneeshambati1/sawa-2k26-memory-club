@@ -356,15 +356,32 @@ const api = {
   },
   manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
   staffWall: (payload) => invoke("staff-wall", payload),
-  createGroup: async ({ code, token, file, caption, codes, photoPeople }) => {
-    const prepared = await presignAndUpload("group", [file], {
-      participant_code: code, manage_token: token, caption: caption || "",
-      codes: codes || [], photo_people: photoPeople || []
-    });
-    return invoke("group-photos", {
-      action: "confirm_create", participant_code: code, manage_token: token,
-      intent_id: prepared.uploads[0].intent_id
-    });
+  createGroup: async ({ code, token, files, caption, codes, photoPeople }) => {
+    const saved = [];
+    const failures = [];
+    for (const file of files) {
+      try {
+        const prepared = await presignAndUpload("group", [file], {
+          participant_code: code, manage_token: token, caption: caption || "",
+          codes: codes || [], photo_people: photoPeople || []
+        });
+        const result = await invoke("group-photos", {
+          action: "confirm_create", participant_code: code, manage_token: token,
+          intent_id: prepared.uploads[0].intent_id
+        });
+        saved.push({ name: file.name, ...result });
+      } catch (error) {
+        failures.push({ name: file.name, message: error?.message || "Upload failed." });
+      }
+    }
+    if (!saved.length) throw new Error(failures[0]?.message || "Couldn't save the group photos.");
+    return {
+      success: true,
+      saved: saved.length,
+      total: files.length,
+      invited: Math.max(0, ...saved.map((item) => Number(item.invited || 0))),
+      failures
+    };
   },
   group: ({ code, token, ...rest }) => invoke("group-photos", { participant_code: code, manage_token: token, ...rest }),
   like: (media_id, visitor_key) => invoke("public-gallery", { action: "like", media_id, visitor_key }),
@@ -616,10 +633,10 @@ async function renderRoute() {
 }
 
 /* ---------- PHOTO PICKER ---------- */
-function createPhotoPicker({ variant = "student", multiple = false, credit = "" } = {}) {
+function createPhotoPicker({ variant = "student", multiple = false, credit = "", allowVideo = multiple } = {}) {
   const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
   const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
-  const ACCEPT = multiple ? [...PHOTO_TYPES, ...VIDEO_TYPES] : PHOTO_TYPES;
+  const ACCEPT = allowVideo ? [...PHOTO_TYPES, ...VIDEO_TYPES] : PHOTO_TYPES;
   const formal = variant === "faculty";
   let files = [];
   let urls = [];
@@ -633,7 +650,7 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "" 
       <div class="envelope-empty" data-p="empty">
         ${formal ? ART.portrait : ART.sleeve}
         <p class="envelope-title">${formal ? "Add a portrait for the staff gallery" : (multiple ? "Slip photos into your memory sleeve" : "Slip a photo into your memory sleeve")}</p>
-        <p class="envelope-hint">${multiple ? "Up to 5 photos or videos · JPG, PNG, WebP, MP4, WebM, MOV" : "JPG, PNG or WebP · up to 50 MB · optional"}</p>
+        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 photos or videos · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : "JPG, PNG or WebP · up to 50 MB · optional"}</p>
         <div class="envelope-actions">
           <button type="button" class="btn btn--soft" data-act="device">${multiple ? "Choose photos" : "Choose from device"}</button>
           ${!multiple ? `<button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>` : ""}
@@ -672,6 +689,8 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "" 
     device: root.querySelector('[data-r="device"]'),
     camera: root.querySelector('[data-r="camera"]')
   };
+
+  if (multiple) p.previewContainer.classList.add("envelope-preview-grid");
 
   let creditLabel = String(credit || "").trim();
   function updateCredit() {
@@ -2476,13 +2495,13 @@ function renderGroups(root) {
     <div class="page-head">
       <p class="eyebrow reveal">GROUP MEMORIES</p>
       <h1 class="page-title reveal">One photo, <em>many stories.</em></h1>
-      <p class="page-sub reveal">Add the friends in your frame. Registered people can approve their place; anyone else can be included as a photo credit.</p>
+      <p class="page-sub reveal">Add up to five group photos together. Registered friends can approve each photo; anyone else can be included as a photo credit.</p>
     </div>
 
     <div class="mem-grid" style="grid-template-columns:1fr;max-width:820px">
       <section class="panel reveal" style="margin-top:0">
-        <h3>Add a group photograph</h3>
-        <p>You are automatically included. Add UNVI IDs for people who can approve, and add names or Instagram handles for friends who are not registered.</p>
+        <h3>Add group photographs</h3>
+        <p>You are automatically included in every photo. Select up to five pictures, add UNVI IDs once for approval requests on each photo, and add names or Instagram handles for guest photo credits.</p>
         <div id="groupPicker"></div>
         <div class="field" style="margin-top:18px">
           <label class="field-label" for="g-people">Also pictured <span>(optional)</span></label>
@@ -2524,7 +2543,7 @@ function renderGroups(root) {
     </div>
   </div>`;
 
-  const picker = createPhotoPicker();
+  const picker = createPhotoPicker({ multiple: true, allowVideo: false });
   root.querySelector("#groupPicker").appendChild(picker.element);
 
   const chipsEl = root.querySelector("#chips");
@@ -2796,12 +2815,14 @@ function renderGroups(root) {
 
   createBtn.addEventListener("click", async () => {
     groupError.textContent = "";
-    const file = picker.getFile();
-    if (!file) { groupError.textContent = "Choose a photograph first."; return; }
+    const files = picker.getFiles();
+    if (!files.length) { groupError.textContent = "Choose at least one group photo."; return; }
+    if (files.length > 5) { groupError.textContent = "Choose up to five group photos at a time."; return; }
     if (codeInput.value.trim()) { addCode(codeInput.value); codeInput.value = ""; }
+    if (codeError.textContent) return;
 
     createBtn.disabled = true;
-    createLabel.textContent = "Saving your group memory…";
+    createLabel.textContent = `Saving ${files.length} group ${files.length === 1 ? "photo" : "photos"}…`;
     const spin = document.createElement("span");
     spin.className = "spinner";
     createBtn.prepend(spin);
@@ -2810,18 +2831,25 @@ function renderGroups(root) {
     try {
       const res = await api.createGroup({
         ...session,
-        file,
+        files,
         caption: root.querySelector("#g-cap").value.trim(),
         codes,
         photoPeople
       });
-      toast(`Group memory saved. ${res.invited || 0} ${res.invited === 1 ? "person" : "people"} invited to approve.`, "success", 5000);
-      codes = [];
-      photoPeople = [];
-      renderChips();
-      renderPhotoPeople();
-      picker.clear();
-      root.querySelector("#g-cap").value = "";
+      if (res.failures?.length) {
+        const failedNames = res.failures.map((item) => item.name).join(", ");
+        groupError.textContent = `Saved ${res.saved} of ${res.total} photos. These did not upload: ${failedNames}. Choose only those photos to retry; your people and credits are still here.`;
+        toast(`Saved ${res.saved} group photos. Some files need to be retried.`, "error", 6500);
+        picker.clear();
+      } else {
+        toast(`Saved ${res.saved} group ${res.saved === 1 ? "photo" : "photos"}. ${res.invited || 0} ${res.invited === 1 ? "participant was" : "participants were"} invited to approve each photo.`, "success", 5500);
+        codes = [];
+        photoPeople = [];
+        renderChips();
+        renderPhotoPeople();
+        picker.clear();
+        root.querySelector("#g-cap").value = "";
+      }
       loadLists();
     } catch (err) {
       groupError.textContent = err.message;
@@ -2830,7 +2858,7 @@ function renderGroups(root) {
       picker.setBusy(false);
       spin.remove();
       createBtn.disabled = false;
-      createLabel.textContent = "Save this group memory";
+      createLabel.textContent = "Save group photos";
     }
   });
 
