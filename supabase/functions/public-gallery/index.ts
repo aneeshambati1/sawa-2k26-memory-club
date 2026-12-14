@@ -317,6 +317,10 @@ Deno.serve(async (request) => {
   // deno-lint-ignore no-explicit-any
   let rows = (mediaRows || []) as any[];
 
+  // Preserve the raw page size for pagination before removing rows whose owners
+  // have not opted into fest-gallery sharing.
+  const fetchedCount = rows.length;
+
   // Community uploads stay visible only while the owner still consents.
   const ownerIds = [...new Set(rows.map((r) => r.participant_id).filter(Boolean))];
   const consentById = new Map<string, boolean>();
@@ -354,5 +358,10 @@ Deno.serve(async (request) => {
     };
   }).filter(Boolean);
 
-  return response({ success: true, items, next_offset: offset + rows.length });
+  return response({
+    success: true,
+    items,
+    next_offset: offset + fetchedCount,
+    has_more: fetchedCount === limit,
+  });
 });
