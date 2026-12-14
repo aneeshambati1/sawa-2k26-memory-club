@@ -367,7 +367,7 @@ export function createAdminPage(deps) {
         const out = w.querySelector("#histOut");
         const code = w.querySelector("#histCode").value.trim().toUpperCase();
         if (!/^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/.test(code)) {
-          out.innerHTML = `<p class="error-text">Enter a valid UNVI participant ID. Older SAWA IDs remain valid.</p>`;
+          out.innerHTML = `<p class="error-text">Enter a valid UNVI participant ID. Previously issued participant IDs remain valid.</p>`;
           return;
         }
         out.innerHTML = loading("Reading consent history…");
