@@ -322,13 +322,21 @@ async function presignAndUpload(uploadKind, files, metadata = {}) {
   if (uploads.length !== files.length) throw new Error("The upload service returned an incomplete batch.");
   const results = await Promise.all(uploads.map(async (upload, index) => {
     const file = files[index];
-    const put = await fetch(upload.upload_url, {
-      method: upload.method || "PUT",
-      headers: upload.headers || { "Content-Type": file.type },
-      body: file,
-      mode: "cors",
-      credentials: "omit"
-    });
+    let put;
+    try {
+      put = await fetch(upload.upload_url, {
+        method: upload.method || "PUT",
+        headers: upload.headers || { "Content-Type": file.type },
+        body: file,
+        mode: "cors",
+        credentials: "omit"
+      });
+    } catch (error) {
+      const reason = error?.name === "TypeError"
+        ? "The browser could not complete the direct-storage request. Check your connection and try again."
+        : (error?.message || "The storage request was interrupted.");
+      throw new Error(`${file.name || "File"} could not reach private storage. ${reason}`);
+    }
     if (!put.ok) {
       let detail = "";
       try { detail = await put.text(); } catch { /* empty */ }
