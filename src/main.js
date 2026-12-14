@@ -86,17 +86,15 @@ function campusChoices(id) {
     <span class="error-text" data-error="campus" role="alert"></span>
   </fieldset>`;
 }
-function journeyRail(sections, orientation = "vertical") {
-  return `<nav class="step-rail step-rail--${orientation}" aria-label="Registration journey" data-journey-progress="0">
-    <span class="step-rail-title">YOUR JOURNEY</span>
-    <svg class="step-trail step-trail--vertical" viewBox="0 0 30 100" preserveAspectRatio="none" aria-hidden="true"><path d="M15 2 C2 22 28 38 15 53 S2 79 15 98" fill="none"/></svg>
-    <svg class="step-trail step-trail--horizontal" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d="M2 10 C22 0 38 20 52 10 S80 0 98 10" fill="none"/></svg>
-    <svg class="journey-rocket" viewBox="0 0 36 36" aria-hidden="true"><path d="M18 3 31 32l-13-7L5 32 18 3Z" fill="#FFFDF7" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m18 25 13-22M18 25l-1 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-    ${sections.map((section, index) => `<button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled=\"true\"" : ""}>
-      <b>0${index + 1}</b><span>${esc(section.label)}</span>
-    </button>`).join("")}
+function journeyRail(sections) {
+  return `<nav class="step-rail step-rail--cards" aria-label="Registration steps">
+    ${sections.map((section, index) => `
+      <button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled=\\"true\\"" : ""}>
+        <b>0${index + 1}</b><span>${esc(section.label)}</span>
+      </button>`).join("")}
   </nav>`;
 }
+
 function fmtDate(iso) {
   try { return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }); }
   catch { return ""; }
@@ -461,77 +459,8 @@ function wireImages(scope) {
   });
 }
 
-/* ---------- ROCKET ANIMATION ---------- */
-function animateRocket(rail, fromStep, toStep) {
-  if (reduced()) {
-    rail.dataset.journeyProgress = String(toStep);
-    return;
-  }
-  
-  const steps = rail.querySelectorAll(".step-item");
-  if (toStep >= steps.length) return;
-  
-  const rocket = rail.querySelector(".journey-rocket");
-  const verticalTrail = rail.querySelector(".step-trail--vertical");
-  const horizontalTrail = rail.querySelector(".step-trail--horizontal");
-  const useVerticalTrail = verticalTrail && getComputedStyle(verticalTrail).display !== "none";
-  const trail = useVerticalTrail ? verticalTrail : horizontalTrail;
-  if (!rocket || !trail) return;
-  
-  const isVertical = trail.classList.contains("step-trail--vertical");
-  const path = trail.querySelector("path");
-  if (!path) return;
-  
-  const pathLength = path.getTotalLength();
-  const fromProgress = fromStep / (steps.length - 1);
-  const toProgress = toStep / (steps.length - 1);
-  
-  const duration = 1200;
-  const start = performance.now();
-  
-  rocket.style.transition = "none";
-  
-  function tick(now) {
-    const elapsed = now - start;
-    const progress = Math.min(elapsed / duration, 1);
-    const eased = 1 - Math.pow(1 - progress, 3);
-    
-    const currentProgress = fromProgress + (toProgress - fromProgress) * eased;
-    const point = path.getPointAtLength(currentProgress * pathLength);
-    
-    const direction = toProgress >= fromProgress ? 1 : -1;
-    const tangentProgress = Math.max(0, Math.min(1, currentProgress + direction * 0.01));
-    const nextPoint = path.getPointAtLength(tangentProgress * pathLength);
-    const angle = Math.atan2(nextPoint.y - point.y, nextPoint.x - point.x) * 180 / Math.PI;
-    
-    if (isVertical) {
-      const railRect = rail.getBoundingClientRect();
-      const trailRect = trail.getBoundingClientRect();
-      const x = trailRect.left - railRect.left + point.x * (trailRect.width / 30);
-      const y = trailRect.top - railRect.top + point.y * (trailRect.height / 100);
-      rocket.style.left = `${x}px`;
-      rocket.style.top = `${y}px`;
-      rocket.style.transform = `translate(-50%, -50%) rotate(${angle + 90}deg)`;
-    } else {
-      const railRect = rail.getBoundingClientRect();
-      const trailRect = trail.getBoundingClientRect();
-      const x = trailRect.left - railRect.left + point.x * (trailRect.width / 100);
-      const y = trailRect.top - railRect.top + point.y * (trailRect.height / 20);
-      rocket.style.left = `${x}px`;
-      rocket.style.top = `${y}px`;
-      rocket.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
-    }
-    
-    if (progress < 1) {
-      requestAnimationFrame(tick);
-    } else {
-      rail.dataset.journeyProgress = String(toStep);
-    }
-  }
-  
-  requestAnimationFrame(tick);
-}
-
+/* ---------- STEP CARDS ---------- */
+function animateRocket() {}
 /* ---------- ART ---------- */
 const ART = {
   polaroid: `<svg viewBox="0 0 80 92" class="keepsake-art" aria-hidden="true"><rect x="6" y="10" width="68" height="78" rx="6" fill="#FFFDF7" stroke="rgba(67,56,47,.16)"/><rect x="14" y="18" width="52" height="50" rx="3" fill="#F2CDD3"/><circle cx="34" cy="38" r="8" fill="#C4838F" opacity=".55"/><path d="M14 60 L30 48 L44 58 L56 46 L66 54 L66 68 L14 68 Z" fill="#E9DCC8"/><rect x="26" y="2" width="28" height="10" rx="2" fill="#F5EBDD" transform="rotate(-4 40 7)"/></svg>`,
@@ -1104,10 +1033,7 @@ function renderWelcome(root) {
   root.innerHTML = `
   <div class="page">
     <section class="hero">
-      <span class="keepsake keepsake--polaroid" data-depth="22">${ART.polaroid}</span>
-      <span class="keepsake keepsake--ticket" data-depth="14">${ART.ticket}</span>
-      <span class="keepsake keepsake--sparkle" data-depth="30">${ART.sparkle}</span>
-      <span class="keepsake keepsake--plane" data-depth="18">${ART.plane}</span>
+      <span class="hero-mark" aria-hidden="true">UNVI · 2K26</span>
       <p class="eyebrow reveal">FOUR CAMPUSES · ONE THOUSAND STORIES</p>
       <h1 class="hero-title">
         <span class="hero-line" id="hl1">UNVI 2K26</span>
@@ -1131,35 +1057,16 @@ function renderWelcome(root) {
       </div>
     </section>
 
-    <div class="campus-marquee reveal" aria-label="Our campuses"><div class="marquee-track">${line}${line}</div></div>
-
-    <section class="inside" id="inside">
-      <p class="eyebrow reveal">WHAT'S INSIDE</p>
-      <h2 class="inside-title reveal">A club made of <em>small, keepsake things.</em></h2>
-      <div class="inside-grid">
-        <article class="inside-block inside-block--a reveal">
-          <span class="inside-num">01</span><span class="inside-art">${ART.card}</span>
-          <h3>The Identity Card</h3>
-          <p>Register, and the club hands you a title you didn't choose — THE MAIN CHARACTER, THE PLOT TWIST, THE DAY ONE — sealed into your memory pouch.</p>
-        </article>
-        <article class="inside-block inside-block--b reveal">
-          <span class="inside-num">02</span><span class="inside-art">${ART.sleeve}</span>
-          <h3>The Photo Envelope</h3>
-          <p>No boring upload box. Your photo slips into a paper sleeve, gets reviewed by the team, and only then joins the wall.</p>
-        </article>
-        <article class="inside-block inside-block--c reveal">
-          <span class="inside-num">03</span><span class="inside-art">${ART.gallery}</span>
-          <h3>The Common Gallery</h3>
-          <p>Opt in, and your name, campus, batch and Instagram become a door for your batchmates to find you. Opt out, and you're invisible. Your call, always.</p>
-        </article>
-      </div>
-      <div class="next-grid reveal" style="margin-top:40px">
-        <a class="next-link" href="#/gallery"><strong>Galleries</strong><span>Students, staff, campuses, batches and fest days.</span></a>
-        <a class="next-link" href="#/groups"><strong>Group photos</strong><span>One photo, many stories — everyone approves their place.</span></a>
-        <a class="next-link" href="#/staff-wall"><strong>Appreciation wall</strong><span>Notes of thanks for the people who made it possible.</span></a>
-      </div>
-    </section>
-  </div>`;
+    <section class="home-sections" aria-label="Explore the memory club">
+      <a class="home-section-card home-section-card--wide" href="#/gallery">
+        <span class="home-section-index">01 / THE ALBUM</span>
+        <h2>Find your people.<br/><em>Find your moments.</em></h2>
+        <span class="home-section-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="home-section-card" href="#/student"><span class="home-section-index">02 / JOIN</span><h3>Your memory card</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
+      <a class="home-section-card" href="#/groups"><span class="home-section-index">03 / TOGETHER</span><h3>People in the frame</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
+      <a class="home-section-card" href="#/staff-wall"><span class="home-section-index">04 / GRATITUDE</span><h3>The appreciation wall</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
+    </section>  </div>`;
 
   revealWords(root.querySelector("#hl1"));
   revealWords(root.querySelector("#hl2"));
@@ -1355,7 +1262,6 @@ function renderStudentRegister(root) {
   const sections = ["sec-you", "sec-batch", "sec-social", "sec-photo", "sec-consent", "sec-review"];
   
   function showStep(step) {
-    const previousStep = currentStep;
     sections.forEach((id, i) => {
       root.querySelector(`#${id}`).hidden = i !== step;
     });
@@ -1367,7 +1273,6 @@ function renderStudentRegister(root) {
         item.classList.toggle("is-active", index === step);
         item.classList.toggle("is-complete", index < step);
       });
-      if (previousStep !== step) animateRocket(rail, previousStep, step);
     }
     if (step === 5) buildReview();
   }
@@ -1799,7 +1704,6 @@ function renderFacultyRegister(root) {
   const sections = ["sec-campus", "sec-details", "sec-details-social", "sec-portrait", "sec-visibility", "sec-review"];
   
   function showStep(step) {
-    const previousStep = currentStep;
     sections.forEach((id, i) => {
       root.querySelector(`#${id}`).hidden = i !== step;
     });
@@ -1811,7 +1715,6 @@ function renderFacultyRegister(root) {
         item.classList.toggle("is-active", index === step);
         item.classList.toggle("is-complete", index < step);
       });
-      if (previousStep !== step) animateRocket(rail, previousStep, step);
     }
     if (step === 5) buildReview();
   }
