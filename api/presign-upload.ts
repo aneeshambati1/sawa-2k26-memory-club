@@ -153,7 +153,6 @@ async function handle(request) {
     const maxBytes = isVideo ? settings.max_video_bytes : settings.max_photo_bytes;
     if (!allowed.includes(type)) return response({ error: name + ": unsupported file type." }, 400);
     if (size > maxBytes) return response({ error: name + ": the file is larger than the configured limit." }, 413);
-    if (kind === "portrait" && isVideo) return response({ error: "Portrait uploads must be photos." }, 400);
     if (kind === "group" && isVideo) return response({ error: "Group photos must be images." }, 400);
     if (kind === "admin" && purpose !== "fest_video" && isVideo) return response({ error: "This media type is not allowed for the selected purpose." }, 400);
     if (kind === "admin" && purpose === "fest_video" && !isVideo) return response({ error: "Choose a video for this upload purpose." }, 400);
