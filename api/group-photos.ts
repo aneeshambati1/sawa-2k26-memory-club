@@ -75,7 +75,7 @@ async function resolveCodes(supabase: any, codes: string[], excludeId: string) {
 
   const { data, error } = await supabase
     .from("participants")
-    .select("id, participant_code, full_name, consent_group")
+    .select("id, participant_code, full_name, consent_group, instagram, consent_social")
     .in("participant_code", unique)
     .eq("status", "active");
 
@@ -321,6 +321,34 @@ async function handle(request: Request) {
 
   const action = String(body.action || "");
 
+  // Return only the names/social handles that each friend has opted to share.
+  // A public participant code is enough to link a friend; their private token is never needed.
+  if (action === "lookup_codes") {
+    if (me.status !== "active") return response({ error: "This registration can't add group-photo links right now." }, 409);
+    const codes = Array.isArray(body.codes)
+      ? body.codes.filter((value: unknown) => typeof value === "string").map((value: string) => value.trim().toUpperCase()).slice(0, 20)
+      : [];
+    if (codes.length !== 1) return response({ error: "Enter one participant ID at a time." }, 400);
+    const resolved = await resolveCodes(supabase, codes, me.id);
+    if (resolved.error) return response({ error: resolved.error, unknown_codes: resolved.unknown_codes }, 404);
+    if (resolved.unavailable.length) {
+      return response({ error: "That participant hasn't enabled group-photo linking.", unavailable_codes: resolved.unavailable }, 403);
+    }
+    return response({
+      success: true,
+      people: resolved.people.map((person: any) => ({
+        participant_code: person.participant_code,
+        name: person.full_name,
+        instagram: person.consent_social === true && person.instagram
+          ? String(person.instagram).replace(/^@/, "")
+          : null,
+        display_name: person.consent_social === true && person.instagram
+          ? "@" + String(person.instagram).replace(/^@/, "")
+          : person.full_name,
+      })),
+    });
+  }
+
   // Complete a private upload after its presigned object PUT succeeds.
   if (action === "confirm_create") {
     if (me.status !== "active" || me.consent_group !== true) {
@@ -334,7 +362,7 @@ async function handle(request: Request) {
         intent.extra?.kind !== "group" || intent.purpose !== "group" || intent.media_type !== "photo") {
       return response({ error: "The upload session expired. Please upload the group photo again." }, 409);
     }
-    const { data: object, error: headError } = await supabase.storage.from(BUCKET).headObject(intent.storage_path);
+    const { data: object, error: headError } = await supabase.storage.from(intent.bucket || BUCKET).headObject(intent.storage_path);
     if (headError || !object || Number(object.sizeBytes) !== Number(intent.size_bytes) ||
         (object.contentType && object.contentType.toLowerCase() !== String(intent.mime_type).toLowerCase())) {
       return response({ error: "The photo did not finish uploading. Please try again." }, 409);
@@ -349,12 +377,12 @@ async function handle(request: Request) {
     const nowIso = new Date().toISOString();
     const { error: mediaError } = await supabase.from("media").insert({
       id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
-      bucket: BUCKET, media_type: "photo", purpose: "group", moderation_status: "pending",
+      bucket: intent.bucket || BUCKET, media_type: "photo", purpose: "group", moderation_status: "pending",
       caption: intent.caption, size_bytes: intent.size_bytes, mime_type: intent.mime_type,
       campus: me.campus, cohort: me.cohort,
     });
     if (mediaError) {
-      await supabase.storage.from(BUCKET).remove([intent.storage_path]);
+      await supabase.storage.from(intent.bucket || BUCKET).remove([intent.storage_path]);
       return response({ error: "Couldn't save the group photo. Please try again." }, 500);
     }
     const members = [
@@ -362,9 +390,18 @@ async function handle(request: Request) {
       ...resolved.people.map((person: any) => ({ media_id: intent.media_id, participant_id: person.id, approval_status: "pending", invited_by: me.id })),
     ];
     // Non-registered people are photo credits, not UNVI accounts or approvals.
-    const photoPeople = Array.isArray(intent.extra?.photo_people)
-      ? intent.extra.photo_people.map((value: unknown) => String(value).trim()).filter((value: string) => /^[A-Za-z0-9@._ -]{1,60}$/.test(value)).slice(0, 20)
+    const guestCredits = Array.isArray(intent.extra?.photo_people)
+      ? intent.extra.photo_people.map((value: unknown) => String(value).trim()).filter((value: string) => /^[A-Za-z0-9@._ -]{1,60}$/.test(value))
       : [];
+    const participantCredits = [
+      me.consent_social === true && me.instagram
+        ? "@" + String(me.instagram).replace(/^@/, "")
+        : me.full_name,
+      ...resolved.people.map((person: any) => person.consent_social === true && person.instagram
+        ? "@" + String(person.instagram).replace(/^@/, "")
+        : person.full_name),
+    ];
+    const photoPeople = [...new Set([...participantCredits, ...guestCredits])].slice(0, 20);
     const { error: creditError } = await supabase.from("media").update({
       photo_credits: JSON.stringify(photoPeople),
     }).eq("id", intent.media_id);
@@ -490,7 +527,7 @@ async function handle(request: Request) {
 
     const { data: media } = await supabase
       .from("media")
-      .select("id, storage_path, caption, created_at, moderation_status, participant_id, removed_at, photo_credits")
+      .select("id, storage_path, bucket, caption, created_at, moderation_status, participant_id, removed_at, photo_credits")
       .eq("id", mediaId)
       .eq("purpose", "group")
       .maybeSingle();
@@ -505,7 +542,7 @@ async function handle(request: Request) {
       .eq("media_id", mediaId);
 
     const { data: signed } = await supabase.storage
-      .from(BUCKET)
+      .from(media.bucket || BUCKET)
       .createSignedUrl(media.storage_path, 900);
 
     return response({
