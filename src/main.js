@@ -3045,7 +3045,7 @@ route("/groups", renderGroups, { title: "Group Photos" });
 route("/memories", renderMemories, { title: "My Memories" });
 
 route("/admin", createAdminPage({
-  sb, configured, invoke, invokeForm, toast, esc, initReveals, reduced,
+  sb, configured, invoke, presignAndUpload, toast, esc, initReveals, reduced,
   CAMPUSES, ALL_BATCHES, fmtDate
 }), { title: "Back office", theme: "faculty" });
 
