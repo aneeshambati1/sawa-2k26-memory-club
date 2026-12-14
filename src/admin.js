@@ -749,6 +749,8 @@ export function createAdminPage(deps) {
                 <span class="review-date">Reported ${esc(fmtDate(item.created_at))}</span>
                 <input class="input report-resolution" placeholder="Resolution note (optional)" maxlength="300" />
                 <div class="pass-actions">
+                  ${item.status === "open" ? '<button class="btn btn--soft btn--sm" data-report-decision="review">Mark reviewing</button>' : ""}
+                  ${item.status === "reviewing" ? '<span class="badge badge--pending">UNDER REVIEW</span>' : ""}
                   <button class="btn btn--danger btn--sm" data-report-decision="remove" ${item.already_removed || !["open", "reviewing"].includes(item.status) ? "disabled" : ""}>Remove media</button>
                   <button class="btn btn--soft btn--sm" data-report-decision="dismiss" ${!["open", "reviewing"].includes(item.status) ? "disabled" : ""}>Dismiss report</button>
                 </div>
@@ -784,15 +786,21 @@ export function createAdminPage(deps) {
         try {
           await call("resolve_report", {
             report_id: card.dataset.reportId,
-            decision: btn.dataset.reportDecision,
+            decision: btn.dataset.reportDecision === "review" ? "review" : btn.dataset.reportDecision,
             resolution: resolution || null
           });
-          toast(btn.dataset.reportDecision === "remove" ? "Media removed and reports resolved." : "Report dismissed.", "success", 3500);
+          toast(
+            btn.dataset.reportDecision === "remove" ? "Media removed and reports resolved."
+              : btn.dataset.reportDecision === "review" ? "Report moved to the review queue."
+              : "Report dismissed.",
+            "success",
+            3500
+          );
           await load();
         } catch (err) {
           btn.disabled = false;
           btn.dataset.confirm = "";
-          btn.textContent = btn.dataset.reportDecision === "remove" ? "Remove media" : "Dismiss report";
+          btn.textContent = btn.dataset.reportDecision === "remove" ? "Remove media" : btn.dataset.reportDecision === "review" ? "Mark reviewing" : "Dismiss report";
           toast(err.message, "error", 5000);
         }
       });
