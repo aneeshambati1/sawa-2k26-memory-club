@@ -614,7 +614,7 @@ Deno.serve(async (request) => {
     const decision = String(body.decision || "");
     const resolution = body.resolution == null ? null : cleanText(body.resolution, 300);
 
-    if (!reportId || !["dismiss", "remove"].includes(decision)) {
+    if (!reportId || !["review", "dismiss", "remove"].includes(decision)) {
       return response({ error: "Please provide a report and a valid decision." }, 400);
     }
 
@@ -626,6 +626,9 @@ Deno.serve(async (request) => {
     if (!report) return response({ error: "Report not found." }, 404);
     if (["resolved", "dismissed"].includes(report.status)) {
       return response({ error: "This report was already handled." }, 409);
+    }
+    if (decision === "review" && report.status !== "open") {
+      return response({ error: "Only an open report can be moved into review." }, 409);
     }
 
     // deno-lint-ignore no-explicit-any
@@ -662,10 +665,10 @@ Deno.serve(async (request) => {
     const { error: reportError } = await supabase
       .from("media_reports")
       .update({
-        status: decision === "remove" ? "resolved" : "dismissed",
+        status: decision === "review" ? "reviewing" : decision === "remove" ? "resolved" : "dismissed",
         reviewed_by: user.id,
         reviewed_at: nowIso,
-        resolution: resolution || (decision === "remove" ? "media_removed" : "no_action_needed"),
+        resolution: resolution || (decision === "remove" ? "media_removed" : decision === "review" ? "under_review" : "no_action_needed"),
       })
       .eq("id", reportId);
     if (reportError) {
@@ -687,8 +690,8 @@ Deno.serve(async (request) => {
         .in("status", ["open", "reviewing"]);
     }
 
-    await audit(supabase, user.id, "resolve_report", reportId, { decision, resolution });
-    return response({ success: true });
+    await audit(supabase, user.id, decision === "review" ? "review_report" : "resolve_report", reportId, { decision, resolution });
+    return response({ success: true, status: decision === "review" ? "reviewing" : decision === "remove" ? "resolved" : "dismissed" });
   }
 
   // ---------- STORAGE OVERVIEW ----------
