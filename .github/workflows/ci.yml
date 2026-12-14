@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Build production website
         run: npm run build
       - name: Check patch whitespace
@@ -41,7 +41,7 @@ jobs:
         with:
           node-version: 22
       - name: Install Edge Function dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Set up Deno
         uses: denoland/setup-deno@v2
         with:
