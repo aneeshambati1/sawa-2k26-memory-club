@@ -82,3 +82,8 @@ Deploy the `main` branch only after the Neon-backed branch has passed build and 
 - Under-18 participation uses a permission attestation without collecting guardian identity.
 - Media stays in a private bucket until moderated. Public views use short-lived signed download URLs.
 - Admin endpoints verify Neon Auth JWTs and check the application role on every request.
+
+
+## Cloudflare Pages deployment
+
+This branch is deployed from the GitHub repository using Cloudflare Pages. Build command: `npm run build`. Output directory: `dist`. Production branch: `design/gallery-groups-cleanup`. The public browser configuration is supplied through Cloudflare Pages build environment variables; server-side API credentials remain on the existing Vercel API.
