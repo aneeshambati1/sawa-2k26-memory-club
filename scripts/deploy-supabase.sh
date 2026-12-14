@@ -19,8 +19,26 @@ else
   supabase link --project-ref "${SUPABASE_PROJECT_REF}"
 fi
 
-echo "Applying pending migrations in numeric order..."
-supabase db push --linked
+echo "Checking remote migration history..."
+supabase migration list --remote="${SUPABASE_PROJECT_REF}"
+
+echo "Previewing pending migrations (no database changes)..."
+supabase db push --dry-run --remote="${SUPABASE_PROJECT_REF}"
+
+if [[ ! -t 0 ]]; then
+  echo "Refusing to apply migrations without an interactive terminal." >&2
+  echo "Use the guarded GitHub Actions workflow for CI deployments." >&2
+  exit 1
+fi
+
+read -r -p "Type APPLY to apply pending migrations and deploy the seven UNVI functions to ${SUPABASE_PROJECT_REF}: " confirmation
+if [[ "${confirmation}" != "APPLY" ]]; then
+  echo "Deployment cancelled. No remote changes were made."
+  exit 0
+fi
+
+echo "Applying pending migrations..."
+supabase db push --remote="${SUPABASE_PROJECT_REF}" --yes
 
 functions=(
   admin
@@ -35,8 +53,9 @@ functions=(
 for function_name in "${functions[@]}"; do
   echo "Deploying ${function_name}..."
   supabase functions deploy "${function_name}" \
-    --project-ref "${SUPABASE_PROJECT_REF}" \
-    --no-verify-jwt
+    --remote="${SUPABASE_PROJECT_REF}" \
+    --no-verify-jwt \
+    --yes
 done
 
 echo "UNVI 2K26 Supabase migration and function deployment completed."

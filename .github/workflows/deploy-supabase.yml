@@ -1,0 +1,92 @@
+name: Deploy Supabase backend (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply_migrations:
+        description: "Apply the migrations shown by the dry run. Leave false for preflight only."
+        required: true
+        type: boolean
+        default: false
+      deploy_functions:
+        description: "Deploy all seven Edge Functions after checking the target project."
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unvi-supabase-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Check and optionally deploy Supabase
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@v4
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: latest
+
+      - name: Validate credentials and target
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_PROJECT_REF; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing required GitHub Actions secret: ${name}"
+              exit 1
+            fi
+          done
+          if [[ ! "${SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]; then
+            echo "::error::SUPABASE_PROJECT_REF must be the 20-character project ref from Supabase."
+            exit 1
+          fi
+          echo "Target Supabase project ref: ${SUPABASE_PROJECT_REF}"
+
+      - name: Show remote migration history
+        shell: bash
+        run: supabase migration list --remote="${SUPABASE_PROJECT_REF}"
+
+      - name: Preview pending migrations (no database changes)
+        shell: bash
+        run: supabase db push --dry-run --remote="${SUPABASE_PROJECT_REF}"
+
+      - name: Apply pending migrations
+        if: inputs.apply_migrations
+        shell: bash
+        run: supabase db push --remote="${SUPABASE_PROJECT_REF}" --yes
+
+      - name: Deploy Edge Functions
+        if: inputs.deploy_functions
+        shell: bash
+        run: |
+          set -euo pipefail
+          functions=(
+            admin
+            group-photos
+            manage-participant
+            public-gallery
+            register-participant
+            staff-wall
+            upload-photo
+          )
+          for function_name in "${functions[@]}"; do
+            echo "Deploying ${function_name}..."
+            supabase functions deploy "${function_name}" \
+              --remote="${SUPABASE_PROJECT_REF}" \
+              --no-verify-jwt \
+              --yes
+          done
