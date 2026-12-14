@@ -2299,11 +2299,25 @@ function renderGallery(root) {
   });
 
   moreBtn.addEventListener("click", () => load(false));
+  // Seamless infinite scroll in six-item batches, with the button retained as an accessible fallback.
+  const moreObserver = typeof IntersectionObserver !== "undefined"
+    ? new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !moreBtn.hidden && !loading && alive) {
+          load(false);
+        }
+      }, { root: null, rootMargin: "420px 0px", threshold: 0 })
+    : null;
+  moreObserver?.observe(moreBtn);
+
   renderFilters();
   heading.textContent = "Community uploads";
   load(true);
   initReveals(root);
-  return () => { alive = false; if (sharePicker) sharePicker.destroy(); };
+  return () => {
+    alive = false;
+    moreObserver?.disconnect();
+    if (sharePicker) sharePicker.destroy();
+  };
 }
 
 /* ---------- PAGE: STAFF WALL ---------- */
