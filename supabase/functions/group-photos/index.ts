@@ -360,6 +360,9 @@ Deno.serve(async (request) => {
     const invites: unknown[] = [];
     const memories: unknown[] = [];
     for (const row of rows) {
+      // With group participation switched off, keep the uploader's own
+      // uploads manageable but hide every photo uploaded by someone else.
+      if (me.consent_group !== true && row.media.participant_id !== me.id) continue;
       const item = {
         media_id: row.media.id,
         caption: row.media.caption,
@@ -445,6 +448,9 @@ Deno.serve(async (request) => {
     if (!media || media.removed_at) return response({ error: "Photo not found." }, 404);
     if (media.moderation_status === "rejected") {
       return response({ error: "This photo was removed by the moderation team." }, 410);
+    }
+    if (me.consent_group !== true && media.participant_id !== me.id) {
+      return response({ error: "Group-photo participation is turned off. This photo is no longer available to you." }, 403);
     }
 
     const { data: members } = await supabase
