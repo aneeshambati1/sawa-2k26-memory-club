@@ -873,7 +873,7 @@ function renderGate(root, returnPath) {
     <form class="panel gate reveal" id="gate">
       <div class="field" data-field="code">
         <label class="field-label" for="g-code">Participant ID</label>
-        <input class="input" id="g-code" name="code" placeholder="SAWA-7K29P" maxlength="12" autocapitalize="characters" />
+        <input class="input" id="g-code" name="code" placeholder="SAWA-260001" maxlength="12" autocapitalize="characters" />
         <p class="error-text" data-error="code"></p>
       </div>
       <div class="field" data-field="token">
@@ -1064,7 +1064,11 @@ function railObserver(root, sections, validateSection, helpers) {
 
   function layout() {
     if (destroyed) return;
-    const horizontal = rail.classList.contains("step-rail--faculty") || window.matchMedia("(max-width: 900px)").matches;
+    const firstStep = stepEls.get(sections[0]?.id)?.getBoundingClientRect();
+    const secondStep = stepEls.get(sections[1]?.id)?.getBoundingClientRect();
+    const horizontal = rail.classList.contains("step-rail--faculty") ||
+      Boolean(firstStep && secondStep &&
+        Math.abs(secondStep.left - firstStep.left) > Math.abs(secondStep.top - firstStep.top));
     const width = Math.max(rail.clientWidth, rail.scrollWidth);
     const height = rail.clientHeight;
     const railRect = rail.getBoundingClientRect();
@@ -1072,9 +1076,11 @@ function railObserver(root, sections, validateSection, helpers) {
       const el = stepEls.get(step.id);
       if (!el) return { x: 0, y: 0 };
       const rect = el.getBoundingClientRect();
+      const centerX = rect.left - railRect.left + rail.scrollLeft + rect.width / 2;
+      const centerY = rect.top - railRect.top + rect.height / 2;
       return horizontal
-        ? { x: rect.left - railRect.left + rail.scrollLeft + rect.width / 2, y: 9 }
-        : { x: 18, y: rect.top - railRect.top + rect.height / 2 };
+        ? { x: centerX, y: centerY }
+        : { x: 18, y: centerY };
     });
     svg.setAttribute("width", String(width));
     svg.setAttribute("height", String(height));
@@ -2561,7 +2567,7 @@ function renderGroups(root) {
     const c = String(raw || "").trim().toUpperCase();
     codeError.textContent = "";
     if (!c) return;
-    if (!CODE_RE.test(c)) { codeError.textContent = "IDs look like SAWA-7K29P."; return; }
+    if (!CODE_RE.test(c)) { codeError.textContent = "IDs look like SAWA-260001 or SAWA-7K29P."; return; }
     if (c === session.code) { codeError.textContent = "That's your own ID — you're already in the photo."; return; }
     if (codes.includes(c)) { codeError.textContent = "That ID is already added."; return; }
     codes.push(c);
@@ -2673,7 +2679,7 @@ function renderGroups(root) {
             ${photo.is_owner ? `
               <div class="field" style="margin-top:16px">
                 <label class="field-label" for="inviteCode">Invite someone else</label>
-                <input class="input" id="inviteCode" placeholder="SAWA-7K29P" autocapitalize="characters" />
+                <input class="input" id="inviteCode" placeholder="SAWA-260001" autocapitalize="characters" />
                 <p class="error-text" id="inviteError"></p>
               </div>
               <button class="btn btn--soft btn--sm" id="inviteBtn">Send invitation</button>
@@ -2699,7 +2705,7 @@ function renderGroups(root) {
         const errEl = detailSlot.querySelector("#inviteError");
         const value = input.value.trim().toUpperCase();
         errEl.textContent = "";
-        if (!CODE_RE.test(value)) { errEl.textContent = "IDs look like SAWA-7K29P."; return; }
+        if (!CODE_RE.test(value)) { errEl.textContent = "IDs look like SAWA-260001 or SAWA-7K29P."; return; }
         btn.disabled = true;
         btn.textContent = "Sending…";
         try {
