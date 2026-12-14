@@ -19,11 +19,20 @@ const knownCohorts = new Set([
   "Bio First Year Mains", "Bio Second Year Mains",
 ]);
 
+const staffPurposes = ["staff_portrait", "staff_team"];
+
 const ACTION_ROLES: Record<string, string[]> = {
   overview: ["super_admin", "registration_admin", "photo_moderator", "staff_coordinator", "gallery_manager"],
   registrations: ["super_admin", "registration_admin"],
   pending_media: ["super_admin", "photo_moderator", "gallery_manager", "staff_coordinator"],
   moderate_media: ["super_admin", "photo_moderator", "gallery_manager", "staff_coordinator"],
+  remove_media: ["super_admin", "photo_moderator", "gallery_manager", "staff_coordinator"],
+  approved_media: ["super_admin", "photo_moderator", "gallery_manager", "staff_coordinator"],
+  reports: ["super_admin", "photo_moderator", "gallery_manager"],
+  resolve_report: ["super_admin", "photo_moderator", "gallery_manager"],
+  storage_overview: ["super_admin", "registration_admin", "gallery_manager"],
+  upload_settings: ["super_admin", "registration_admin", "photo_moderator", "staff_coordinator", "gallery_manager"],
+  update_upload_settings: ["super_admin"],
   upload_fest_media: ["super_admin", "gallery_manager", "staff_coordinator"],
   group_overview: ["super_admin", "photo_moderator", "gallery_manager"],
   deletion_requests: ["super_admin", "registration_admin"],
@@ -43,6 +52,32 @@ const photoTypes: Record<string, string> = {
   "image/webp": "webp",
 };
 
+const videoTypes: Record<string, string> = {
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+};
+
+type Settings = {
+  max_photo_bytes: number;
+  max_video_bytes: number;
+  max_files_per_batch: number;
+  max_video_seconds: number;
+  participant_quota_bytes: number;
+  allowed_photo_types: string[];
+  allowed_video_types: string[];
+};
+
+const defaultSettings: Settings = {
+  max_photo_bytes: 52428800,
+  max_video_bytes: 209715200,
+  max_files_per_batch: 5,
+  max_video_seconds: 180,
+  participant_quota_bytes: 1073741824,
+  allowed_photo_types: ["image/jpeg", "image/png", "image/webp"],
+  allowed_video_types: ["video/mp4", "video/webm", "video/quicktime"],
+};
+
 function response(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -55,6 +90,10 @@ function cleanText(value: unknown, maxLength: number): string | null {
   const cleaned = value.trim();
   if (!cleaned || cleaned.length > maxLength) return null;
   return cleaned;
+}
+
+function mb(bytes: number): string {
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
 
 // deno-lint-ignore no-explicit-any
@@ -79,8 +118,50 @@ async function countOf(query: any): Promise<number> {
 }
 
 function csvCell(value: unknown): string {
-  const text = value == null ? "" : String(value);
+  const raw = value == null ? "" : String(value);
+  const text = /^[\t\r\n ]*[=+\-@]/.test(raw) ? `'${raw}` : raw;
   return `"${text.replace(/"/g, '""')}"`;
+}
+
+// deno-lint-ignore no-explicit-any
+async function loadSettings(supabase: any): Promise<Settings> {
+  const { data } = await supabase
+    .from("upload_settings")
+    .select("*")
+    .eq("id", 1)
+    .maybeSingle();
+  if (!data) return defaultSettings;
+  return {
+    max_photo_bytes: Number(data.max_photo_bytes) || defaultSettings.max_photo_bytes,
+    max_video_bytes: Number(data.max_video_bytes) || defaultSettings.max_video_bytes,
+    max_files_per_batch: Number(data.max_files_per_batch) || defaultSettings.max_files_per_batch,
+    max_video_seconds: Number(data.max_video_seconds) || defaultSettings.max_video_seconds,
+    participant_quota_bytes: Number(data.participant_quota_bytes) || defaultSettings.participant_quota_bytes,
+    allowed_photo_types: Array.isArray(data.allowed_photo_types) && data.allowed_photo_types.length
+      ? data.allowed_photo_types : defaultSettings.allowed_photo_types,
+    allowed_video_types: Array.isArray(data.allowed_video_types) && data.allowed_video_types.length
+      ? data.allowed_video_types : defaultSettings.allowed_video_types,
+  };
+}
+
+// deno-lint-ignore no-explicit-any
+async function refundUsage(supabase: any, participantId: string | null, bytes: number) {
+  if (!participantId || bytes <= 0) return;
+  const { data } = await supabase
+    .from("storage_usage")
+    .select("bytes_used, file_count")
+    .eq("participant_id", participantId)
+    .maybeSingle();
+  if (!data) return;
+  const { error } = await supabase
+    .from("storage_usage")
+    .update({
+      bytes_used: Math.max(0, Number(data.bytes_used || 0) - bytes),
+      file_count: Math.max(0, Number(data.file_count || 0) - 1),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("participant_id", participantId);
+  if (error) console.error("Quota refund failed:", error.message);
 }
 
 Deno.serve(async (request) => {
@@ -154,16 +235,23 @@ Deno.serve(async (request) => {
 
   // ---------- OVERVIEW ----------
   if (action === "overview") {
-    const [students, staff, deletionPending, mediaPending, requestsPending, messagesPending, groupPending] =
-      await Promise.all([
-        countOf(supabase.from("participants").select("id", { count: "exact", head: true }).eq("participant_type", "Student").eq("status", "active")),
-        countOf(supabase.from("participants").select("id", { count: "exact", head: true }).eq("participant_type", "Staff").eq("status", "active")),
-        countOf(supabase.from("participants").select("id", { count: "exact", head: true }).eq("status", "deletion_requested")),
-        countOf(supabase.from("media").select("id", { count: "exact", head: true }).eq("moderation_status", "pending")),
-        countOf(supabase.from("deletion_requests").select("id", { count: "exact", head: true }).eq("status", "pending")),
-        countOf(supabase.from("staff_messages").select("id", { count: "exact", head: true }).eq("status", "pending")),
-        countOf(supabase.from("media").select("id", { count: "exact", head: true }).eq("purpose", "group").eq("moderation_status", "pending")),
-      ]);
+    const [
+      students, staff, deletionPending, mediaPending, requestsPending,
+      messagesPending, groupPending, reportsOpen, galleryPending,
+      videosPending, removedMedia,
+    ] = await Promise.all([
+      countOf(supabase.from("participants").select("id", { count: "exact", head: true }).eq("participant_type", "Student").eq("status", "active")),
+      countOf(supabase.from("participants").select("id", { count: "exact", head: true }).eq("participant_type", "Staff").eq("status", "active")),
+      countOf(supabase.from("participants").select("id", { count: "exact", head: true }).eq("status", "deletion_requested")),
+      countOf(supabase.from("media").select("id", { count: "exact", head: true }).eq("moderation_status", "pending").is("removed_at", null)),
+      countOf(supabase.from("deletion_requests").select("id", { count: "exact", head: true }).eq("status", "pending")),
+      countOf(supabase.from("staff_messages").select("id", { count: "exact", head: true }).eq("status", "pending")),
+      countOf(supabase.from("media").select("id", { count: "exact", head: true }).eq("purpose", "group").eq("moderation_status", "pending").is("removed_at", null)),
+      countOf(supabase.from("media_reports").select("id", { count: "exact", head: true }).in("status", ["open", "reviewing"])),
+      countOf(supabase.from("media").select("id", { count: "exact", head: true }).in("purpose", ["gallery_photo", "gallery_video"]).eq("moderation_status", "pending").is("removed_at", null)),
+      countOf(supabase.from("media").select("id", { count: "exact", head: true }).eq("media_type", "video").eq("moderation_status", "pending").is("removed_at", null)),
+      countOf(supabase.from("media").select("id", { count: "exact", head: true }).not("removed_at", "is", null)),
+    ]);
 
     const { data: stats } = await supabase.rpc("get_public_stats");
 
@@ -176,13 +264,17 @@ Deno.serve(async (request) => {
         deletion_requests_pending: requestsPending,
         staff_messages_pending: messagesPending,
         group_media_pending: groupPending,
+        reports_open: reportsOpen,
+        gallery_pending: galleryPending,
+        videos_pending: videosPending,
+        media_removed: removedMedia,
         campuses: stats?.campuses || {},
       },
       your_role: role,
     });
   }
 
-  // ---------- REGISTRATIONS ----------
+  // ---------- REGISTRATIONS + EXPORT ----------
   if (action === "registrations" || action === "export_registrations") {
     const type = cleanText(body.type, 10);
     const campus = cleanText(body.campus, 30);
@@ -210,16 +302,23 @@ Deno.serve(async (request) => {
     const rows = data || [];
 
     if (action === "registrations") {
-      return response({ success: true, items: rows, next_offset: offset + rows.length });
+      // Never hand the manage-token hash to the browser.
+      // deno-lint-ignore no-explicit-any
+      const safe = (rows as any[]).map((row) => {
+        const { manage_token_hash, ...rest } = row;
+        void manage_token_hash;
+        return rest;
+      });
+      return response({ success: true, items: safe, next_offset: offset + rows.length });
     }
 
-    // Secure CSV export — audited.
     const header = [
       "participant_code", "participant_type", "full_name", "campus",
       "level", "stream", "cohort", "role", "department",
-      "phone", "instagram",
-      "consent_gallery", "consent_contact", "consent_directory", "consent_common_gallery",
-      "under_18", "guardian_name", "guardian_consent",
+      "instagram",
+      "consent_gallery", "consent_common_gallery", "consent_group",
+      "consent_social", "consent_directory",
+      "under_18", "minor_permission_confirmed",
       "status", "created_at",
     ];
     const lines = [header.join(",")];
@@ -245,12 +344,13 @@ Deno.serve(async (request) => {
   if (action === "pending_media") {
     let query = supabase
       .from("media")
-      .select("id, storage_path, purpose, media_type, caption, created_at, participant_id, participants(full_name, participant_code, participant_type)")
+      .select("id, storage_path, purpose, media_type, mime_type, size_bytes, duration_seconds, batch_id, caption, campus, cohort, created_at, participant_id, participants(full_name, participant_code, participant_type, consent_common_gallery, consent_social)")
       .eq("moderation_status", "pending")
+      .is("removed_at", null)
       .order("created_at", { ascending: true })
       .limit(60);
 
-    if (isStaffCoordinator) query = query.in("purpose", ["staff_portrait", "staff_team"]);
+    if (isStaffCoordinator) query = query.in("purpose", staffPurposes);
 
     const { data, error } = await query;
     if (error) {
@@ -271,12 +371,74 @@ Deno.serve(async (request) => {
       media_id: row.id,
       purpose: row.purpose,
       media_type: row.media_type,
+      mime_type: row.mime_type,
+      size_bytes: Number(row.size_bytes || 0),
+      duration_seconds: row.duration_seconds,
+      batch_id: row.batch_id,
       caption: row.caption,
+      campus: row.campus,
+      batch: row.cohort,
       created_at: row.created_at,
       preview_url: urlByPath.get(row.storage_path) || null,
       participant_name: row.participants?.full_name || null,
       participant_code: row.participants?.participant_code || null,
       participant_type: row.participants?.participant_type || null,
+      has_gallery_consent: row.participants?.consent_common_gallery === true,
+      has_social_consent: row.participants?.consent_social === true,
+    }));
+
+    return response({ success: true, items });
+  }
+
+  // ---------- APPROVED MEDIA (for removal) ----------
+  if (action === "approved_media") {
+    let query = supabase
+      .from("media")
+      .select("id, storage_path, purpose, media_type, caption, created_at, size_bytes, participant_id, participants(full_name, participant_code)")
+      .eq("moderation_status", "approved")
+      .is("removed_at", null)
+      .order("created_at", { ascending: false })
+      .limit(60);
+
+    if (isStaffCoordinator) query = query.in("purpose", staffPurposes);
+
+    const { data, error } = await query;
+    if (error) {
+      console.error("Approved media query failed:", error.message);
+      return response({ error: "Couldn't load published media." }, 503);
+    }
+
+    // deno-lint-ignore no-explicit-any
+    const rows = (data || []) as any[];
+    const { data: signed } = await supabase.storage
+      .from(BUCKET)
+      .createSignedUrls(rows.map((row) => row.storage_path), 600);
+    const urlByPath = new Map(
+      (signed || []).map((item: { path: string; signedURL: string }) => [item.path, item.signedURL]),
+    );
+
+    const { data: reportCounts } = await supabase
+      .from("media_reports")
+      .select("media_id")
+      .in("status", ["open", "reviewing"])
+      .in("media_id", rows.map((row) => row.id));
+    const openByMedia = new Map<string, number>();
+    // deno-lint-ignore no-explicit-any
+    for (const r of (reportCounts || []) as any[]) {
+      openByMedia.set(r.media_id, (openByMedia.get(r.media_id) || 0) + 1);
+    }
+
+    const items = rows.map((row) => ({
+      media_id: row.id,
+      purpose: row.purpose,
+      media_type: row.media_type,
+      caption: row.caption,
+      created_at: row.created_at,
+      size_bytes: Number(row.size_bytes || 0),
+      preview_url: urlByPath.get(row.storage_path) || null,
+      participant_name: row.participants?.full_name || null,
+      participant_code: row.participants?.participant_code || null,
+      open_reports: openByMedia.get(row.id) || 0,
     }));
 
     return response({ success: true, items });
@@ -294,13 +456,26 @@ Deno.serve(async (request) => {
 
     const { data: media } = await supabase
       .from("media")
-      .select("id, purpose")
+      .select("id, purpose, removed_at, participant_id, participants(consent_common_gallery, consent_gallery)")
       .eq("id", mediaId)
       .maybeSingle();
     if (!media) return response({ error: "Media not found." }, 404);
+    if (media.removed_at) return response({ error: "This item was already removed." }, 409);
 
-    if (isStaffCoordinator && !["staff_portrait", "staff_team"].includes(media.purpose)) {
+    if (isStaffCoordinator && !staffPurposes.includes(media.purpose)) {
       return response({ error: "Staff coordinators can only moderate staff media." }, 403);
+    }
+
+    // Community gallery items need the owner's publication consent on record.
+    if (decision === "approve" && ["gallery_photo", "gallery_video"].includes(media.purpose)) {
+      // deno-lint-ignore no-explicit-any
+      const owner = (media as any).participants;
+      const consented = owner?.consent_common_gallery === true || owner?.consent_gallery === true;
+      if (!consented) {
+        return response({
+          error: "This person hasn't given gallery publication consent. Ask them to enable it in My Memories first.",
+        }, 409);
+      }
     }
 
     const { error: updateError } = await supabase
@@ -322,7 +497,289 @@ Deno.serve(async (request) => {
     return response({ success: true });
   }
 
-  // ---------- UPLOAD FEST / STAFF-TEAM MEDIA (multipart) ----------
+  // ---------- REMOVE PUBLISHED MEDIA ----------
+  if (action === "remove_media") {
+    const mediaId = cleanText(body.media_id, 40);
+    const reason = body.reason == null ? null : cleanText(body.reason, 300);
+    if (!mediaId) return response({ error: "Please choose an item to remove." }, 400);
+
+    const { data: media } = await supabase
+      .from("media")
+      .select("id, purpose, storage_path, size_bytes, participant_id, removed_at")
+      .eq("id", mediaId)
+      .maybeSingle();
+    if (!media) return response({ error: "Media not found." }, 404);
+    if (media.removed_at) return response({ error: "This item was already removed." }, 409);
+
+    if (isStaffCoordinator && !staffPurposes.includes(media.purpose)) {
+      return response({ error: "Staff coordinators can only remove staff media." }, 403);
+    }
+
+    const { error: storageError } = await supabase.storage.from(BUCKET).remove([media.storage_path]);
+    if (storageError) console.error("Removal storage cleanup failed:", storageError.message);
+
+    const { error: updateError } = await supabase
+      .from("media")
+      .update({
+        removed_at: nowIso,
+        removed_by: user.id,
+        removal_reason: reason,
+        moderation_status: "rejected",
+        reviewed_by: user.id,
+        reviewed_at: nowIso,
+      })
+      .eq("id", mediaId);
+    if (updateError) {
+      console.error("Media removal failed:", updateError.message);
+      return response({ error: "Couldn't remove this item." }, 500);
+    }
+
+    await refundUsage(supabase, media.participant_id, Number(media.size_bytes || 0));
+
+    await supabase
+      .from("media_reports")
+      .update({
+        status: "resolved",
+        reviewed_by: user.id,
+        reviewed_at: nowIso,
+        resolution: "media_removed",
+      })
+      .eq("media_id", mediaId)
+      .in("status", ["open", "reviewing"]);
+
+    await audit(supabase, user.id, "remove_media", mediaId, { reason });
+    return response({ success: true });
+  }
+
+  // ---------- REPORTS QUEUE ----------
+  if (action === "reports") {
+    const status = cleanText(body.status, 15) || "open";
+    if (!["open", "reviewing", "resolved", "dismissed"].includes(status)) {
+      return response({ error: "Unknown report status." }, 400);
+    }
+
+    const { data, error } = await supabase
+      .from("media_reports")
+      .select("id, media_id, reason, details, status, created_at, reviewed_at, resolution, media(id, storage_path, purpose, media_type, caption, moderation_status, removed_at, participants(full_name, participant_code))")
+      .eq("status", status)
+      .order("created_at", { ascending: true })
+      .limit(100);
+
+    if (error) {
+      console.error("Reports query failed:", error.message);
+      return response({ error: "Couldn't load reports." }, 503);
+    }
+
+    // deno-lint-ignore no-explicit-any
+    const rows = (data || []) as any[];
+    const paths = rows.map((row) => row.media?.storage_path).filter(Boolean);
+    const { data: signed } = await supabase.storage
+      .from(BUCKET)
+      .createSignedUrls([...new Set(paths)], 600);
+    const urlByPath = new Map(
+      (signed || []).map((item: { path: string; signedURL: string }) => [item.path, item.signedURL]),
+    );
+
+    const items = rows.map((row) => ({
+      report_id: row.id,
+      media_id: row.media_id,
+      reason: row.reason,
+      details: row.details,
+      status: row.status,
+      created_at: row.created_at,
+      reviewed_at: row.reviewed_at,
+      resolution: row.resolution,
+      preview_url: row.media ? urlByPath.get(row.media.storage_path) || null : null,
+      media_type: row.media?.media_type || null,
+      purpose: row.media?.purpose || null,
+      caption: row.media?.caption || null,
+      moderation_status: row.media?.moderation_status || null,
+      already_removed: Boolean(row.media?.removed_at),
+      participant_name: row.media?.participants?.full_name || null,
+      participant_code: row.media?.participants?.participant_code || null,
+    }));
+
+    return response({ success: true, items });
+  }
+
+  // ---------- RESOLVE A REPORT ----------
+  if (action === "resolve_report") {
+    const reportId = cleanText(body.report_id, 40);
+    const decision = String(body.decision || "");
+    const resolution = body.resolution == null ? null : cleanText(body.resolution, 300);
+
+    if (!reportId || !["dismiss", "remove"].includes(decision)) {
+      return response({ error: "Please provide a report and a valid decision." }, 400);
+    }
+
+    const { data: report } = await supabase
+      .from("media_reports")
+      .select("id, media_id, status, media(id, purpose, storage_path, size_bytes, participant_id, removed_at)")
+      .eq("id", reportId)
+      .maybeSingle();
+    if (!report) return response({ error: "Report not found." }, 404);
+    if (["resolved", "dismissed"].includes(report.status)) {
+      return response({ error: "This report was already handled." }, 409);
+    }
+
+    // deno-lint-ignore no-explicit-any
+    const media = (report as any).media;
+
+    if (decision === "remove" && media && !media.removed_at) {
+      if (isStaffCoordinator && !staffPurposes.includes(media.purpose)) {
+        return response({ error: "Staff coordinators can only remove staff media." }, 403);
+      }
+      const { error: storageError } = await supabase.storage.from(BUCKET).remove([media.storage_path]);
+      if (storageError) console.error("Report removal storage cleanup failed:", storageError.message);
+
+      const { error: mediaError } = await supabase
+        .from("media")
+        .update({
+          removed_at: nowIso,
+          removed_by: user.id,
+          removal_reason: resolution || "removed_after_report",
+          moderation_status: "rejected",
+          reviewed_by: user.id,
+          reviewed_at: nowIso,
+        })
+        .eq("id", media.id);
+      if (mediaError) {
+        console.error("Report media removal failed:", mediaError.message);
+        return response({ error: "Couldn't remove the reported item." }, 500);
+      }
+      await refundUsage(supabase, media.participant_id, Number(media.size_bytes || 0));
+    }
+
+    const { error: reportError } = await supabase
+      .from("media_reports")
+      .update({
+        status: decision === "remove" ? "resolved" : "dismissed",
+        reviewed_by: user.id,
+        reviewed_at: nowIso,
+        resolution: resolution || (decision === "remove" ? "media_removed" : "no_action_needed"),
+      })
+      .eq("id", reportId);
+    if (reportError) {
+      console.error("Report update failed:", reportError.message);
+      return response({ error: "Couldn't save the report decision." }, 500);
+    }
+
+    // Close every other open report on the same item when it was removed.
+    if (decision === "remove") {
+      await supabase
+        .from("media_reports")
+        .update({
+          status: "resolved",
+          reviewed_by: user.id,
+          reviewed_at: nowIso,
+          resolution: "media_removed",
+        })
+        .eq("media_id", report.media_id)
+        .in("status", ["open", "reviewing"]);
+    }
+
+    await audit(supabase, user.id, "resolve_report", reportId, { decision, resolution });
+    return response({ success: true });
+  }
+
+  // ---------- STORAGE OVERVIEW ----------
+  if (action === "storage_overview") {
+    const settings = await loadSettings(supabase);
+
+    const { data, error } = await supabase
+      .from("storage_usage")
+      .select("participant_id, bytes_used, file_count, updated_at, participants(full_name, participant_code, campus, participant_type)")
+      .order("bytes_used", { ascending: false })
+      .limit(100);
+
+    if (error) {
+      console.error("Storage overview failed:", error.message);
+      return response({ error: "Couldn't load storage usage." }, 503);
+    }
+
+    // deno-lint-ignore no-explicit-any
+    const rows = (data || []) as any[];
+    const totalBytes = rows.reduce((n, row) => n + Number(row.bytes_used || 0), 0);
+    const totalFiles = rows.reduce((n, row) => n + Number(row.file_count || 0), 0);
+
+    const items = rows.map((row) => ({
+      participant_code: row.participants?.participant_code || null,
+      participant_name: row.participants?.full_name || null,
+      campus: row.participants?.campus || null,
+      participant_type: row.participants?.participant_type || null,
+      bytes_used: Number(row.bytes_used || 0),
+      file_count: Number(row.file_count || 0),
+      quota_bytes: settings.participant_quota_bytes,
+      percent: settings.participant_quota_bytes > 0
+        ? Math.round((Number(row.bytes_used || 0) / settings.participant_quota_bytes) * 100)
+        : 0,
+      updated_at: row.updated_at,
+    }));
+
+    return response({
+      success: true,
+      totals: { bytes_used: totalBytes, file_count: totalFiles },
+      quota_bytes: settings.participant_quota_bytes,
+      items,
+    });
+  }
+
+  // ---------- UPLOAD SETTINGS ----------
+  if (action === "upload_settings") {
+    const settings = await loadSettings(supabase);
+    return response({ success: true, settings });
+  }
+
+  if (action === "update_upload_settings") {
+    // deno-lint-ignore no-explicit-any
+    const updates: Record<string, any> = { updated_at: nowIso };
+
+    const numericFields: Array<[string, number, number]> = [
+      ["max_photo_bytes", 1024, 209715200],
+      ["max_video_bytes", 1024, 209715200],
+      ["max_files_per_batch", 1, 10],
+      ["max_video_seconds", 5, 3600],
+      ["participant_quota_bytes", 1048576, 21474836480],
+    ];
+
+    for (const [field, min, max] of numericFields) {
+      if (!(field in body)) continue;
+      const value = Number(body[field]);
+      if (!Number.isFinite(value) || value < min || value > max) {
+        return response({ error: `${field} must be between ${min} and ${max}.` }, 400);
+      }
+      updates[field] = Math.round(value);
+    }
+
+    if ("allowed_photo_types" in body) {
+      const list = Array.isArray(body.allowed_photo_types) ? body.allowed_photo_types.map(String) : [];
+      const valid = list.filter((t) => Object.prototype.hasOwnProperty.call(photoTypes, t));
+      if (valid.length === 0) return response({ error: "Choose at least one photo format." }, 400);
+      updates.allowed_photo_types = valid;
+    }
+
+    if ("allowed_video_types" in body) {
+      const list = Array.isArray(body.allowed_video_types) ? body.allowed_video_types.map(String) : [];
+      const valid = list.filter((t) => Object.prototype.hasOwnProperty.call(videoTypes, t));
+      if (valid.length === 0) return response({ error: "Choose at least one video format." }, 400);
+      updates.allowed_video_types = valid;
+    }
+
+    const { error } = await supabase
+      .from("upload_settings")
+      .update(updates)
+      .eq("id", 1);
+    if (error) {
+      console.error("Upload settings update failed:", error.message);
+      return response({ error: "Couldn't save the upload limits." }, 500);
+    }
+
+    await audit(supabase, user.id, "update_upload_settings", null, updates);
+    const settings = await loadSettings(supabase);
+    return response({ success: true, settings });
+  }
+
+  // ---------- UPLOAD FEST / STAFF-TEAM MEDIA ----------
   if (action === "upload_fest_media") {
     if (!form) return response({ error: "This action requires a file upload." }, 400);
 
@@ -348,21 +805,27 @@ Deno.serve(async (request) => {
     const file = form.get("file");
     if (!(file instanceof File)) return response({ error: "Please attach a file." }, 400);
 
+    const settings = await loadSettings(supabase);
     const isVideo = purpose === "fest_video";
+
     if (isVideo) {
-      if (file.type !== "video/mp4") return response({ error: "Fest videos must be MP4." }, 400);
-      if (file.size === 0 || file.size > 50 * 1024 * 1024) {
-        return response({ error: "Videos must be smaller than 50 MB." }, 400);
+      if (!settings.allowed_video_types.includes(file.type) || !videoTypes[file.type]) {
+        return response({ error: "Please choose an MP4, WebM or MOV video." }, 400);
+      }
+      if (file.size === 0 || file.size > settings.max_video_bytes) {
+        return response({ error: `Videos must be smaller than ${mb(settings.max_video_bytes)}.` }, 400);
       }
     } else {
-      if (!photoTypes[file.type]) return response({ error: "Please choose a JPG, PNG, or WebP image." }, 400);
-      if (file.size === 0 || file.size > 5 * 1024 * 1024) {
-        return response({ error: "Photos must be smaller than 5 MB." }, 400);
+      if (!settings.allowed_photo_types.includes(file.type) || !photoTypes[file.type]) {
+        return response({ error: "Please choose a JPG, PNG, or WebP image." }, 400);
+      }
+      if (file.size === 0 || file.size > settings.max_photo_bytes) {
+        return response({ error: `Photos must be smaller than ${mb(settings.max_photo_bytes)}.` }, 400);
       }
     }
 
     const mediaId = crypto.randomUUID();
-    const extension = isVideo ? "mp4" : photoTypes[file.type];
+    const extension = isVideo ? videoTypes[file.type] : photoTypes[file.type];
     const folder = purpose === "staff_team" ? "staff-team" : "fest";
     const storagePath = `${folder}/${mediaId}.${extension}`;
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -387,6 +850,8 @@ Deno.serve(async (request) => {
       campus,
       cohort,
       caption,
+      size_bytes: file.size,
+      mime_type: file.type,
       reviewed_by: user.id,
       reviewed_at: nowIso,
     });
@@ -404,8 +869,9 @@ Deno.serve(async (request) => {
   if (action === "group_overview") {
     const { data, error } = await supabase
       .from("media")
-      .select("id, caption, created_at, moderation_status, participants(full_name, participant_code), group_photo_members(approval_status)")
+      .select("id, caption, created_at, moderation_status, removed_at, participants(full_name, participant_code), group_photo_members(approval_status)")
       .eq("purpose", "group")
+      .is("removed_at", null)
       .order("created_at", { ascending: false })
       .limit(60);
 
@@ -488,7 +954,6 @@ Deno.serve(async (request) => {
       return response({ success: true });
     }
 
-    // COMPLETE: erase files, then the participant row (cascades all links).
     const { data: mediaRows } = await supabase
       .from("media")
       .select("storage_path")
@@ -525,12 +990,12 @@ Deno.serve(async (request) => {
 
   // ---------- CONSENT HISTORY ----------
   if (action === "consent_history") {
-    const code = cleanText(body.participant_code, 12);
+    const code = cleanText(body.participant_code, 20);
     if (!code) return response({ error: "Please provide a participant ID." }, 400);
 
     const { data: participant } = await supabase
       .from("participants")
-      .select("id, participant_code, full_name, consent_gallery, consent_contact, consent_directory, consent_common_gallery, consent_gallery_at, consent_contact_at, consent_directory_at, consent_common_gallery_at")
+      .select("id, participant_code, full_name, consent_gallery, consent_common_gallery, consent_group, consent_social, consent_directory, consent_gallery_at, consent_common_gallery_at, consent_group_at, consent_social_at, consent_directory_at")
       .eq("participant_code", code)
       .maybeSingle();
     if (!participant) return response({ error: "Participant not found." }, 404);
@@ -585,7 +1050,7 @@ Deno.serve(async (request) => {
     return response({ success: true });
   }
 
-  // ---------- SET ADMIN ROLE (super admin only) ----------
+  // ---------- SET ADMIN ROLE ----------
   if (action === "set_admin_role") {
     const targetId = cleanText(body.user_id, 40);
     const newRole = body.role == null ? null : cleanText(body.role, 25);
@@ -607,7 +1072,6 @@ Deno.serve(async (request) => {
       .eq("user_id", targetId)
       .maybeSingle();
 
-    // Never remove the last super admin.
     if (current?.role === "super_admin" && newRole !== "super_admin") {
       const { count } = await supabase
         .from("admin_roles")
