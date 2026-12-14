@@ -87,59 +87,69 @@ function campusChoices(id) {
   </fieldset>`;
 }
 function journeyRail(sections) {
-  return `<nav class="step-rail step-rail--cards" data-journey aria-label="Registration steps">
-    <svg class="journey-track" aria-hidden="true" focusable="false">
-      <path class="journey-track-base" data-journey-base></path>
-      <path class="journey-track-progress" data-journey-progress></path>
-    </svg>
-    <span class="journey-rocket" data-journey-rocket aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none">
-        <path d="M3 11.4 21 3l-7.7 18-2.2-7.2L3 11.4Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-        <path d="m11.1 13.8 4.2-4.2M8.2 15.1l-2.5 2.5M9 18.1l-1.1 2.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      </svg>
-    </span>
-    ${sections.map((section, index) => `
-      <button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled='true'" : ""}>
-        <b>0${index + 1}</b><span>${esc(section.label)}</span>
-      </button>`).join("")}
-  </nav>`;
+  return \`<nav class="step-rail step-rail--cards" data-journey aria-label="Registration steps">
+    <div class="journey-flight-orbit" aria-hidden="true"><span class="journey-flight-rocket" data-journey-flight>↗</span></div>
+    <div class="journey-steps">
+      \${sections.map((section, index) => \`
+        <button type="button" class="step-item\${index === 0 ? " is-active" : ""}" data-step="\${section.id}" aria-controls="\${section.id}" \${section.id === "sec-review" ? "disabled aria-disabled='true'" : ""}>
+          <b>0\${index + 1}</b><span>\${esc(section.label)}</span>
+        </button>\`).join("")}
+    </div>
+    <div class="journey-progress" aria-hidden="true"><span data-journey-progress-bar></span></div>
+    <p class="journey-hint" data-journey-hint aria-live="polite">START HERE · \${esc(sections[0]?.label || "Your details")}</p>
+  </nav>\`;
 }
 
 function updateJourneyRail(root, step) {
   const rail = root.querySelector("[data-journey]");
   if (!rail) return;
   const items = [...rail.querySelectorAll(".step-item")];
-  const base = rail.querySelector("[data-journey-base]");
-  const progress = rail.querySelector("[data-journey-progress]");
-  const rocket = rail.querySelector("[data-journey-rocket]");
-  if (!base || !progress || !rocket || !items.length) return;
-
-  const bounds = rail.getBoundingClientRect();
-  const points = items.map((item) => {
-    const r = item.getBoundingClientRect();
-    return { x: r.left - bounds.left + r.width / 2, y: r.top - bounds.top + r.height / 2 };
+  if (!items.length) return;
+  const activeStep = Math.max(0, Math.min(Number(step) || 0, items.length - 1));
+  items.forEach((item, index) => {
+    item.classList.toggle("is-active", index === activeStep);
+    item.classList.toggle("is-complete", index < activeStep);
   });
-  let d = `M ${points[0].x} ${points[0].y}`;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1], b = points[i];
-    const dx = b.x - a.x, dy = b.y - a.y;
-    d += ` C ${a.x + dx * .48} ${a.y + dy * .08}, ${a.x + dx * .52} ${b.y - dy * .08}, ${b.x} ${b.y}`;
+  const progress = rail.querySelector("[data-journey-progress-bar]");
+  if (progress) progress.style.width = (items.length > 1 ? activeStep / (items.length - 1) : 1) * 100 + "%";
+  const hint = rail.querySelector("[data-journey-hint]");
+  if (hint) {
+    const next = items[activeStep + 1]?.querySelector("span")?.textContent;
+    hint.textContent = next ? "NEXT UP · " + next : "READY · REVIEW YOUR DETAILS";
   }
-  base.setAttribute("d", d);
-  progress.setAttribute("d", d);
+  rail.setAttribute("aria-label", "Step " + (activeStep + 1) + " of " + items.length);
+}
 
-  const length = base.getTotalLength();
-  const fraction = items.length > 1 ? Math.max(0, Math.min(1, step / (items.length - 1))) : 0;
-  const distance = length * fraction;
-  const point = base.getPointAtLength(distance);
-  const before = base.getPointAtLength(Math.max(0, distance - 3));
-  const angle = Math.atan2(point.y - before.y, point.x - before.x) * 180 / Math.PI;
-  progress.style.strokeDasharray = String(length);
-  progress.style.strokeDashoffset = String(length - distance);
-  const active = items[Math.max(0, Math.min(step, items.length - 1))].getBoundingClientRect();
-  rocket.style.left = `${active.right - bounds.left - 16}px`;
-  rocket.style.top = `${active.top - bounds.top + 16}px`;
-  rocket.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
+async function animateJourneyStep(root, sections, from, to, commit) {
+  const rail = root.querySelector("[data-journey]");
+  const outgoing = root.querySelector("#" + sections[from]);
+  const incoming = root.querySelector("#" + sections[to]);
+  if (reduced() || !rail || !outgoing || !incoming) {
+    commit();
+    updateJourneyRail(root, to);
+    return;
+  }
+  rail.classList.add("is-flying");
+  const flight = rail.querySelector("[data-journey-flight]");
+  const flightAnimation = flight?.animate([
+    { transform: "translate(0,0) rotate(-35deg) scale(.9)", opacity: .5 },
+    { transform: "translate(-23px,16px) rotate(35deg) scale(1.08)", opacity: 1, offset: .46 },
+    { transform: "translate(13px,-12px) rotate(8deg) scale(1)", opacity: .7 }
+  ], { duration: 430, easing: "cubic-bezier(.2,.75,.25,1)" });
+  outgoing.animate(
+    [{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(-7px)" }],
+    { duration: 150, easing: "ease-in", fill: "forwards" }
+  );
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  commit();
+  incoming.animate(
+    [{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "translateY(0)" }],
+    { duration: 250, easing: "cubic-bezier(.2,.7,.2,1)" }
+  );
+  if (flightAnimation) { try { await flightAnimation.finished; } catch { /* interrupted */ } }
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  rail.classList.remove("is-flying");
+  updateJourneyRail(root, to);
 }
 
 function fmtDate(iso) {
@@ -734,7 +744,7 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
       <div class="envelope-empty" data-p="empty">
         ${formal ? ART.portrait : ART.sleeve}
         <p class="envelope-title">${formal ? "Add a portrait for the staff gallery" : (multiple ? "Slip photos into your memory sleeve" : "Slip a photo into your memory sleeve")}</p>
-        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 files per batch · send as many batches as you like · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : "JPG, PNG or WebP · up to 50 MB · optional"}</p>
+        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 files per batch · send as many batches as you like · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : "JPG, PNG or WebP · up to 50 MB, or MP4/WebM/MOV up to 200 MB · optional"}</p>
         <div class="envelope-actions">
           <button type="button" class="btn btn--soft" data-act="device">${multiple ? "Choose photos" : "Choose from device"}</button>
           ${!multiple ? `<button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>` : ""}
@@ -986,25 +996,27 @@ async function playPouch({ card, pouch, onDone }) {
 
 /* ---------- SHARED: PASS PANEL ---------- */
 function passPanelHTML({ code, heading, blurb }) {
-  return `
+  return \`
   <section class="panel reveal">
-    <h3>${esc(heading)}</h3>
-    <p>${esc(blurb)}</p>
+    <h3>\${esc(heading)}</h3>
+    <p>\${esc(blurb)}</p>
     <div class="pass-row">
-      <div><span class="pass-label">PARTICIPANT ID · SHAREABLE</span><span class="pass-value">${esc(code)}</span></div>
+      <div><span class="pass-label">PARTICIPANT ID · SHAREABLE</span><span class="pass-value">\${esc(code)}</span></div>
       <div class="pass-actions"><button type="button" class="link-btn" data-copy="code">Copy ID</button></div>
     </div>
-    <div class="pass-row">
-      <div style="min-width:0;flex:1"><span class="pass-label">SECRET TOKEN · PRIVATE</span>
-      <span class="pass-value pass-value--token" data-token-text data-shown="false">••••••••••••••••••••••••••••</span></div>
-      <div class="pass-actions">
-        <button type="button" class="link-btn" data-reveal-token>Reveal</button>
-        <button type="button" class="link-btn" data-copy="token">Copy</button>
+    <details class="private-pass-details">
+      <summary>Need to open your memory on another device?</summary>
+      <p>Download a private backup for account recovery. Keep it to yourself; your participant ID is the only part friends need.</p>
+      <div class="pass-row">
+        <div style="min-width:0;flex:1"><span class="pass-label">PRIVATE ACCESS KEY</span>
+          <span class="pass-value pass-value--token" data-token-text data-shown="false">••••••••••••••••••••••••••••</span>
+        </div>
+        <div class="pass-actions"><button type="button" class="link-btn" data-reveal-token>Show</button></div>
       </div>
-    </div>
-    <div class="pass-actions" style="margin-top:6px"><button type="button" class="btn btn--soft" data-download-pass>Download my pass</button></div>
-    <p class="pass-warning">Save the pass now. The secret token lives only in this browser tab and is never emailed to you. Close the tab without saving it and you'll need the fest team to restore access.</p>
-  </section>`;
+      <div class="pass-actions"><button type="button" class="btn btn--soft" data-download-pass>Download private backup</button></div>
+    </details>
+    <p class="pass-warning">Your memory stays open on this device. Save the private backup only when you may need to restore access elsewhere.</p>
+  </section>\`;
 }
 
 function wirePassPanel(root, { code, token, profileLines, filename }) {
@@ -1356,7 +1368,7 @@ function renderStudentRegister(root) {
   const socialSwitch = root.querySelector("#f-social");
   const socialNote = root.querySelector("#socialNote");
 
-  const picker = createPhotoPicker();
+  const picker = createPhotoPicker({ allowVideo: true });
   const syncPhotoCredit = () => {
     const handle = igInput.value.trim().replace(/^@/, "");
     const name = root.querySelector("#f-name").value.trim();
@@ -1369,21 +1381,19 @@ function renderStudentRegister(root) {
 
   const sections = ["sec-you", "sec-batch", "sec-social", "sec-photo", "sec-consent", "sec-review"];
   
-  function showStep(step) {
-    sections.forEach((id, i) => {
-      root.querySelector(`#${id}`).hidden = i !== step;
-    });
-    currentStep = step;
+  let transitionBusy = false;
 
-    const rail = root.querySelector(".step-rail");
-    if (rail) {
-      rail.querySelectorAll(".step-item").forEach((item, index) => {
-        item.classList.toggle("is-active", index === step);
-        item.classList.toggle("is-complete", index < step);
+  function showStep(step) {
+    if (transitionBusy || step === currentStep || step < 0 || step >= sections.length) return;
+    transitionBusy = true;
+    const previousStep = currentStep;
+    animateJourneyStep(root, sections, previousStep, step, () => {
+      sections.forEach((id, index) => {
+        root.querySelector("#" + id).hidden = index !== step;
       });
-      requestAnimationFrame(() => updateJourneyRail(root, step));
-    }
-    if (step === 5) buildReview();
+      currentStep = step;
+      if (step === 5) buildReview();
+    }).finally(() => { transitionBusy = false; });
   }
 
   function buildReview() {
@@ -1803,7 +1813,7 @@ function renderFacultyRegister(root) {
   const socialSwitch = root.querySelector("#s-social");
   const socialNote = root.querySelector("#socialNote");
 
-  const picker = createPhotoPicker({ variant: "faculty" });
+  const picker = createPhotoPicker({ variant: "faculty", allowVideo: true });
   const syncPhotoCredit = () => {
     const handle = igInput.value.trim().replace(/^@/, "");
     const name = root.querySelector("#s-name").value.trim();
@@ -1816,21 +1826,19 @@ function renderFacultyRegister(root) {
 
   const sections = ["sec-campus", "sec-details", "sec-details-social", "sec-portrait", "sec-visibility", "sec-review"];
   
-  function showStep(step) {
-    sections.forEach((id, i) => {
-      root.querySelector(`#${id}`).hidden = i !== step;
-    });
-    currentStep = step;
+  let transitionBusy = false;
 
-    const rail = root.querySelector(".step-rail");
-    if (rail) {
-      rail.querySelectorAll(".step-item").forEach((item, index) => {
-        item.classList.toggle("is-active", index === step);
-        item.classList.toggle("is-complete", index < step);
+  function showStep(step) {
+    if (transitionBusy || step === currentStep || step < 0 || step >= sections.length) return;
+    transitionBusy = true;
+    const previousStep = currentStep;
+    animateJourneyStep(root, sections, previousStep, step, () => {
+      sections.forEach((id, index) => {
+        root.querySelector("#" + id).hidden = index !== step;
       });
-      requestAnimationFrame(() => updateJourneyRail(root, step));
-    }
-    if (step === 5) buildReview();
+      currentStep = step;
+      if (step === 5) buildReview();
+    }).finally(() => { transitionBusy = false; });
   }
 
   function buildReview() {
@@ -3271,7 +3279,7 @@ function renderMemories(root) {
       </div>
     </div>`;
 
-    const picker = createPhotoPicker({ variant: isStaff ? "faculty" : "student" });
+    const picker = createPhotoPicker({ variant: isStaff ? "faculty" : "student", allowVideo: true });
     pickerRef = picker;
     root.querySelector("#memPicker").appendChild(picker.element);
 
