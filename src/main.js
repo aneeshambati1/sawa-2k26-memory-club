@@ -701,7 +701,7 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
       <div class="envelope-empty" data-p="empty">
         ${formal ? ART.portrait : ART.sleeve}
         <p class="envelope-title">${formal ? "Add a portrait for the staff gallery" : (multiple ? "Slip photos into your memory sleeve" : "Slip a photo into your memory sleeve")}</p>
-        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 10 per batch · send as many batches as you like · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 10 group photos · JPG, PNG or WebP · up to 50 MB each") : "JPG, PNG or WebP · up to 50 MB · optional"}</p>
+        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 files per batch · send as many batches as you like · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : "JPG, PNG or WebP · up to 50 MB · optional"}</p>
         <div class="envelope-actions">
           <button type="button" class="btn btn--soft" data-act="device">${multiple ? "Choose photos" : "Choose from device"}</button>
           ${!multiple ? `<button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>` : ""}
@@ -794,7 +794,7 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
       state("empty");
       p.err.textContent = message;
     };
-    if (files.length > 10) { reject("Maximum 10 files per batch. You can send another batch right after."); return; }
+    if (files.length > 5) { reject("Maximum 5 files per batch. You can send another batch right after."); return; }
     for (const f of files) {
       if (!ACCEPT.includes(f.type)) { reject(`${f.name}: unsupported file type.`); return; }
       if (f.size === 0) { reject(`${f.name}: that file is empty.`); return; }
