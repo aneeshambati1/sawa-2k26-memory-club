@@ -6,7 +6,7 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const BUCKET = "memory-media";
+const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
 const SIGNED_URL_SECONDS = 600;
 
 const campuses = ["Benz Circle", "HT Line", "Novotel", "Edupugallu"];
@@ -51,21 +51,37 @@ function clientIp(request: Request): string {
 }
 
 // deno-lint-ignore no-explicit-any
-async function signPaths(supabase: any, paths: string[]) {
-  const unique = [...new Set(paths.filter(Boolean))];
-  if (unique.length === 0) return new Map<string, string>();
-  const { data, error } = await supabase.storage
-    .from(BUCKET)
-    .createSignedUrls(unique, SIGNED_URL_SECONDS);
-  if (error) {
-    console.error("Signed URL creation failed:", error.message);
-    return new Map<string, string>();
+async function signPaths(supabase: any, refs: Array<{ path?: string | null; bucket?: string | null } | string>) {
+  // Sign objects from the bucket recorded on each row. This supports older
+  // rows as well as deployments whose configured storage bucket has a suffix.
+  const grouped = new Map<string, Set<string>>();
+  for (const ref of refs) {
+    const path = typeof ref === "string" ? ref : ref?.path;
+    if (!path) continue;
+    const bucket = typeof ref === "string" ? BUCKET : (ref.bucket || BUCKET);
+    if (!grouped.has(bucket)) grouped.set(bucket, new Set<string>());
+    grouped.get(bucket)!.add(path);
   }
-  const map = new Map<string, string>();
-  for (const item of data || []) {
-    if (item.path && item.signedURL) map.set(item.path, item.signedURL);
+
+  const urls = new Map<string, string>();
+  for (const [bucket, pathSet] of grouped) {
+    const paths = [...pathSet];
+    const { data, error } = await supabase.storage
+      .from(bucket)
+      .createSignedUrls(paths, SIGNED_URL_SECONDS);
+    if (error) {
+      console.error(`Signed URL creation failed for bucket ${bucket}:`, error.message);
+      continue;
+    }
+    for (const item of data || []) {
+      if (item.path && item.signedURL) urls.set(`${bucket}::${item.path}`, item.signedURL);
+    }
   }
-  return map;
+  return urls;
+}
+
+function signedPathKey(bucket: string | null | undefined, path: string) {
+  return `${bucket || BUCKET}::${path}`;
 }
 
 // deno-lint-ignore no-explicit-any
@@ -270,12 +286,12 @@ async function handle(request: Request) {
     const rows = pageRows;
     const urls = await signPaths(supabase, rows.map((r) => {
       const m = Array.isArray(r.media) ? r.media[0] : r.media;
-      return m?.storage_path;
+      return { path: m?.storage_path, bucket: m?.bucket };
     }));
 
     const items = rows.map((row) => {
       const media = Array.isArray(row.media) ? row.media[0] : row.media;
-      const photoUrl = media ? urls.get(media.storage_path) : undefined;
+      const photoUrl = media ? urls.get(signedPathKey(media.bucket, media.storage_path)) : undefined;
       if (!photoUrl) return null;
       const showSocial = row.consent_social === true && Boolean(row.instagram);
       return {
@@ -345,11 +361,11 @@ async function handle(request: Request) {
   }
   rows = rows.filter((r) => !r.participant_id || consentById.get(r.participant_id) === true);
 
-  const urls = await signPaths(supabase, rows.map((r) => r.storage_path));
+  const urls = await signPaths(supabase, rows.map((r) => ({ path: r.storage_path, bucket: r.bucket })));
   const { counts, liked } = await likeInfo(supabase, rows.map((r) => r.id), visitorKey);
 
   const items = rows.map((row) => {
-    const url = urls.get(row.storage_path);
+    const url = urls.get(signedPathKey(row.bucket, row.storage_path));
     if (!url) return null;
     return {
       media_id: row.id,
