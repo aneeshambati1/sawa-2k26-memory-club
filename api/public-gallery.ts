@@ -319,10 +319,10 @@ async function handle(request: Request) {
       .in("id", ownerIds);
     // deno-lint-ignore no-explicit-any
     for (const o of (owners || []) as any[]) {
-      consentById.set(
-        o.id,
-        o.status === "active" && (o.consent_common_gallery === true || o.consent_gallery === true),
-      );
+      const sharingAllowed = type === "gallery"
+        ? o.consent_common_gallery === true
+        : (o.consent_common_gallery === true || o.consent_gallery === true);
+      consentById.set(o.id, o.status === "active" && sharingAllowed);
     }
   }
   rows = rows.filter((r) => !r.participant_id || consentById.get(r.participant_id) === true);

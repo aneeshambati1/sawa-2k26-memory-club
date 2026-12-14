@@ -116,7 +116,12 @@ async function handle(request: Request) {
     return response({ error: "Please enter a valid Instagram username." }, 400);
   }
 
-  // Four separate, explicit permissions.
+  // Required participation agreement is separate from optional sharing permissions.
+  const consentParticipation = body.consent_participation === true;
+  if (!consentParticipation) {
+    return response({ error: "Please accept the participation agreement before registering." }, 400);
+  }
+
   const consentGallery = body.consent_gallery === true;
   const consentCommonGallery = body.consent_common_gallery === true;
   const consentGroup = body.consent_group === true;
@@ -200,6 +205,8 @@ async function handle(request: Request) {
     consent_group: consentGroup,
     consent_social: consentSocial,
     consent_directory: consentDirectory,
+    consent_participation: consentParticipation,
+    consent_participation_at: nowIso,
     consent_gallery_at: consentGallery ? nowIso : null,
     consent_common_gallery_at: consentCommonGallery ? nowIso : null,
     consent_group_at: consentGroup ? nowIso : null,

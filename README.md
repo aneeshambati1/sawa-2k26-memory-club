@@ -9,9 +9,9 @@ A memory, registration and keepsake experience for UNVI 2K26 across four campuse
 - Copyable sequential UNVI participant ID and downloadable certificate
 - Offline demo preview that is clearly marked and never presented as a saved registration
 - Optional Instagram and private participant portrait uploads
-- Separate, opt-in photo, group-photo, social attribution and directory permissions
+- Required participation agreement stored with a timestamp, separate from optional photo, group-photo, social attribution and directory permissions
 - Private participant storage with quota tracking, 50 MB photo / 200 MB video defaults, and batches of up to five files
-- Moderated galleries, likes, reports, group-photo approvals and staff appreciation wall
+- Community photo/video batch uploads (five files per batch), moderated galleries, likes, reports, group-photo approvals and staff appreciation wall
 - Role-gated administration for registrations, consent history, photo moderation, reports and deletion requests
 - Contact-free participant registration; no phone number or guardian identity collection
 

@@ -86,6 +86,9 @@ async function handle(request) {
     if (kind === "group" && participant.consent_group !== true) {
       return response({ error: "Turn on group-photo participation in My Memories before uploading a group photo." }, 403);
     }
+    if (kind === "gallery" && participant.consent_common_gallery !== true) {
+      return response({ error: "Turn on Common Gallery sharing in My Memories before uploading community photos or videos." }, 403);
+    }
   }
 
   let purpose = "";
