@@ -2935,8 +2935,8 @@ function renderGroups(root) {
     const files = picker.getFiles();
     if (!files.length) { groupError.textContent = "Choose at least one group photo."; return; }
     if (files.length > 5) { groupError.textContent = "Choose up to five group photos at a time."; return; }
-    if (codeInput.value.trim()) { addCode(codeInput.value); codeInput.value = ""; }
-    if (codeError.textContent) return;
+    if (codeInput.value.trim()) await addCurrentFriend();
+    if (codeError.textContent || codes.some((code) => !codePeople.get(code))) return;
 
     createBtn.disabled = true;
     createLabel.textContent = `Saving ${files.length} group ${files.length === 1 ? "photo" : "photos"}…`;
@@ -2961,6 +2961,7 @@ function renderGroups(root) {
       } else {
         toast(`Saved ${res.saved} group ${res.saved === 1 ? "photo" : "photos"}. ${res.invited || 0} ${res.invited === 1 ? "participant was" : "participants were"} invited to approve each photo.`, "success", 5500);
         codes = [];
+        codePeople.clear();
         photoPeople = [];
         renderChips();
         renderPhotoPeople();
