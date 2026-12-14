@@ -2011,6 +2011,7 @@ function renderGallery(root) {
       <details class="panel gallery-share-card">
         <summary><strong>Share a memory</strong><span> · Add photos or videos for review</span></summary>
         <p class="section-hint">Up to five files per batch. Your uploads stay private until the team approves them. Common Gallery permission must be enabled in My Memories.</p>
+        <p class="section-hint">Adding a group shot? <a class="link-btn" href="#/groups">Open Group Photos to invite participants and add photo credits →</a></p>
         <p><a class="link-btn" href="#/memories">Manage sharing permissions →</a></p>
         <form id="shareMemoryForm" novalidate>
           <div id="shareMemoryPicker"></div>
