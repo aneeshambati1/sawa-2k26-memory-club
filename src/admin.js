@@ -171,6 +171,26 @@ export function createAdminPage(deps) {
       const allowed = SECTIONS.filter((s) => role === "super_admin" || s.roles.includes(role));
       if (!allowed.some((s) => s.key === active)) active = allowed[0]?.key || "overview";
 
+      const navGroups = [
+        { label: "Start", keys: ["overview"] },
+        { label: "People", keys: ["registrations", "notes"] },
+        { label: "Media", keys: ["photos", "published", "groups", "reports"] },
+        { label: "Operations", keys: ["deletions", "publish", "storage", "settings"] },
+        { label: "System", keys: ["team", "audit"] }
+      ];
+      const navMarkup = navGroups.map((group) => {
+        const items = allowed.filter((item) => group.keys.includes(item.key));
+        if (!items.length) return "";
+        const buttons = items.map((item) => '<button class="admin-nav-btn' +
+          (item.key === active ? ' is-active' : '') +
+          '" data-sec="' + item.key + '">' + esc(item.label) + '</button>').join("");
+        if (group.keys.length === 1) return '<div class="admin-nav-primary">' + buttons + '</div>';
+        return '<details class="admin-nav-group"' +
+          (items.some((item) => item.key === active) ? ' open' : '') +
+          '><summary>' + esc(group.label) + '</summary><div class="admin-nav-group-items">' +
+          buttons + '</div></details>';
+      }).join("");
+
       root.innerHTML = `
       <div class="page">
         <div class="admin-shell">
@@ -179,7 +199,7 @@ export function createAdminPage(deps) {
             <span class="admin-rail-sub">BACK OFFICE</span>
             <span class="role-badge">${esc(ROLE_LABELS[role] || role)}</span>
             <nav class="admin-nav" aria-label="Back office sections">
-              ${allowed.map((s) => `<button class="admin-nav-btn${s.key === active ? " is-active" : ""}" data-sec="${s.key}">${esc(s.label)}</button>`).join("")}
+              ${navMarkup}
             </nav>
             <div class="admin-rail-foot">
               <span class="admin-user" title="${esc(userEmail)}">${esc(userEmail)}</span>
@@ -251,23 +271,31 @@ export function createAdminPage(deps) {
         const o = data.overview || {};
         const campuses = o.campuses || {};
         const max = Math.max(1, ...Object.values(campuses).map(Number));
-        const tiles = [
-          ["Students", o.students], ["Staff", o.staff],
-          ["Photos & videos awaiting review", o.media_pending],
+        const primaryTiles = [
+          ["Students", o.students],
+          ["Staff", o.staff],
+          ["Awaiting photo & video review", o.media_pending],
+          ["Open reports", o.reports_open]
+        ];
+        const moreTiles = [
           ["Community uploads pending", o.gallery_pending],
           ["Videos pending", o.videos_pending],
-          ["Open reports", o.reports_open],
           ["Group photos awaiting review", o.group_media_pending],
           ["Staff notes awaiting review", o.staff_messages_pending],
           ["Deletion requests open", o.deletion_requests_pending],
           ["Records marked for deletion", o.deletion_requested_participants],
           ["Media removed to date", o.media_removed]
         ];
-        w.innerHTML = head("Overview", "Live counts across every campus.") + `
+        const tileMarkup = (tiles) => tiles.map(([label, value]) => `
+          <article class="stat"><strong>${Number(value || 0)}</strong><span>${esc(label)}</span></article>`).join("");
+        w.innerHTML = head("Overview", "The four things to check first. Open the extra checks only when you need them.") + `
           <div class="stat-grid">
-            ${tiles.map(([label, value]) => `
-              <article class="stat"><strong>${Number(value || 0)}</strong><span>${esc(label)}</span></article>`).join("")}
+            ${tileMarkup(primaryTiles)}
           </div>
+          <details class="admin-more-counts">
+            <summary>More operating checks</summary>
+            <div class="stat-grid">${tileMarkup(moreTiles)}</div>
+          </details>
           <section class="panel">
             <h3>By campus</h3>
             <p>Active registrations only.</p>
