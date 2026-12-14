@@ -53,6 +53,14 @@ const STUDENT_SECTIONS = [
   { id: "sec-review", label: "Review" }
 ];
 
+const FACULTY_SECTIONS = [
+  { id: "sec-details", label: "Your details" },
+  { id: "sec-contact", label: "Optional profile" },
+  { id: "sec-portrait", label: "Portrait" },
+  { id: "sec-visibility", label: "Visibility" },
+  { id: "sec-review", label: "Review" }
+];
+
 /* ---------- UTILITIES ---------- */
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -925,18 +933,224 @@ function formHelpers(root) {
   return { formError, clearErrors, fieldError, focusFirst, syncSwitches, busy };
 }
 
-function railObserver(root, sections) {
-  const stepEls = new Map(Array.from(root.querySelectorAll("[data-step]")).map((e) => [e.dataset.step, e]));
+function railObserver(root, sections, validateSection, helpers) {
+  const rail = root.querySelector(".step-rail");
+  if (!rail) return { disconnect() {} };
+
+  const stepEls = new Map(Array.from(rail.querySelectorAll("[data-step]")).map((el) => [el.dataset.step, el]));
+  const sectionEls = sections.map((step) => root.querySelector("#" + step.id)).filter(Boolean);
+  const reducedMotion = reduced();
+  let progressIndex = 0;
+  let path = null;
+  let trail = null;
+  let plane = null;
+  let anchorLengths = [];
+  let totalLength = 0;
+  let frame = 0;
+  let destroyed = false;
+
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.classList.add("step-flight-layer");
+  svg.setAttribute("aria-hidden", "true");
+  const track = document.createElementNS(ns, "path");
+  track.classList.add("step-flight-track");
+  trail = document.createElementNS(ns, "path");
+  trail.classList.add("step-flight-trail");
+  plane = document.createElementNS(ns, "g");
+  plane.classList.add("step-flight-plane");
+  const planeShape = document.createElementNS(ns, "path");
+  planeShape.setAttribute("d", "M-11 -5 L13 0 L-11 5 L-5 0 Z");
+  plane.appendChild(planeShape);
+  svg.append(track, trail, plane);
+  rail.appendChild(svg);
+
+  function pathForPoints(points, horizontal) {
+    let d = "";
+    anchorLengths = [0];
+    let cumulative = 0;
+    points.forEach((point, index) => {
+      if (index === 0) {
+        d = "M " + point.x + " " + point.y;
+        return;
+      }
+      const previous = points[index - 1];
+      const dx = point.x - previous.x;
+      const dy = point.y - previous.y;
+      let c1x, c1y, c2x, c2y;
+      if (horizontal) {
+        const bend = index % 2 === 0 ? -1 : 1;
+        c1x = previous.x + dx * .34;
+        c1y = previous.y + bend * 10;
+        c2x = point.x - dx * .34;
+        c2y = point.y - bend * 10;
+      } else {
+        const bend = index % 2 === 0 ? -1 : 1;
+        c1x = previous.x + bend * 11;
+        c1y = previous.y + dy * .34;
+        c2x = point.x - bend * 11;
+        c2y = point.y - dy * .34;
+      }
+      const segment = document.createElementNS(ns, "path");
+      segment.setAttribute("d", `M ${previous.x} ${previous.y} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${point.x} ${point.y}`);
+      const length = segment.getTotalLength();
+      cumulative += length;
+      anchorLengths.push(cumulative);
+      d += ` C ${c1x} ${c1y}, ${c2x} ${c2y}, ${point.x} ${point.y}`;
+    });
+    return { d, total: cumulative };
+  }
+
+  function drawAt(distance) {
+    if (!path || totalLength <= 0) return;
+    const clamped = Math.max(0, Math.min(totalLength, distance));
+    const point = path.getPointAtLength(clamped);
+    const ahead = path.getPointAtLength(Math.min(totalLength, clamped + 1.5));
+    const behind = path.getPointAtLength(Math.max(0, clamped - 1.5));
+    const angle = Math.atan2(ahead.y - behind.y, ahead.x - behind.x) * 180 / Math.PI;
+    plane.setAttribute("transform", `translate(${point.x} ${point.y}) rotate(${angle})`);
+    trail.setAttribute("stroke-dasharray", `${Math.max(.01, clamped)} ${totalLength}`);
+    trail.setAttribute("stroke-dashoffset", "0");
+  }
+
+  function layout() {
+    if (destroyed) return;
+    const horizontal = rail.classList.contains("step-rail--faculty") || window.matchMedia("(max-width: 900px)").matches;
+    const width = Math.max(rail.clientWidth, rail.scrollWidth);
+    const height = rail.clientHeight;
+    const railRect = rail.getBoundingClientRect();
+    const points = sections.map((step, index) => {
+      const el = stepEls.get(step.id);
+      if (!el) return { x: 0, y: 0 };
+      const rect = el.getBoundingClientRect();
+      return horizontal
+        ? { x: rect.left - railRect.left + rect.width / 2, y: 9 }
+        : { x: 18, y: rect.top - railRect.top + rect.height / 2 };
+    });
+    svg.setAttribute("width", String(width));
+    svg.setAttribute("height", String(height));
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.style.width = width + "px";
+    svg.style.height = height + "px";
+    const built = pathForPoints(points, horizontal);
+    track.setAttribute("d", built.d);
+    trail.setAttribute("d", built.d);
+    path = track;
+    totalLength = built.total;
+    drawAt(anchorLengths[Math.min(progressIndex, anchorLengths.length - 1)] || 0);
+  }
+
+  const resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(layout) : null;
+  if (resizeObserver) resizeObserver.observe(rail);
+  window.addEventListener("resize", layout, { passive: true });
+  rail.addEventListener("scroll", layout, { passive: true });
+  requestAnimationFrame(layout);
+
+  function animateTo(nextIndex) {
+    if (!path || !anchorLengths.length) { layout(); }
+    const from = anchorLengths[Math.min(progressIndex, anchorLengths.length - 1)] || 0;
+    const to = anchorLengths[Math.min(nextIndex, anchorLengths.length - 1)] || totalLength;
+    if (reducedMotion || to <= from) {
+      progressIndex = nextIndex;
+      drawAt(to);
+      return Promise.resolve();
+    }
+    cancelAnimationFrame(frame);
+    const start = performance.now();
+    const duration = 760 + Math.max(0, nextIndex - progressIndex - 1) * 320;
+    return new Promise((resolve) => {
+      const tick = (now) => {
+        if (destroyed) { resolve(); return; }
+        const t = Math.min(1, (now - start) / duration);
+        const eased = t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        drawAt(from + (to - from) * eased);
+        if (t < 1) frame = requestAnimationFrame(tick);
+        else {
+          progressIndex = nextIndex;
+          drawAt(to);
+          resolve();
+        }
+      };
+      frame = requestAnimationFrame(tick);
+    });
+  }
+
+  function showErrors(errors) {
+    if (!errors || !errors.length) return false;
+    helpers.clearErrors();
+    errors.forEach(([name, message]) => helpers.fieldError(name, message));
+    helpers.formError.textContent = "Please complete this section before moving on.";
+    helpers.focusFirst(errors[0][0]);
+    return true;
+  }
+
+  function addContinueButtons() {
+    sections.slice(0, -1).forEach((step, index) => {
+      const section = root.querySelector("#" + step.id);
+      if (!section) return;
+      const wrap = document.createElement("div");
+      wrap.className = "step-continue-row";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "step-continue";
+      button.textContent = "Continue to " + sections[index + 1].label;
+      button.setAttribute("aria-label", "Complete " + step.label + " and continue to " + sections[index + 1].label);
+      button.addEventListener("click", async () => {
+        if (destroyed) return;
+        const targetIndex = index + 1;
+        if (targetIndex <= progressIndex) {
+          root.querySelector("#" + sections[targetIndex].id)?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+          return;
+        }
+        helpers.clearErrors();
+        for (let current = progressIndex; current <= index; current += 1) {
+          const errors = validateSection(current);
+          if (showErrors(errors)) {
+            const invalidSection = root.querySelector("#" + sections[current].id);
+            invalidSection?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+            return;
+          }
+        }
+        helpers.formError.textContent = "";
+        button.disabled = true;
+        button.classList.add("is-flying");
+        await animateTo(targetIndex);
+        button.disabled = false;
+        button.classList.remove("is-flying");
+        root.querySelector("#" + sections[targetIndex].id)?.scrollIntoView({
+          behavior: reducedMotion ? "auto" : "smooth",
+          block: "start"
+        });
+      });
+      wrap.appendChild(button);
+      section.appendChild(wrap);
+    });
+  }
+  addContinueButtons();
+
   const io = new IntersectionObserver((entries) => {
-    entries.forEach((en) => {
-      if (!en.isIntersecting) return;
-      stepEls.forEach((e) => e.classList.remove("is-active"));
-      stepEls.get(en.target.id)?.classList.add("is-active");
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      stepEls.forEach((el) => el.classList.remove("is-active"));
+      const current = stepEls.get(entry.target.id);
+      current?.classList.add("is-active");
     });
   }, { rootMargin: "-25% 0px -60% 0px", threshold: 0 });
-  sections.forEach((s) => { const el = root.querySelector(`#${s.id}`); if (el) io.observe(el); });
+  sectionEls.forEach((el) => io.observe(el));
   stepEls.get(sections[0]?.id)?.classList.add("is-active");
-  return io;
+
+  return {
+    disconnect() {
+      destroyed = true;
+      io.disconnect();
+      resizeObserver?.disconnect();
+      window.removeEventListener("resize", layout);
+      rail.removeEventListener("scroll", layout);
+      cancelAnimationFrame(frame);
+      svg.remove();
+      root.querySelectorAll(".step-continue-row").forEach((el) => el.remove());
+    }
+  };
 }
 
 /* ---------- PAGE: WELCOME ---------- */
@@ -1246,7 +1460,31 @@ function renderStudentRegister(root) {
   form.addEventListener("change", buildReview);
   buildReview();
 
-  const io = railObserver(root, STUDENT_SECTIONS);
+  const io = railObserver(root, STUDENT_SECTIONS, (index) => {
+    const d = new FormData(form);
+    const errors = [];
+    if (index === 0) {
+      if (!String(d.get("name") || "").trim()) errors.push(["name", "Please tell us your name."]);
+      if (!CAMPUSES.includes(String(d.get("campus") || ""))) errors.push(["campus", "Please choose your campus."]);
+      if (d.get("under_18") === "on" && d.get("minor_permission_confirmed") !== "on") {
+        errors.push(["minor_permission_confirmed", "Confirm that any permission required has been obtained."]);
+      }
+    } else if (index === 1) {
+      const level = String(d.get("level") || "");
+      const stream = String(d.get("stream") || "");
+      const cohort = String(d.get("cohort") || "");
+      const allowed = COHORTS[level]?.[stream] || [];
+      if (!level) errors.push(["level", "Choose Junior, Senior or Long Term."]);
+      if (!stream) errors.push(["stream", "Choose MPC or BiPC."]);
+      if (!cohort || !allowed.includes(cohort)) errors.push(["cohort", "Choose the batch that matches your category and stream."]);
+    } else if (index === 2) {
+      const instagram = String(d.get("instagram") || "").replace(/^@/, "");
+      if (instagram && !/^[A-Za-z0-9._]+$/.test(instagram)) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
+    } else if (index === 4 && d.get("consent_social") === "on" && !String(d.get("instagram") || "").trim()) {
+      errors.push(["instagram", "Add an Instagram username or turn off social-media attribution."]);
+    }
+    return errors;
+  }, h);
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1466,6 +1704,10 @@ function renderFacultyRegister(root) {
 
       <form class="dossier-form" id="form" novalidate>
         <input class="honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+        <nav class="step-rail step-rail--faculty" aria-label="Faculty registration sections">
+          <span class="step-rail-title">YOUR PROGRESS</span>
+          ${FACULTY_SECTIONS.map((step, index) => `<span class="step-item" data-step="${step.id}"><b>0${index + 1}</b>${step.label}</span>`).join("")}
+        </nav>
 
         <section class="form-section" id="sec-details">
           <div class="section-head"><span class="section-num">I</span><h2 class="section-title">Your details</h2></div>
@@ -1587,6 +1829,22 @@ function renderFacultyRegister(root) {
   const socialSwitch = root.querySelector("#s-social");
   const socialNote = root.querySelector("#socialNote");
 
+  const journey = railObserver(root, FACULTY_SECTIONS, (index) => {
+    const d = new FormData(form);
+    const errors = [];
+    if (index === 0) {
+      if (!String(d.get("name") || "").trim()) errors.push(["name", "Please enter your name."]);
+      if (!CAMPUSES.includes(String(d.get("campus") || ""))) errors.push(["campus", "Please choose your campus."]);
+      if (!STAFF_ROLES.includes(String(d.get("role") || ""))) errors.push(["role", "Please choose your role."]);
+    } else if (index === 1) {
+      const instagram = String(d.get("instagram") || "").replace(/^@/, "");
+      if (instagram && !/^[A-Za-z0-9._]+$/.test(instagram)) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
+    } else if (index === 3 && d.get("consent_social") === "on" && !String(d.get("instagram") || "").trim()) {
+      errors.push(["instagram", "Add an Instagram username or turn off Instagram attribution."]);
+    }
+    return errors;
+  }, h);
+
   const picker = createPhotoPicker({ variant: "faculty" });
   root.querySelector("#pickerSlot").appendChild(picker.element);
 
@@ -1693,7 +1951,7 @@ function renderFacultyRegister(root) {
   });
 
   initReveals(root);
-  return () => picker.destroy();
+  return () => { journey.disconnect(); picker.destroy(); };
 }
 
 /* ---------- PAGE: FACULTY SUCCESS ---------- */

@@ -1161,3 +1161,60 @@ html[data-theme="faculty"] .campus-choice-card.is-selected .campus-card-check { 
   .campus-card-note { font-size:9px; }
 }
 @media(max-width:340px) { .campus-choice-grid { grid-template-columns:1fr; } }
+
+
+/* ---------- Validated paper-plane progress journey ---------- */
+.step-rail { position: relative; overflow: visible; isolation: isolate; }
+.step-rail-title, .step-item { position: relative; z-index: 2; }
+.step-item { padding-left: 31px; }
+.step-flight-layer { position: absolute; inset: 0 auto auto 0; z-index: 1; overflow: visible; pointer-events: none; }
+.step-flight-track {
+  fill: none; stroke: rgba(177, 139, 128, .22); stroke-width: 1.5;
+  stroke-linecap: round; stroke-dasharray: 2 6;
+}
+.step-flight-trail {
+  fill: none; stroke: #B77C83; stroke-width: 2.2;
+  stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 0 9999;
+}
+.step-flight-plane { fill: #A86F78; stroke: #FFF9F4; stroke-width: .8; filter: drop-shadow(0 2px 2px rgba(55,35,35,.18)); }
+.step-item.is-complete { color: var(--ink); }
+.step-item.is-complete b { opacity: 1; color: var(--accent); }
+.step-continue-row { display: flex; justify-content: flex-end; padding-top: 18px; }
+.step-continue {
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 10px 17px; border: 1px solid var(--line); border-radius: 999px;
+  background: rgba(255,255,255,.68); color: var(--ink);
+  font-size: 12px; font-weight: 700; cursor: pointer;
+  transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease;
+}
+.step-continue::after { content: "↗"; color: var(--accent); font-size: 16px; transition: transform .22s ease; }
+.step-continue:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--accent); box-shadow: 0 7px 20px rgba(95,70,60,.08); }
+.step-continue:hover:not(:disabled)::after { transform: translate(2px,-2px); }
+.step-continue:disabled { opacity: .65; cursor: progress; }
+.step-continue.is-flying { border-color: var(--accent); }
+.step-rail--faculty {
+  display: flex; flex-direction: row; align-items: center; gap: 5px;
+  margin: 0 0 12px; padding: 20px 10px 10px;
+  border-radius: 4px; box-shadow: none; overflow-x: auto; overflow-y: visible;
+  background: #F5F7F0; border-color: rgba(109,132,104,.3);
+}
+.step-rail--faculty .step-rail-title { display: none; }
+.step-rail--faculty .step-item { flex: 1 0 auto; padding: 8px 10px 8px 18px; font-size: 11px; color: #677361; white-space: nowrap; }
+.step-rail--faculty .step-item.is-active { background: #E4EBDD; color: #344233; }
+.step-rail--faculty .step-item.is-active b,
+.step-rail--faculty .step-item.is-complete b { color: #62765E; }
+.step-rail--faculty .step-flight-track { stroke: rgba(101,128,95,.28); }
+.step-rail--faculty .step-flight-trail { stroke: #71866D; }
+.step-rail--faculty .step-flight-plane { fill: #60765D; stroke: #F7F8F0; }
+.step-rail--faculty + .form-section { padding-top: 20px; }
+@media (max-width: 900px) {
+  .step-rail { position: relative; }
+  .step-item { padding-left: 12px; }
+  .step-flight-layer { position: absolute; }
+  .step-rail:not(.step-rail--faculty) { padding-top: 20px; }
+  .step-rail:not(.step-rail--faculty) .step-item { padding-top: 10px; }
+  .step-rail--faculty { position: relative; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .step-continue, .step-continue::after { transition: none !important; }
+}
