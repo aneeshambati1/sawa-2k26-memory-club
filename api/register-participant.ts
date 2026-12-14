@@ -139,8 +139,6 @@ async function handle(request: Request) {
   let cohort: string | null = null;
   let role: string | null = null;
   let department: string | null = null;
-  let under18 = false;
-  let minorPermissionConfirmed = false;
 
   if (participantType === "Student") {
     level = cleanText(body.level, 30);
@@ -149,15 +147,6 @@ async function handle(request: Request) {
     const allowed = level && stream ? cohorts[level]?.[stream] || [] : [];
     if (!level || !stream || !cohort || !allowed.includes(cohort)) {
       return response({ error: "Please choose a valid student category, stream and batch." }, 400);
-    }
-    under18 = body.under_18 === true;
-    if (under18) {
-      minorPermissionConfirmed = body.minor_permission_confirmed === true;
-      if (!minorPermissionConfirmed) {
-        return response({
-          error: "Participants under 18 must confirm that the required permission to participate has been arranged.",
-        }, 400);
-      }
     }
   } else {
     role = cleanText(body.role, 50);
@@ -214,8 +203,6 @@ async function handle(request: Request) {
     consent_directory_at: consentDirectory ? nowIso : null,
     identity_title: identity[0],
     identity_message: identity[1],
-    under_18: under18,
-    minor_permission_confirmed: minorPermissionConfirmed,
   };
 
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -248,7 +235,6 @@ async function handle(request: Request) {
       if (consentGroup) push("group");
       if (consentSocial) push("social");
       if (consentDirectory) push("directory");
-      if (minorPermissionConfirmed) push("minor_permission");
 
       if (events.length > 0) {
         const { error: eventError } = await supabase.from("consent_events").insert(events);
