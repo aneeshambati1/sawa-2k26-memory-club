@@ -87,17 +87,17 @@ function campusChoices(id) {
   </fieldset>`;
 }
 function journeyRail(sections) {
-  return \`<nav class="step-rail step-rail--cards" data-journey aria-label="Registration steps">
+  return `<nav class="step-rail step-rail--cards" data-journey aria-label="Registration steps">
     <div class="journey-flight-orbit" aria-hidden="true"><span class="journey-flight-rocket" data-journey-flight>↗</span></div>
     <div class="journey-steps">
-      \${sections.map((section, index) => \`
-        <button type="button" class="step-item\${index === 0 ? " is-active" : ""}" data-step="\${section.id}" aria-controls="\${section.id}" \${section.id === "sec-review" ? "disabled aria-disabled='true'" : ""}>
-          <b>0\${index + 1}</b><span>\${esc(section.label)}</span>
-        </button>\`).join("")}
+      ${sections.map((section, index) => `
+        <button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled='true'" : ""}>
+          <b>0${index + 1}</b><span>${esc(section.label)}</span>
+        </button>`).join("")}
     </div>
     <div class="journey-progress" aria-hidden="true"><span data-journey-progress-bar></span></div>
-    <p class="journey-hint" data-journey-hint aria-live="polite">START HERE · \${esc(sections[0]?.label || "Your details")}</p>
-  </nav>\`;
+    <p class="journey-hint" data-journey-hint aria-live="polite">START HERE · ${esc(sections[0]?.label || "Your details")}</p>
+  </nav>`;
 }
 
 function updateJourneyRail(root, step) {
@@ -1005,12 +1005,12 @@ async function playPouch({ card, pouch, onDone }) {
 
 /* ---------- SHARED: PASS PANEL ---------- */
 function passPanelHTML({ code, heading, blurb }) {
-  return \`
+  return `
   <section class="panel reveal">
-    <h3>\${esc(heading)}</h3>
-    <p>\${esc(blurb)}</p>
+    <h3>${esc(heading)}</h3>
+    <p>${esc(blurb)}</p>
     <div class="pass-row">
-      <div><span class="pass-label">PARTICIPANT ID · SHAREABLE</span><span class="pass-value">\${esc(code)}</span></div>
+      <div><span class="pass-label">PARTICIPANT ID · SHAREABLE</span><span class="pass-value">${esc(code)}</span></div>
       <div class="pass-actions"><button type="button" class="link-btn" data-copy="code">Copy ID</button></div>
     </div>
     <details class="private-pass-details">
@@ -1025,7 +1025,7 @@ function passPanelHTML({ code, heading, blurb }) {
       <div class="pass-actions"><button type="button" class="btn btn--soft" data-download-pass>Download private backup</button></div>
     </details>
     <p class="pass-warning">Your memory stays open on this device. Save the private backup only when you may need to restore access elsewhere.</p>
-  </section>\`;
+  </section>`;
 }
 
 function wirePassPanel(root, { code, token, profileLines, filename }) {
