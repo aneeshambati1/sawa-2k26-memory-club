@@ -200,6 +200,20 @@ async function invokeForm(name, formData) {
   } finally { clearTimeout(timer); }
 }
 
+function galleryVisitorKey() {
+  const keyName = "sawa-gallery-visitor-v1";
+  try {
+    let value = localStorage.getItem(keyName);
+    if (!value) {
+      value = crypto.randomUUID();
+      localStorage.setItem(keyName, value);
+    }
+    return value;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
 const api = {
   register: (payload) => invoke("register-participant", payload),
   uploadPortrait: ({ code, token, file }) => {
@@ -210,7 +224,26 @@ const api = {
     return invokeForm("upload-photo", fd);
   },
   removePortrait: ({ code, token }) => invoke("upload-photo", { action: "remove", participant_code: code, manage_token: token }),
+  uploadSettings: () => invoke("upload-photo", { action: "settings" }),
+  listMyUploads: ({ code, token }) => invoke("upload-photo", { action: "list_mine", participant_code: code, manage_token: token }),
+  removeMyUpload: ({ code, token, mediaId }) => invoke("upload-photo", { action: "remove_media", participant_code: code, manage_token: token, media_id: mediaId }),
+  uploadGallery: ({ code, token, files, caption }) => {
+    const fd = new FormData();
+    fd.append("participant_code", code);
+    fd.append("manage_token", token);
+    fd.append("action", "gallery");
+    fd.append("caption", caption || "");
+    files.forEach((file) => fd.append("files", file));
+    return invokeForm("upload-photo", fd);
+  },
   gallery: (params) => invoke("public-gallery", params),
+  galleryAction: ({ action, mediaId, reason, details }) => invoke("public-gallery", {
+    action,
+    media_id: mediaId,
+    reason,
+    details,
+    visitor_key: galleryVisitorKey()
+  }),
   stats: async () => {
     if (!configured) return null;
     try { return (await invoke("public-gallery", { type: "stats" }))?.stats ?? null; } catch { return null; }
@@ -2163,7 +2196,7 @@ function renderGallery(root) {
         <figcaption>
           <p class="tile-name">${esc(item.name)}</p>
           <p class="tile-meta">${meta}</p>
-          <a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">${ART.ig}@${esc(item.instagram)}</a>
+${item.instagram && item.instagram_url ? `<a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">${ART.ig}@${esc(item.instagram)}</a>` : ""}
         </figcaption>
       </figure>`;
   }
@@ -2174,11 +2207,31 @@ function renderGallery(root) {
       ? `<video src="${esc(item.media_url)}" controls preload="metadata" playsinline></video>`
       : `<img src="${esc(item.media_url)}" alt="${esc(item.caption || "Fest photograph")}" loading="lazy" decoding="async" />`;
     return `
-      <figure class="media-tile">
+      <figure class="media-tile" data-gallery-item="${esc(item.media_id)}">
         <div class="media-frame">${frame}</div>
         <figcaption class="media-cap">
           ${item.caption ? `<p>${esc(item.caption)}</p>` : ""}
           <span>${meta}</span>
+          <div class="gallery-actions">
+            <button class="btn btn--sm gallery-like${item.liked ? " is-liked" : ""}" type="button" data-gallery-like aria-pressed="${item.liked ? "true" : "false"}">${item.liked ? "♥ Liked" : "♡ Like"} · ${Number(item.like_count || 0)}</button>
+            <button class="link-btn" type="button" data-gallery-report-toggle>Report</button>
+          </div>
+          <div class="gallery-report-form" data-gallery-report-form hidden>
+            <label class="field-label" for="report-${esc(item.media_id)}">Why are you reporting this?</label>
+            <select class="select" id="report-${esc(item.media_id)}" data-gallery-report-reason>
+              <option value="">Choose a reason</option>
+              <option value="inappropriate">Inappropriate content</option>
+              <option value="not_me">I am shown and did not agree</option>
+              <option value="no_consent">It appears without permission</option>
+              <option value="spam">Spam</option>
+              <option value="other">Something else</option>
+            </select>
+            <textarea class="textarea" data-gallery-report-details maxlength="500" rows="2" placeholder="Optional details"></textarea>
+            <div class="pass-actions">
+              <button class="btn btn--danger btn--sm" type="button" data-gallery-report-send>Send report</button>
+              <button class="btn btn--sm" type="button" data-gallery-report-cancel>Cancel</button>
+            </div>
+          </div>
         </figcaption>
       </figure>`;
   }
@@ -2255,6 +2308,64 @@ function renderGallery(root) {
     tab = chip.dataset.tab;
     renderFilters();
     load(true);
+  });
+
+  grid.addEventListener("click", async (event) => {
+    const card = event.target.closest("[data-gallery-item]");
+    if (!card) return;
+    const mediaId = card.dataset.galleryItem;
+    const likeButton = event.target.closest("[data-gallery-like]");
+    const reportToggle = event.target.closest("[data-gallery-report-toggle]");
+    const reportCancel = event.target.closest("[data-gallery-report-cancel]");
+    const reportSend = event.target.closest("[data-gallery-report-send]");
+
+    if (likeButton) {
+      const wasLiked = likeButton.getAttribute("aria-pressed") === "true";
+      likeButton.disabled = true;
+      try {
+        const result = await api.galleryAction({ action: wasLiked ? "unlike" : "like", mediaId });
+        likeButton.setAttribute("aria-pressed", result.liked ? "true" : "false");
+        likeButton.classList.toggle("is-liked", Boolean(result.liked));
+        likeButton.textContent = `${result.liked ? "♥ Liked" : "♡ Like"} · ${Number(result.like_count || 0)}`;
+      } catch (err) {
+        toast(err.message, "error", 4500);
+      } finally {
+        likeButton.disabled = false;
+      }
+      return;
+    }
+
+    const reportForm = card.querySelector("[data-gallery-report-form]");
+    if (reportToggle) {
+      reportForm.hidden = !reportForm.hidden;
+      return;
+    }
+    if (reportCancel) {
+      reportForm.hidden = true;
+      reportForm.querySelector("[data-gallery-report-reason]").value = "";
+      reportForm.querySelector("[data-gallery-report-details]").value = "";
+      return;
+    }
+    if (reportSend) {
+      const reason = reportForm.querySelector("[data-gallery-report-reason]").value;
+      const details = reportForm.querySelector("[data-gallery-report-details]").value.trim();
+      if (!reason) {
+        toast("Choose a reason before sending your report.", "error", 3500);
+        return;
+      }
+      reportSend.disabled = true;
+      reportSend.textContent = "Sending…";
+      try {
+        await api.galleryAction({ action: "report", mediaId, reason, details });
+        reportForm.hidden = true;
+        reportForm.innerHTML = '<p class="field-help" role="status">Thank you. The team will review this report.</p>';
+        toast("Your report was sent to the moderation team.", "success", 3500);
+      } catch (err) {
+        reportSend.disabled = false;
+        reportSend.textContent = "Send report";
+        toast(err.message, "error", 5000);
+      }
+    }
   });
 
   moreBtn.addEventListener("click", () => load(false));
@@ -2905,6 +3016,24 @@ function renderMemories(root) {
             </div>
           </section>
 
+          <section class="panel private-gallery-panel">
+            <h3>Your private gallery</h3>
+            <p>Upload a small batch of your own photographs or videos. They stay private while the team reviews them. After approval, they appear publicly only when you've separately opted in to the relevant gallery permission.</p>
+            <div class="field">
+              <label class="field-label" for="privateGalleryFiles">Choose photos or videos</label>
+              <input class="input" id="privateGalleryFiles" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" multiple ${pendingDelete ? "disabled" : ""} />
+              <p class="field-help" id="privateGalleryLimits">Checking upload limits…</p>
+            </div>
+            <div class="field">
+              <label class="field-label" for="privateGalleryCaption">Caption <span>(optional)</span></label>
+              <input class="input" id="privateGalleryCaption" maxlength="200" placeholder="A little note about these moments" ${pendingDelete ? "disabled" : ""} />
+            </div>
+            <p class="form-error" id="privateGalleryError" role="alert"></p>
+            <button class="btn btn--soft" id="privateGalleryUpload" type="button" ${pendingDelete ? "disabled" : ""}>Add to my private gallery</button>
+            <div id="privateGalleryUsage" class="field-help" role="status"></div>
+            <div id="privateGalleryItems" class="private-gallery-items"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Opening your uploads…</p></div></div>
+          </section>
+
           <div class="danger-zone">
             <h4>${pendingDelete ? "Deletion in progress" : "Delete everything"}</h4>
             <p>${pendingDelete
@@ -3000,6 +3129,188 @@ function renderMemories(root) {
         toast(err.message, "error", 5000);
       }
     });
+
+    const galleryFilesInput = root.querySelector("#privateGalleryFiles");
+    const galleryCaptionInput = root.querySelector("#privateGalleryCaption");
+    const galleryUploadButton = root.querySelector("#privateGalleryUpload");
+    const galleryLimits = root.querySelector("#privateGalleryLimits");
+    const galleryError = root.querySelector("#privateGalleryError");
+    const galleryUsage = root.querySelector("#privateGalleryUsage");
+    const galleryItems = root.querySelector("#privateGalleryItems");
+    let privateGallerySettings = null;
+    let privateGalleryBusy = false;
+
+    function formatStorageBytes(value) {
+      const bytes = Math.max(0, Number(value) || 0);
+      if (bytes < 1024) return bytes + " B";
+      const units = ["KB", "MB", "GB", "TB"];
+      let amount = bytes / 1024;
+      let unit = 0;
+      while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
+      return amount.toFixed(amount >= 10 ? 1 : 2) + " " + units[unit];
+    }
+
+    function renderPrivateGalleryItems(items) {
+      if (!items.length) {
+        galleryItems.innerHTML = '<div class="empty-state empty-state--inline"><h2>Your gallery is waiting</h2><p>Uploads you add here will appear only on your private shelf until the team reviews them.</p></div>';
+        return;
+      }
+      galleryItems.innerHTML = `<div class="private-gallery-grid">${items.map((item) => {
+        const status = item.moderation_status === "approved" ? "approved" : item.moderation_status === "pending" ? "pending" : "rejected";
+        const media = item.media_url
+          ? (item.media_type === "video"
+            ? `<video controls playsinline preload="metadata" src="${esc(item.media_url)}"></video>`
+            : `<img src="${esc(item.media_url)}" alt="${esc(item.caption || "Your private gallery upload")}" loading="lazy" />`)
+          : '<div class="private-gallery-unavailable">Preview is temporarily unavailable</div>';
+        return `<article class="private-gallery-item" data-private-media="${esc(item.media_id)}">
+          <div class="private-gallery-preview">${media}</div>
+          <div class="private-gallery-meta">
+            <span class="badge badge--${status}">${status === "pending" ? "IN REVIEW" : status === "approved" ? "APPROVED" : "NOT APPROVED"}</span>
+            <span>${esc(item.media_type === "video" ? "Video" : "Photograph")} · ${esc(fmtDate(item.created_at))}</span>
+            ${item.caption ? `<p>${esc(item.caption)}</p>` : ""}
+            ${item.rejection_reason ? `<p class="error-text">${esc(item.rejection_reason)}</p>` : ""}
+            <span class="field-help">${formatStorageBytes(item.size_bytes)}</span>
+            <button class="btn btn--danger btn--sm" type="button" data-private-remove>Remove upload</button>
+          </div>
+        </article>`;
+      }).join("")}</div>`;
+    }
+
+    async function loadPrivateGallery() {
+      galleryItems.innerHTML = '<div class="loading-state"><span class="spinner spinner--dark"></span><p>Opening your uploads…</p></div>';
+      try {
+        const [settingsData, uploadsData] = await Promise.all([
+          api.uploadSettings(),
+          api.listMyUploads(session)
+        ]);
+        if (!alive || !root.isConnected) return;
+        privateGallerySettings = settingsData.settings || null;
+        if (!privateGallerySettings) throw new Error("Upload settings are unavailable.");
+        const photoTypes = privateGallerySettings.allowed_photo_types || [];
+        const videoTypes = privateGallerySettings.allowed_video_types || [];
+        const accept = [...photoTypes, ...videoTypes].join(",");
+        galleryFilesInput.accept = accept;
+        const maxPhoto = formatStorageBytes(privateGallerySettings.max_photo_bytes);
+        const maxVideo = formatStorageBytes(privateGallerySettings.max_video_bytes);
+        galleryLimits.textContent = `Up to ${Number(privateGallerySettings.max_files_per_batch)} files per batch · Photos up to ${maxPhoto} · Videos up to ${maxVideo}.`;
+        const usage = uploadsData.usage || {};
+        galleryUsage.textContent = `${Number(usage.file_count || 0)} files stored · ${formatStorageBytes(usage.bytes_used)} of ${formatStorageBytes(usage.quota_bytes)} used.`;
+        renderPrivateGalleryItems(uploadsData.items || []);
+      } catch (err) {
+        if (!alive || !root.isConnected) return;
+        galleryLimits.textContent = "Upload limits could not be loaded.";
+        galleryItems.innerHTML = `<div class="empty-state empty-state--inline"><h2>Your uploads couldn't open</h2><p>${esc(err.message)}</p><button class="btn btn--sm" id="retryPrivateGallery">Try again</button></div>`;
+        galleryItems.querySelector("#retryPrivateGallery")?.addEventListener("click", loadPrivateGallery);
+      }
+    }
+
+    galleryFilesInput.addEventListener("change", () => {
+      if (!privateGallerySettings) return;
+      const files = Array.from(galleryFilesInput.files || []);
+      if (files.length > Number(privateGallerySettings.max_files_per_batch)) {
+        galleryError.textContent = `Choose no more than ${privateGallerySettings.max_files_per_batch} files at a time.`;
+      } else {
+        galleryError.textContent = "";
+      }
+    });
+
+    galleryUploadButton.addEventListener("click", async () => {
+      galleryError.textContent = "";
+      if (pendingDelete || privateGalleryBusy) return;
+      if (!privateGallerySettings) {
+        galleryError.textContent = "Upload limits are not available yet. Please retry the gallery.";
+        return;
+      }
+      const files = Array.from(galleryFilesInput.files || []);
+      if (!files.length) { galleryError.textContent = "Choose at least one photo or video."; return; }
+      if (files.length > Number(privateGallerySettings.max_files_per_batch)) {
+        galleryError.textContent = `You can add up to ${privateGallerySettings.max_files_per_batch} files at a time.`;
+        return;
+      }
+      const allowedPhotos = privateGallerySettings.allowed_photo_types || [];
+      const allowedVideos = privateGallerySettings.allowed_video_types || [];
+      let totalBytes = 0;
+      for (const file of files) {
+        const isPhoto = allowedPhotos.includes(file.type);
+        const isVideo = allowedVideos.includes(file.type);
+        if (!isPhoto && !isVideo) {
+          galleryError.textContent = `${file.name}: this file type isn't allowed.`;
+          return;
+        }
+        if (!file.size) {
+          galleryError.textContent = `${file.name}: this file is empty.`;
+          return;
+        }
+        const maxBytes = isVideo ? Number(privateGallerySettings.max_video_bytes) : Number(privateGallerySettings.max_photo_bytes);
+        if (file.size > maxBytes) {
+          galleryError.textContent = `${file.name}: the file is larger than the current ${isVideo ? "video" : "photo"} limit of ${formatStorageBytes(maxBytes)}.`;
+          return;
+        }
+        totalBytes += file.size;
+      }
+      const currentUsage = Number(galleryUsage.dataset.bytesUsed || 0);
+      const quota = Number(privateGallerySettings.participant_quota_bytes);
+      if (currentUsage + totalBytes > quota) {
+        galleryError.textContent = `This batch would exceed your storage allowance of ${formatStorageBytes(quota)}.`;
+        return;
+      }
+      privateGalleryBusy = true;
+      galleryUploadButton.disabled = true;
+      galleryUploadButton.textContent = "Sending to the review queue…";
+      try {
+        const result = await api.uploadGallery({
+          ...session,
+          files,
+          caption: galleryCaptionInput.value.trim()
+        });
+        if (!result?.success || !Number(result.accepted)) throw new Error("The server did not save any of those files.");
+        const failed = (result.results || []).filter((item) => !item.ok);
+        toast(`${result.accepted} ${result.accepted === 1 ? "file was" : "files were"} saved privately for review.`, "success", 4500);
+        if (failed.length) {
+          galleryError.textContent = failed.map((item) => `${item.name}: ${item.error}`).join(" ");
+        }
+        galleryFilesInput.value = "";
+        galleryCaptionInput.value = "";
+        await loadPrivateGallery();
+      } catch (err) {
+        galleryError.textContent = err.message;
+        toast(err.message, "error", 5000);
+      } finally {
+        privateGalleryBusy = false;
+        galleryUploadButton.disabled = pendingDelete;
+        galleryUploadButton.textContent = "Add to my private gallery";
+      }
+    });
+
+    galleryItems.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-private-remove]");
+      if (!button) return;
+      const card = button.closest("[data-private-media]");
+      if (!card) return;
+      if (button.dataset.confirm !== "yes") {
+        button.dataset.confirm = "yes";
+        button.textContent = "Tap again to remove";
+        return;
+      }
+      button.disabled = true;
+      button.textContent = "Removing…";
+      try {
+        await api.removeMyUpload({ ...session, mediaId: card.dataset.privateMedia });
+        toast("Your upload was removed.", "success", 3000);
+        await loadPrivateGallery();
+      } catch (err) {
+        button.disabled = false;
+        button.dataset.confirm = "";
+        button.textContent = "Remove upload";
+        toast(err.message, "error", 5000);
+      }
+    });
+
+    if (!pendingDelete) loadPrivateGallery();
+    else {
+      galleryLimits.textContent = "Uploads are paused while a deletion request is in progress.";
+      galleryItems.innerHTML = '<p class="field-help">Your existing uploads will be removed when your deletion request is completed.</p>';
+    }
 
     const dangerRow = root.querySelector("#dangerRow");
     dangerRow.addEventListener("click", async (e) => {
