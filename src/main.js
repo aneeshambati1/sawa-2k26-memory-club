@@ -1961,6 +1961,8 @@ function renderGallery(root) {
   let tab = "common";
   let campus = "";
   let batch = "";
+  let level = "";
+  let stream = "";
   let offset = 0;
   let loading = false;
   let alive = true;
@@ -2074,11 +2076,19 @@ function renderGallery(root) {
   function renderFilters() {
     const needsCampus = ["campus","common","staff"].includes(tab);
     const needsBatch = tab === "batch";
+    const isStudentDirectory = tab === "common";
     filters.innerHTML = `
-      ${needsCampus ? `<select class="select" id="campusSel">${opts(CAMPUSES, tab === "campus" ? "Choose your campus" : "All campuses")}</select>` : ""}
+      ${needsCampus ? `<select class="select" id="campusSel">${opts(CAMPUSES, tab === "campus" ? "Choose a campus" : "All campuses")}</select>` : ""}
+      ${isStudentDirectory ? `<select class="select" id="levelSel">${opts(["Junior","Senior","Long Term"], "All categories")}</select>
+      <select class="select" id="streamSel">${opts(["MPC","BiPC"], "All streams")}</select>
+      <select class="select" id="batchSel">${opts(ALL_BATCHES, "All batches")}</select>` : ""}
       ${needsBatch ? `<select class="select" id="batchSel">${opts(ALL_BATCHES, "Choose your batch")}</select>` : ""}`;
     const cs = filters.querySelector("#campusSel");
     if (cs) { cs.value = campus; cs.addEventListener("change", () => { campus = cs.value; load(true); }); }
+    const ls = filters.querySelector("#levelSel");
+    if (ls) { ls.value = level; ls.addEventListener("change", () => { level = ls.value; load(true); }); }
+    const ss = filters.querySelector("#streamSel");
+    if (ss) { ss.value = stream; ss.addEventListener("change", () => { stream = ss.value; load(true); }); }
     const bs = filters.querySelector("#batchSel");
     if (bs) { bs.value = batch; bs.addEventListener("change", () => { batch = bs.value; load(true); }); }
     stateSlot.innerHTML = "";
@@ -2127,6 +2137,11 @@ function renderGallery(root) {
     try {
       const params = { type: tab, limit: 24, offset, visitor_key: visitorKey };
       if (campus && tab !== "batch") params.campus = campus;
+      if (tab === "common") {
+        if (level) params.level = level;
+        if (stream) params.stream = stream;
+        if (batch) params.cohort = batch;
+      }
       if (tab === "batch") params.cohort = batch;
       const data = await api.gallery(params);
       if (!alive || !root.isConnected) return;
@@ -2192,6 +2207,8 @@ function renderGallery(root) {
     tab = btn.dataset.tab;
     campus = "";
     batch = "";
+    level = "";
+    stream = "";
     heading.textContent = GALLERY_TABS.find((item) => item.key === tab)?.label || "Memory album";
     renderFilters();
     load(true);
