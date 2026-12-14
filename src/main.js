@@ -426,14 +426,13 @@ const api = {
 
   manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
   staffWall: (payload) => invoke("staff-wall", payload),
-  createGroup: async ({ code, token, files, caption, codes, photoPeople }) => {
+  createGroup: async ({ code, token, files, codes }) => {
     const saved = [];
     const failures = [];
     for (const file of files) {
       try {
         const prepared = await presignAndUpload("group", [file], {
-          participant_code: code, manage_token: token, caption: caption || "",
-          codes: codes || [], photo_people: photoPeople || []
+          participant_code: code, manage_token: token, codes: codes || []
         });
         const result = await invoke("group-photos", {
           action: "confirm_create", participant_code: code, manage_token: token,
@@ -2103,13 +2102,13 @@ function renderFacultySuccess(root) {
 /* ---------- PAGE: GALLERIES ---------- */
 const GALLERY_TABS = [
   { key: "common", label: "Students" },
-  { key: "gallery", label: "Community uploads" },
-  { key: "staff", label: "Faculty & Staff" },
-  { key: "campus", label: "Campus" },
-  { key: "batch", label: "Batch" },
-  { key: "fest_photos", label: "Fest Photos" },
-  { key: "fest_videos", label: "Fest Videos" },
-  { key: "staff_team", label: "Staff Teams" }
+  { key: "gallery", label: "Community" },
+  { key: "staff", label: "Faculty & staff" },
+  { key: "campus", label: "By campus" },
+  { key: "batch", label: "By batch" },
+  { key: "fest_photos", label: "Fest photos" },
+  { key: "fest_videos", label: "Fest videos" },
+  { key: "staff_team", label: "Staff teams" }
 ];
 
 function renderGallery(root) {
@@ -2124,6 +2123,10 @@ function renderGallery(root) {
   let alive = true;
   const visitorKey = `unvi_v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   const shareSession = loadSession();
+  const primaryGalleryTabs = new Set(["gallery", "common", "staff"]);
+  const renderGalleryTabButton = (item) => `<button type="button" class="gallery-tab-button${tab === item.key ? " is-active" : ""}" data-gallery-tab="${item.key}" aria-pressed="${String(tab === item.key)}">${esc(item.label)}</button>`;
+  const primaryGalleryMarkup = GALLERY_TABS.filter((item) => primaryGalleryTabs.has(item.key)).map(renderGalleryTabButton).join("");
+  const extraGalleryMarkup = GALLERY_TABS.filter((item) => !primaryGalleryTabs.has(item.key)).map(renderGalleryTabButton).join("");
 
   root.innerHTML = `
   <div class="page gallery-page">
@@ -2136,6 +2139,15 @@ function renderGallery(root) {
       <button type="button" class="gallery-filter-toggle" id="filterToggle" aria-expanded="false" aria-controls="filters">
         <span aria-hidden="true">☷</span> Filters <span class="gallery-filter-count" id="filterCount" hidden></span>
       </button>
+    </div>
+    <div class="gallery-collection-bar">
+      <nav class="gallery-primary-tabs" id="galleryCollectionNav" aria-label="Main gallery collections">
+        ${primaryGalleryMarkup}
+      </nav>
+      <details class="gallery-more-collections" id="galleryMoreCollections">
+        <summary>More collections</summary>
+        <div class="gallery-extra-tabs">${extraGalleryMarkup}</div>
+      </details>
     </div>
     ${shareSession ? `
       <details class="panel gallery-share-card">
@@ -2162,7 +2174,7 @@ function renderGallery(root) {
     <section class="gallery-filter-panel" id="filters" hidden aria-label="Gallery filters">
       <div class="gallery-filter-grid" id="galleryFilterGrid"></div>
       <div class="gallery-filter-footer">
-        <span>Choose a collection, then narrow it by campus or student details.</span>
+        <span>Use filters to narrow the collection by campus or student details.</span>
         <button type="button" class="link-btn" id="clearFilters">Clear filters</button>
       </div>
     </section>
@@ -2213,6 +2225,33 @@ function renderGallery(root) {
     filters.hidden = !filters.hidden;
     filterToggle.setAttribute("aria-expanded", String(!filters.hidden));
     filterToggle.classList.toggle("is-open", !filters.hidden);
+  });
+
+  root.querySelector(".gallery-collection-bar")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-gallery-tab]");
+    if (!button) return;
+    const nextTab = button.dataset.galleryTab;
+    if (!GALLERY_TABS.some((item) => item.key === nextTab) || nextTab === tab) return;
+    tab = nextTab;
+    campus = "";
+    batch = "";
+    level = "";
+    stream = "";
+    heading.textContent = GALLERY_TABS.find((item) => item.key === tab)?.label || "Gallery";
+    root.querySelectorAll("[data-gallery-tab]").forEach((item) => {
+      const active = item.dataset.galleryTab === tab;
+      item.classList.toggle("is-active", active);
+      item.setAttribute("aria-pressed", String(active));
+    });
+    const moreCollections = root.querySelector("#galleryMoreCollections");
+    if (moreCollections) moreCollections.open = !primaryGalleryTabs.has(tab);
+    if (tab === "campus" || tab === "batch") {
+      filters.hidden = false;
+      filterToggle?.setAttribute("aria-expanded", "true");
+      filterToggle?.classList.add("is-open");
+    }
+    renderFilters();
+    load(true);
   });
 
 
@@ -2334,18 +2373,6 @@ function renderGallery(root) {
       filterGrid.appendChild(field);
     };
 
-    addSelect("Collection", "collectionSel",
-      GALLERY_TABS.map((item) => [item.key, item.label]), tab, null, false, (value) => {
-        tab = value;
-        campus = "";
-        batch = "";
-        level = "";
-        stream = "";
-        heading.textContent = GALLERY_TABS.find((item) => item.key === tab)?.label || "Top Gallery";
-        renderFilters();
-        load(true);
-      });
-
     addSelect("Campus", "campusSel", CAMPUSES.map((name) => [name, name]), campus,
       tab === "campus" ? "Choose a campus" : "All campuses", false, (value) => {
         campus = value;
@@ -2455,7 +2482,7 @@ function renderGallery(root) {
       countEl.textContent = visibleCount ? `${visibleCount} ${visibleCount === 1 ? "entry" : "entries"}` : "";
       if (!visibleCount && !hasMore) {
         const title = GALLERY_TABS.find((item) => item.key === tab)?.label || "Gallery";
-        stateSlot.innerHTML = `<div class="gallery-empty"><h3>No approved memories yet</h3><p>${esc(title)} will appear here as uploads are approved.</p></div>`;
+        stateSlot.innerHTML = `<div class="gallery-empty"><h3>No approved memories yet</h3><p>${esc(title)} will appear here after the team approves the uploads. Anything still waiting for review stays private.</p></div>`;
       } else if (!visibleCount && hasMore) {
         stateSlot.innerHTML = `<div class="gallery-empty"><p>Checking more approved memories… Use Load more to continue.</p></div>`;
       }
