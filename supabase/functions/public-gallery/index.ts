@@ -120,7 +120,7 @@ Deno.serve(async (request) => {
   const rawVisitor = typeof body.visitor_key === "string" ? body.visitor_key.slice(0, 64) : "";
   const visitorKey = rawVisitor ? await sha256Hex(`${rawVisitor}:${ipHash}`) : null;
 
-  /* ================= LIKE / UNLIKE ================= */
+  /* ---------- LIKE / UNLIKE ---------- */
   const action = String(body.action || "");
   if (action === "like" || action === "unlike") {
     const mediaId = typeof body.media_id === "string" ? body.media_id : "";
@@ -180,7 +180,7 @@ Deno.serve(async (request) => {
     });
   }
 
-  /* ================= REPORT ================= */
+  /* ---------- REPORT ---------- */
   if (action === "report") {
     const mediaId = typeof body.media_id === "string" ? body.media_id : "";
     const reason = String(body.reason || "");
@@ -222,7 +222,7 @@ Deno.serve(async (request) => {
     return response({ success: true, message: "Thank you. The team will review this." }, 201);
   }
 
-  /* ================= BROWSE ================= */
+  /* ---------- BROWSE ---------- */
   const type = String(body.type || "");
   const campus = typeof body.campus === "string" ? body.campus : null;
   const cohort = typeof body.cohort === "string" ? body.cohort : null;
@@ -241,7 +241,7 @@ Deno.serve(async (request) => {
     return response({ success: true, stats: data });
   }
 
-  /* ---------- People galleries ---------- */
+  /* ---------- PEOPLE GALLERIES ---------- */
   if (type === "common" || type === "staff") {
     const isStudent = type === "common";
     let query = supabase
@@ -291,7 +291,7 @@ Deno.serve(async (request) => {
     return response({ success: true, items, next_offset: offset + rows.length });
   }
 
-  /* ---------- Media galleries ---------- */
+  /* ---------- MEDIA GALLERIES ---------- */
   if (!mediaPurposes[type]) return response({ error: "Unknown gallery type." }, 400);
   if (type === "campus" && !campus) return response({ error: "Please choose a campus." }, 400);
   if (type === "batch" && !cohort) return response({ error: "Please choose a batch." }, 400);
@@ -317,13 +317,8 @@ Deno.serve(async (request) => {
   // deno-lint-ignore no-explicit-any
   let rows = (mediaRows || []) as any[];
 
-  // Community uploads must belong to someone who still consents to the Common Gallery.
-  const communityIds = [...new Set(
-    rows.filter((r) => r.purpose === undefined && r.participant_id).map((r) => r.participant_id),
-  )];
+  // Community uploads stay visible only while the owner still consents.
   const ownerIds = [...new Set(rows.map((r) => r.participant_id).filter(Boolean))];
-  void communityIds;
-
   const consentById = new Map<string, boolean>();
   if (ownerIds.length > 0) {
     const { data: owners } = await supabase
@@ -332,10 +327,12 @@ Deno.serve(async (request) => {
       .in("id", ownerIds);
     // deno-lint-ignore no-explicit-any
     for (const o of (owners || []) as any[]) {
-      consentById.set(o.id, o.status === "active" && (o.consent_common_gallery === true || o.consent_gallery === true));
+      consentById.set(
+        o.id,
+        o.status === "active" && (o.consent_common_gallery === true || o.consent_gallery === true),
+      );
     }
   }
-
   rows = rows.filter((r) => !r.participant_id || consentById.get(r.participant_id) === true);
 
   const urls = await signPaths(supabase, rows.map((r) => r.storage_path));
