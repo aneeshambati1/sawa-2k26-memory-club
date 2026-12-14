@@ -506,3 +506,93 @@
 @media (max-width: 520px) {
   .gallery-card-skeleton { border-radius: 10px; }
 }
+
+
+/* Friend-code chips and group-photo credits */
+.group-code-row {
+  display: flex;
+  align-items: stretch;
+  gap: 9px;
+}
+.group-code-row .input { min-width: 0; flex: 1; }
+.group-add-friend {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 48px;
+  width: 48px;
+  min-height: 48px;
+  border: 1px solid var(--rose, #c97883);
+  border-radius: 14px;
+  background: var(--rose, #c97883);
+  color: #fff;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 160ms ease, opacity 160ms ease, box-shadow 160ms ease;
+  box-shadow: 0 5px 14px rgba(120, 63, 75, 0.14);
+}
+.group-add-friend:hover { transform: translateY(-2px); }
+.group-add-friend:disabled { cursor: wait; opacity: .7; transform: none; }
+.group-friend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  max-width: 100%;
+}
+.group-friend-meta {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+.group-friend-meta strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-friend-meta small {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 9px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.photo-credit-line {
+  margin: 7px 0 0;
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.photo-credit-line a {
+  color: var(--rose-deep, #a65d6d);
+  text-decoration: none;
+  font-weight: 600;
+}
+.photo-credit-line a:hover { text-decoration: underline; }
+.memory-info .photo-credit-line {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 10px;
+}
+.detail-photo .photo-credit-line {
+  padding: 0 12px 12px;
+  text-align: left;
+}
+@media (max-width: 520px) {
+  .group-code-row { gap: 7px; }
+  .group-add-friend { flex-basis: 44px; width: 44px; min-height: 44px; border-radius: 12px; }
+  .group-friend-chip { padding: 6px 7px; }
+  .group-friend-meta strong { font-size: 10px; }
+  .group-friend-meta small { font-size: 8px; }
+}
