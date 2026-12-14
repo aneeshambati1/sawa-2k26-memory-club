@@ -572,86 +572,136 @@ export function createAdminPage(deps) {
     }
 
     /* ---------- PUBLISH ---------- */
-    function sectionPublish(w) {
-      const purposes = role === "staff_coordinator"
-        ? [["staff_team", "Staff team photograph"]]
-        : [["fest_photo", "Fest photograph"], ["fest_video", "Fest video (MP4)"], ["staff_team", "Staff team photograph"]];
+    async function sectionPublish(w) {
+      w.innerHTML = head("Publish", "Institution uploads are trusted and published immediately, with your name recorded against them.") + loading("Checking current upload limits…");
+      try {
+        const settingsData = await call("upload_settings");
+        if (!alive || !w.isConnected) return;
+        const settings = settingsData.settings || {};
+        const photoTypes = settings.allowed_photo_types || ["image/jpeg", "image/png", "image/webp"];
+        const videoTypes = settings.allowed_video_types || ["video/mp4", "video/webm", "video/quicktime"];
+        const purposes = role === "staff_coordinator"
+          ? [["staff_team", "Staff team photograph"]]
+          : [["fest_photo", "Fest photograph"], ...(videoTypes.length ? [["fest_video", "Fest video"]] : []), ["staff_team", "Staff team photograph"]];
 
-      w.innerHTML = head("Publish", "Institution uploads are trusted and published immediately, with your name recorded against them.") + `
-        <section class="panel" style="margin-top:0">
-          <h3>Add to a gallery</h3>
-          <p>Tag a campus or batch so the item appears in those galleries too.</p>
-          <div class="field-row">
-            <div class="field">
-              <label class="field-label" for="pPurpose">Type</label>
-              <select class="select" id="pPurpose">${purposes.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select>
+        const formatBytes = (value) => {
+          const bytes = Math.max(0, Number(value) || 0);
+          if (bytes < 1024) return bytes + " B";
+          const units = ["KB", "MB", "GB"];
+          let amount = bytes / 1024;
+          let unit = 0;
+          while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
+          return amount.toFixed(amount >= 10 ? 1 : 2) + " " + units[unit];
+        };
+        const formatNames = (types) => types.map((type) => ({
+          "image/jpeg": "JPG", "image/png": "PNG", "image/webp": "WebP",
+          "video/mp4": "MP4", "video/webm": "WebM", "video/quicktime": "MOV"
+        }[type] || type)).join(", ");
+
+        w.innerHTML = head("Publish", "Institution uploads are trusted and published immediately, with your name recorded against them.") + `
+          <section class="panel" style="margin-top:0">
+            <h3>Add to a gallery</h3>
+            <p>Tag a campus or batch so the item appears in those galleries too. The current upload limits are loaded from the same settings used by participant uploads.</p>
+            <div class="field-row">
+              <div class="field">
+                <label class="field-label" for="pPurpose">Type</label>
+                <select class="select" id="pPurpose">${purposes.map(([value, label]) => `<option value="${value}">${esc(label)}</option>`).join("")}</select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="pCampus">Campus <span>(optional)</span></label>
+                <select class="select" id="pCampus"><option value="">None</option>${CAMPUSES.map((campus) => `<option>${esc(campus)}</option>`).join("")}</select>
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label class="field-label" for="pBatch">Batch <span>(optional)</span></label>
+                <select class="select" id="pBatch"><option value="">None</option>${ALL_BATCHES.map((batch) => `<option>${esc(batch)}</option>`).join("")}</select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="pCaption">Caption <span>(optional)</span></label>
+                <input class="input" id="pCaption" maxlength="200" placeholder="What is this moment?" />
+              </div>
             </div>
             <div class="field">
-              <label class="field-label" for="pCampus">Campus <span>(optional)</span></label>
-              <select class="select" id="pCampus"><option value="">None</option>${CAMPUSES.map((c) => `<option>${esc(c)}</option>`).join("")}</select>
+              <label class="field-label" for="pFile">File</label>
+              <input class="input" id="pFile" type="file" />
+              <p class="field-help" id="pFileHelp"></p>
             </div>
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label class="field-label" for="pBatch">Batch <span>(optional)</span></label>
-              <select class="select" id="pBatch"><option value="">None</option>${ALL_BATCHES.map((b) => `<option>${esc(b)}</option>`).join("")}</select>
-            </div>
-            <div class="field">
-              <label class="field-label" for="pCaption">Caption <span>(optional)</span></label>
-              <input class="input" id="pCaption" maxlength="200" placeholder="What is this moment?" />
-            </div>
-          </div>
-          <div class="field">
-            <label class="field-label" for="pFile">File</label>
-            <input class="input" id="pFile" type="file" accept="image/jpeg,image/png,image/webp,video/mp4" />
-            <p class="field-help">Photographs up to 5 MB (JPG, PNG, WebP). Videos up to 50 MB (MP4).</p>
-          </div>
-          <p class="form-error" id="pubError" role="alert"></p>
-          <button class="btn btn--soft" id="pubBtn">Publish to the gallery</button>
-        </section>`;
+            <p class="form-error" id="pubError" role="alert"></p>
+            <button class="btn btn--soft" id="pubBtn">Publish to the gallery</button>
+          </section>`;
 
-      w.querySelector("#pubBtn").addEventListener("click", async (e) => {
-        const btn = e.currentTarget;
-        const err = w.querySelector("#pubError");
-        err.textContent = "";
-        const file = w.querySelector("#pFile").files?.[0];
-        if (!file) { err.textContent = "Choose a file first."; return; }
-        const purpose = w.querySelector("#pPurpose").value;
-        const isVideo = purpose === "fest_video";
-        if (isVideo && file.type !== "video/mp4") { err.textContent = "Fest videos must be MP4."; return; }
-        if (!isVideo && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) { err.textContent = "Photographs must be JPG, PNG or WebP."; return; }
-        if (file.size > (isVideo ? 50 : 5) * 1024 * 1024) { err.textContent = `File is too large for this type.`; return; }
+        const purposeSelect = w.querySelector("#pPurpose");
+        const fileInput = w.querySelector("#pFile");
+        const fileHelp = w.querySelector("#pFileHelp");
+        const syncFilePolicy = () => {
+          const isVideo = purposeSelect.value === "fest_video";
+          const types = isVideo ? videoTypes : photoTypes;
+          fileInput.accept = types.join(",");
+          const max = isVideo ? settings.max_video_bytes : settings.max_photo_bytes;
+          fileHelp.textContent = `${isVideo ? "Videos" : "Photographs"}: up to ${formatBytes(max)} · ${formatNames(types)}.`;
+        };
+        purposeSelect.addEventListener("change", () => {
+          fileInput.value = "";
+          syncFilePolicy();
+        });
+        syncFilePolicy();
 
-        const fd = new FormData();
-        fd.append("action", "upload_fest_media");
-        fd.append("purpose", purpose);
-        fd.append("campus", w.querySelector("#pCampus").value);
-        fd.append("cohort", w.querySelector("#pBatch").value);
-        fd.append("caption", w.querySelector("#pCaption").value.trim());
-        fd.append("file", file);
+        w.querySelector("#pubBtn").addEventListener("click", async (event) => {
+          const btn = event.currentTarget;
+          const err = w.querySelector("#pubError");
+          err.textContent = "";
+          const file = fileInput.files?.[0];
+          if (!file) { err.textContent = "Choose a file first."; return; }
+          const isVideo = purposeSelect.value === "fest_video";
+          const allowedTypes = isVideo ? videoTypes : photoTypes;
+          if (!allowedTypes.includes(file.type)) {
+            err.textContent = `This file format isn't allowed for ${isVideo ? "videos" : "photographs"}.`;
+            return;
+          }
+          const maxBytes = Number(isVideo ? settings.max_video_bytes : settings.max_photo_bytes);
+          if (!file.size || file.size > maxBytes) {
+            err.textContent = file.size
+              ? `This file is larger than the current limit of ${formatBytes(maxBytes)}.`
+              : "That file is empty.";
+            return;
+          }
 
-        btn.disabled = true;
-        btn.textContent = "Uploading…";
-        try {
-          const token = await accessToken();
-          const res = await fetch(`${SUPABASE_URL}/functions/v1/admin`, {
-            method: "POST",
-            headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
-            body: fd
-          });
-          let data = {};
-          try { data = await res.json(); } catch { /* non-JSON */ }
-          if (!res.ok) throw new Error(data.error || "Upload failed.");
-          toast("Published to the gallery.", "success", 4000);
-          w.querySelector("#pFile").value = "";
-          w.querySelector("#pCaption").value = "";
-        } catch (e2) {
-          err.textContent = e2.message;
-        } finally {
-          btn.disabled = false;
-          btn.textContent = "Publish to the gallery";
-        }
-      });
+          const fd = new FormData();
+          fd.append("action", "upload_fest_media");
+          fd.append("purpose", purposeSelect.value);
+          fd.append("campus", w.querySelector("#pCampus").value);
+          fd.append("cohort", w.querySelector("#pBatch").value);
+          fd.append("caption", w.querySelector("#pCaption").value.trim());
+          fd.append("file", file);
+
+          btn.disabled = true;
+          btn.textContent = "Uploading…";
+          try {
+            const token = await accessToken();
+            const res = await fetch(`${SUPABASE_URL}/functions/v1/admin`, {
+              method: "POST",
+              headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
+              body: fd
+            });
+            let data = {};
+            try { data = await res.json(); } catch { /* non-JSON */ }
+            if (!res.ok || data.success !== true) throw new Error(data.error || "Upload failed.");
+            toast("Published to the gallery.", "success", 4000);
+            fileInput.value = "";
+            w.querySelector("#pCaption").value = "";
+          } catch (uploadError) {
+            err.textContent = uploadError.message;
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "Publish to the gallery";
+          }
+        });
+      } catch (err) {
+        if (!alive || !w.isConnected) return;
+        w.innerHTML = head("Publish", "") + failure(err.message, "retryPublish");
+        w.querySelector("#retryPublish")?.addEventListener("click", () => sectionPublish(w));
+      }
     }
 
     /* ---------- REPORTS ---------- */
@@ -774,7 +824,7 @@ export function createAdminPage(deps) {
           return amount.toFixed(amount >= 10 ? 1 : 2) + " " + units[unit];
         };
         const allowedTypes = (name, available, current) =>
-          available.map(([value, label]) => `<label class="consent-item"><input type="checkbox" name="${name}" value="${value}" ${current.includes(value) ? "checked" : ""} /><span class="consent-copy">${label}</span></label>`).join("");
+          available.map(([value, label]) => `<label class="consent-item"><input type="checkbox" name="${name}" value="${value}" ${current.includes(value) ? "checked" : ""} ${editable ? "" : "disabled"} /><span class="consent-copy">${label}</span></label>`).join("");
         const photoTypes = [["image/jpeg", "JPG"], ["image/png", "PNG"], ["image/webp", "WebP"]];
         const videoTypes = [["video/mp4", "MP4"], ["video/webm", "WebM"], ["video/quicktime", "MOV"]];
         const editable = role === "super_admin";
@@ -826,7 +876,7 @@ export function createAdminPage(deps) {
             if (![photoMb, videoMb, quotaGb, maxFiles].every(Number.isFinite) ||
                 photoMb < 1 || photoMb > 200 || videoMb < 1 || videoMb > 200 ||
                 quotaGb < 1 || quotaGb > 20 || maxFiles < 1 || maxFiles > 10) {
-              errorEl.textContent = "Check the size, quota, file-count and duration values.";
+              errorEl.textContent = "Check the size, quota and file-count values.";
               return;
             }
             if (!chosenPhotos.length || !chosenVideos.length) {
