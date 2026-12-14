@@ -305,14 +305,50 @@ async function invokeForm(name, formData, timeout = 60000) {
   } finally { clearTimeout(timer); }
 }
 
+async function presignAndUpload(uploadKind, files, metadata = {}) {
+  if (!configured) throw new Error(OFFLINE_MSG);
+  if (!Array.isArray(files) || !files.length) throw new Error("Choose a file first.");
+  const token = await currentAccessToken();
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const requestBody = {
+    upload_kind: uploadKind,
+    files: files.map((file) => ({ name: file.name, type: file.type, size: file.size })),
+    ...metadata
+  };
+  const signed = await fetch(`${API_BASE}/presign-upload`, {
+    method: "POST", headers, body: JSON.stringify(requestBody)
+  });
+  const prepared = await readApiResponse(signed, "Couldn't prepare the upload.");
+  const uploads = prepared.uploads || [];
+  if (uploads.length !== files.length) throw new Error("The upload service returned an incomplete batch.");
+  const results = await Promise.all(uploads.map(async (upload, index) => {
+    const file = files[index];
+    const put = await fetch(upload.upload_url, {
+      method: upload.method || "PUT",
+      headers: upload.headers || { "Content-Type": file.type },
+      body: file,
+      mode: "cors",
+      credentials: "omit"
+    });
+    if (!put.ok) {
+      let detail = "";
+      try { detail = await put.text(); } catch { /* empty */ }
+      throw new Error(`${file.name || "File"} couldn't be uploaded to private storage (${put.status}). ${detail.slice(0, 180)}`);
+    }
+    return upload;
+  }));
+  return { ...prepared, uploads: results };
+}
+
 const api = {
   register: (payload) => invoke("register-participant", payload),
-  uploadPortrait: ({ code, token, file }) => {
-    const fd = new FormData();
-    fd.append("participant_code", code);
-    fd.append("manage_token", token);
-    fd.append("photo", file);
-    return invokeForm("upload-photo", fd);
+  uploadPortrait: async ({ code, token, file }) => {
+    const prepared = await presignAndUpload("portrait", [file], { participant_code: code, manage_token: token });
+    return invoke("upload-photo", {
+      action: "confirm_uploads", participant_code: code, manage_token: token,
+      intent_ids: prepared.uploads.map((item) => item.intent_id)
+    });
   },
   removePortrait: ({ code, token }) => invoke("upload-photo", { action: "remove", participant_code: code, manage_token: token }),
   gallery: (params) => invoke("public-gallery", params),
@@ -322,27 +358,27 @@ const api = {
   },
   manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
   staffWall: (payload) => invoke("staff-wall", payload),
-  createGroup: ({ code, token, file, caption, codes }) => {
-    const fd = new FormData();
-    fd.append("participant_code", code);
-    fd.append("manage_token", token);
-    fd.append("photo", file);
-    fd.append("caption", caption || "");
-    fd.append("codes", JSON.stringify(codes || []));
-    return invokeForm("group-photos", fd);
+  createGroup: async ({ code, token, file, caption, codes }) => {
+    const prepared = await presignAndUpload("group", [file], {
+      participant_code: code, manage_token: token, caption: caption || "", codes: codes || []
+    });
+    return invoke("group-photos", {
+      action: "confirm_create", participant_code: code, manage_token: token,
+      intent_id: prepared.uploads[0].intent_id
+    });
   },
   group: ({ code, token, ...rest }) => invoke("group-photos", { participant_code: code, manage_token: token, ...rest }),
   like: (media_id, visitor_key) => invoke("public-gallery", { action: "like", media_id, visitor_key }),
   unlike: (media_id, visitor_key) => invoke("public-gallery", { action: "unlike", media_id, visitor_key }),
   report: ({ media_id, reason, details, visitor_key }) => invoke("public-gallery", { action: "report", media_id, reason, details, visitor_key }),
-  uploadGalleryBatch: ({ code, token, files, caption }) => {
-    const fd = new FormData();
-    fd.append("participant_code", code);
-    fd.append("manage_token", token);
-    fd.append("action", "gallery");
-    fd.append("caption", caption || "");
-    files.forEach((file) => fd.append("files", file));
-    return invokeForm("upload-photo", fd);
+  uploadGalleryBatch: async ({ code, token, files, caption }) => {
+    const prepared = await presignAndUpload("gallery", files, {
+      participant_code: code, manage_token: token, caption: caption || ""
+    });
+    return invoke("upload-photo", {
+      action: "confirm_uploads", participant_code: code, manage_token: token,
+      intent_ids: prepared.uploads.map((item) => item.intent_id)
+    });
   },
   listMyUploads: ({ code, token }) => invoke("upload-photo", { action: "list_mine", participant_code: code, manage_token: token }),
   removeMedia: ({ code, token, media_id }) => invoke("upload-photo", { action: "remove_media", participant_code: code, manage_token: token, media_id }),
