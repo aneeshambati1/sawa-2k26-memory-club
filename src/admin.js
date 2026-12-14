@@ -32,7 +32,7 @@ const SECTIONS = [
 
 export function createAdminPage(deps) {
   const {
-    sb, configured, invoke, invokeForm, toast, esc, initReveals, reduced,
+    sb, configured, invoke, presignAndUpload, toast, esc, initReveals, reduced,
     CAMPUSES, ALL_BATCHES, fmtDate
   } = deps;
 
@@ -47,9 +47,20 @@ export function createAdminPage(deps) {
     return invoke("admin", { action, ...extra }, 45000);
   }
 
-  // Multipart media uploads are handled by the same Neon-backed API.
+  // Larger admin media goes directly to private Neon storage, then is published by ID.
   async function adminUpload(formData) {
-    return invokeForm("admin", formData, 60000);
+    const file = formData.get("file");
+    if (!(file instanceof File)) throw new Error("Choose a file first.");
+    const prepared = await presignAndUpload("admin", [file], {
+      purpose: String(formData.get("purpose") || ""),
+      campus: String(formData.get("campus") || ""),
+      cohort: String(formData.get("cohort") || ""),
+      caption: String(formData.get("caption") || "")
+    });
+    return invoke("admin", {
+      action: "confirm_upload_fest_media",
+      intent_id: prepared.uploads[0].intent_id
+    });
   }
 
   async function adminCsv(action, filters) {
