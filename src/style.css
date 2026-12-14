@@ -1413,6 +1413,7 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 20px); }
 .group-person-chip button { border:0; background:transparent; color:var(--danger); cursor:pointer; font-size:16px; }
 .group-credit-note { color:var(--ink-soft); font-size:11px; line-height:1.5; }
 .photo-credit-line { margin:12px 0 0; text-align:center; color:var(--ink-soft); font:italic 15px var(--font-display); letter-spacing:.02em; }
+.photo-credit-line a { color:inherit; text-decoration:underline; text-decoration-color:var(--rose); text-underline-offset:3px; }
 @media(max-width:760px) {
   .step-rail--cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .home-sections { gap:10px; margin-top:34px; }
