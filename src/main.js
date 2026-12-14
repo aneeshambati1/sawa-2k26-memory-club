@@ -82,8 +82,26 @@ function downloadText(filename, text) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 async function copyText(text, label) {
-  try { await navigator.clipboard.writeText(text); toast(`${label} copied.`, "success", 2200); }
-  catch { toast("Couldn't copy automatically — please select and copy it manually.", "error", 4000); }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      toast(label + " copied.", "success", 2200);
+      return;
+    }
+    throw new Error("Clipboard unavailable");
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = String(text);
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.appendChild(field);
+    field.select();
+    const copied = document.execCommand("copy");
+    field.remove();
+    if (copied) toast(label + " copied.", "success", 2200);
+    else toast("Select the text and copy it manually.", "error", 4000);
+  }
 }
 
 /* ---------- SESSION ---------- */
@@ -2502,7 +2520,7 @@ function renderMemories(root) {
             <h3>Your social profile</h3>
             <p>Instagram is optional and only shown where you have separately allowed attribution. No participant contact number is collected.</p>
             <div class="field"><label class="field-label" for="m-ig">Instagram</label>
-            <input class="input" id="m-ig" maxlength="30" value="\${esc(p.instagram || "")}" placeholder="@yourusername" /></div>
+            <input class="input" id="m-ig" maxlength="30" value="${esc(p.instagram || "")}" placeholder="@yourusername" /></div>
             <p class="form-error" id="profileError" role="alert"></p>
             <button class="btn btn--soft" id="saveProfile">Save details</button>
           </section>
