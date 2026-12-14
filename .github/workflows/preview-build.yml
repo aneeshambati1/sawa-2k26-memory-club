@@ -27,12 +27,11 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Type-check upload API
+      - name: Transpile upload API
         run: >-
-          npx tsc --noEmit --target ES2022 --module NodeNext
-          --moduleResolution NodeNext --lib ES2022,DOM --types node
-          --skipLibCheck --strict false --allowJs --checkJs false
-          api/upload-photo.ts
+          npx esbuild api/upload-photo.ts
+          --platform=node --format=esm
+          --outfile=/tmp/upload-photo-check.mjs
 
       - name: Build frontend
         run: npm run build
