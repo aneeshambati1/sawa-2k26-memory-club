@@ -1396,7 +1396,15 @@ function renderStudentRegister(root) {
   root.querySelector("#nextBtn4").addEventListener("click", () => showStep(4));
   root.querySelector("#backBtn5").addEventListener("click", () => showStep(3));
   root.querySelector("#nextBtn5").addEventListener("click", () => showStep(5));
-  root.querySelector("#backBtn6").addEventListener("click", () => showStep(4));
+  root.querySelector("#backBtn6").addEventListener("click", () => {
+    if (!configured) {
+      const resultSlot = root.querySelector("#registrationResult");
+      resultSlot.hidden = true;
+      resultSlot.innerHTML = "";
+      submitBtn.hidden = false;
+    }
+    showStep(4);
+  });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1788,7 +1796,15 @@ function renderFacultyRegister(root) {
   root.querySelector("#nextBtn4").addEventListener("click", () => showStep(4));
   root.querySelector("#backBtn5").addEventListener("click", () => showStep(3));
   root.querySelector("#nextBtn5").addEventListener("click", () => showStep(5));
-  root.querySelector("#backBtn6").addEventListener("click", () => showStep(4));
+  root.querySelector("#backBtn6").addEventListener("click", () => {
+    if (!configured) {
+      const resultSlot = root.querySelector("#registrationResult");
+      resultSlot.hidden = true;
+      resultSlot.innerHTML = "";
+      submitBtn.hidden = false;
+    }
+    showStep(4);
+  });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
