@@ -1,0 +1,51 @@
+name: SAWA 2K26 verification
+
+on:
+  push:
+    branches:
+      - main
+      - sawa-2k26-rebuild
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Build the website
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build production website
+        run: npm run build
+      - name: Check patch whitespace
+        run: git diff --check
+
+  edge-functions:
+    name: Type-check Supabase functions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Check Edge Functions
+        run: |
+          deno check --no-lock supabase/functions/register-participant/index.ts
+          deno check --no-lock supabase/functions/manage-participant/index.ts
+          deno check --no-lock supabase/functions/upload-photo/index.ts
+          deno check --no-lock supabase/functions/public-gallery/index.ts
+          deno check --no-lock supabase/functions/group-photos/index.ts
+          deno check --no-lock supabase/functions/staff-wall/index.ts
+          deno check --no-lock supabase/functions/admin/index.ts
