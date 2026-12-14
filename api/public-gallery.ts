@@ -250,7 +250,7 @@ async function handle(request: Request) {
       .eq("media.moderation_status", "approved")
       .is("media.removed_at", null)
       .order("created_at", { ascending: false })
-      .range(offset, offset + limit - 1);
+      .range(offset, offset + limit); // fetch one extra row to detect another page
 
     if (campus) query = query.eq("campus", campus);
     if (isStudent && level) query = query.eq("level", level);
@@ -289,7 +289,7 @@ async function handle(request: Request) {
       };
     }).filter(Boolean);
 
-    return response({ success: true, items, next_offset: offset + rows.length });
+    return response({ success: true, items, next_offset: offset + pageRows.length, has_more: hasMore });
   }
 
   /* ---------- MEDIA GALLERIES ---------- */
@@ -315,8 +315,12 @@ async function handle(request: Request) {
     return response({ error: "The gallery is temporarily unavailable." }, 503);
   }
 
+  // Keep pagination based on source rows, even when revoked consent hides some items.
   // deno-lint-ignore no-explicit-any
-  let rows = (mediaRows || []) as any[];
+  const sourceRows = (mediaRows || []) as any[];
+  const pageRows = sourceRows.slice(0, limit);
+  const hasMore = sourceRows.length > limit;
+  let rows = pageRows;
 
   // Community uploads stay visible only while the owner still consents.
   const ownerIds = [...new Set(rows.map((r) => r.participant_id).filter(Boolean))];
