@@ -323,14 +323,13 @@ Deno.serve(async (request) => {
   if (ownerIds.length > 0) {
     const { data: owners } = await supabase
       .from("participants")
-      .select("id, consent_common_gallery, consent_gallery, status")
+      .select("id, consent_gallery, status")
       .in("id", ownerIds);
     // deno-lint-ignore no-explicit-any
     for (const o of (owners || []) as any[]) {
-      consentById.set(
-        o.id,
-        o.status === "active" && (o.consent_common_gallery === true || o.consent_gallery === true),
-      );
+      // Common Gallery is a separate people/portrait opt-in. Participant
+      // uploads of gallery photographs/videos require the fest-gallery opt-in.
+      consentById.set(o.id, o.status === "active" && o.consent_gallery === true);
     }
   }
   rows = rows.filter((r) => !r.participant_id || consentById.get(r.participant_id) === true);
