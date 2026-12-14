@@ -361,6 +361,20 @@ async function handle(request: Request) {
       { media_id: intent.media_id, participant_id: me.id, approval_status: "approved", approved_at: nowIso, invited_by: me.id },
       ...resolved.people.map((person: any) => ({ media_id: intent.media_id, participant_id: person.id, approval_status: "pending", invited_by: me.id })),
     ];
+    // Non-registered people are photo credits, not UNVI accounts or approvals.
+    const photoPeople = Array.isArray(intent.extra?.photo_people)
+      ? intent.extra.photo_people.map((value: unknown) => String(value).trim()).filter((value: string) => /^[A-Za-z0-9@._ -]{1,60}$/.test(value)).slice(0, 20)
+      : [];
+    const { error: creditError } = await supabase.from("media").update({
+      extra: { photo_people: photoPeople },
+    }).eq("id", intent.media_id);
+    if (creditError) {
+      console.error("Group photo credit save failed:", creditError.message);
+      await supabase.from("group_photo_members").delete().eq("media_id", intent.media_id);
+      await supabase.from("media").delete().eq("id", intent.media_id);
+      await supabase.storage.from(BUCKET).remove([intent.storage_path]);
+      return response({ error: "Couldn't save the photo credits. Please try again." }, 500);
+    }
     const { error: membersError } = await supabase.from("group_photo_members").insert(members);
     if (membersError) {
       await supabase.from("media").delete().eq("id", intent.media_id);
@@ -476,7 +490,7 @@ async function handle(request: Request) {
 
     const { data: media } = await supabase
       .from("media")
-      .select("id, storage_path, caption, created_at, moderation_status, participant_id, removed_at")
+      .select("id, storage_path, caption, created_at, moderation_status, participant_id, removed_at, extra")
       .eq("id", mediaId)
       .eq("purpose", "group")
       .maybeSingle();
@@ -501,6 +515,7 @@ async function handle(request: Request) {
         caption: media.caption,
         created_at: media.created_at,
         photo_url: signed?.signedURL || null,
+        people: Array.isArray(media.extra?.photo_people) ? media.extra.photo_people : [],
         is_owner: media.participant_id === me.id,
       },
       // deno-lint-ignore no-explicit-any
