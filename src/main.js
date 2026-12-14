@@ -2004,6 +2004,7 @@ function renderGallery(root) {
   let level = "";
   let stream = "";
   let offset = 0;
+  let visibleCount = 0;
   let loading = false;
   let alive = true;
   const visitorKey = `unvi_v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -2172,7 +2173,7 @@ function renderGallery(root) {
     loading = true;
     moreBtn.hidden = true;
     stateSlot.innerHTML = "";
-    if (reset) { offset = 0; grid.className = isPeople() ? "scrapbook" : "media-grid"; grid.innerHTML = `<div class="skeleton" style="height:280px"></div>`.repeat(6); }
+    if (reset) { offset = 0; visibleCount = 0; grid.className = isPeople() ? "scrapbook" : "media-grid"; grid.innerHTML = `<div class="skeleton" style="height:280px"></div>`.repeat(6); }
     else moreBtn.textContent = "Loading…";
     try {
       const params = { type: tab, limit: 24, offset, visitor_key: visitorKey };
@@ -2192,14 +2193,19 @@ function renderGallery(root) {
         wrap.innerHTML = items.map(isPeople() ? personTile : mediaTile).join("");
         Array.from(wrap.children).forEach((n) => grid.appendChild(n));
         wireImages(grid);
-        offset += items.length;
       }
-      const exhausted = items.length < 24;
-      countEl.textContent = offset ? `${offset} ${offset === 1 ? "entry" : "entries"}` : "";
-      if (!offset) {
+      visibleCount += items.length;
+      const nextOffset = Number(data.next_offset);
+      offset = Number.isFinite(nextOffset) && nextOffset >= offset ? nextOffset : offset + items.length;
+      const hasMore = typeof data.has_more === "boolean" ? data.has_more : items.length === 24;
+      countEl.textContent = visibleCount ? `${visibleCount} ${visibleCount === 1 ? "entry" : "entries"}` : "";
+      if (!visibleCount && !hasMore) {
         const title = GALLERY_TABS.find((item) => item.key === tab)?.label || "Gallery";
         stateSlot.innerHTML = `<div class="gallery-empty"><h3>No approved memories yet</h3><p>${esc(title)} will appear here as uploads are approved.</p></div>`;
-      } else if (!exhausted) { moreBtn.hidden = false; moreBtn.textContent = "Load more"; }
+      } else if (!visibleCount && hasMore) {
+        stateSlot.innerHTML = `<div class="gallery-empty"><p>Checking more approved memories… Use Load more to continue.</p></div>`;
+      }
+      if (hasMore) { moreBtn.hidden = false; moreBtn.textContent = "Load more"; }
     } catch (err) {
       if (!alive || !root.isConnected) return;
       grid.innerHTML = "";
