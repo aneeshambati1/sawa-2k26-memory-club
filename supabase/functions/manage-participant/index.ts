@@ -287,17 +287,23 @@ Deno.serve(async (request) => {
     }
 
     const { error: eventError } = await supabase.from("consent_events").insert(events);
-    if (eventError) console.error("Consent event logging failed:", eventError.message);
-
-    const { data: fresh } = await supabase
-      .from("participants")
-      .select("*")
-      .eq("id", me.id)
-      .single();
+    if (eventError) {
+      console.error("Consent event logging failed:", eventError.message);
+      const rollback: Record<string, unknown> = {};
+      for (const column of Object.keys(updates)) rollback[column] = me[column] ?? null;
+      const { error: rollbackError } = await supabase.from("participants")
+        .update(rollback).eq("id", me.id);
+      if (rollbackError) console.error("Consent change rollback failed:", rollbackError.message);
+      return response({
+        error: rollbackError
+          ? "Your consent history could not be saved and the change could not be fully reversed. Please contact the fest team."
+          : "Your choice was not saved because its consent history could not be recorded. Please try again.",
+      }, 503);
+    }
 
     return response({
       success: true,
-      consents: publicProfile(fresh).consents,
+      consents: publicProfile({ ...me, ...updates }).consents,
       changed: events.length,
     });
   }
@@ -348,7 +354,19 @@ Deno.serve(async (request) => {
 
     if (events.length > 0) {
       const { error: eventError } = await supabase.from("consent_events").insert(events);
-      if (eventError) console.error("Consent event logging failed:", eventError.message);
+      if (eventError) {
+        console.error("Profile consent event logging failed:", eventError.message);
+        const rollback: Record<string, unknown> = {};
+        for (const column of Object.keys(updates)) rollback[column] = me[column] ?? null;
+        const { error: rollbackError } = await supabase.from("participants")
+          .update(rollback).eq("id", me.id);
+        if (rollbackError) console.error("Profile update rollback failed:", rollbackError.message);
+        return response({
+          error: rollbackError
+            ? "Your profile change could not be fully reversed after a consent-history error. Please contact the fest team."
+            : "Your profile change was not saved because consent history could not be recorded. Please try again.",
+        }, 503);
+      }
     }
 
     return response({ success: true, changed: Object.keys(updates).length });
@@ -380,27 +398,56 @@ Deno.serve(async (request) => {
       }
     }
 
+    // Create the request first so a failed insert cannot leave the participant
+    // hidden from public galleries without an actual request in the admin queue.
+    const { data: deletionRequest, error: requestError } = await supabase
+      .from("deletion_requests")
+      .insert({ participant_id: me.id, reason })
+      .select("id")
+      .single();
+    if (requestError || !deletionRequest) {
+      if (requestError) console.error("Deletion request insert failed:", requestError.message);
+      return response({ error: "Couldn't record your request. Please try again." }, 500);
+    }
+
     const { error: updateError } = await supabase
       .from("participants")
       .update(updates)
       .eq("id", me.id);
     if (updateError) {
       console.error("Deletion status update failed:", updateError.message);
+      const { error: cleanupError } = await supabase.from("deletion_requests")
+        .delete().eq("id", deletionRequest.id);
+      if (cleanupError) console.error("Failed deletion request cleanup:", cleanupError.message);
       return response({ error: "Couldn't start your deletion request. Please try again." }, 500);
     }
 
     if (events.length > 0) {
       const { error: eventError } = await supabase.from("consent_events").insert(events);
-      if (eventError) console.error("Consent event logging failed:", eventError.message);
-    }
-
-    const { error: requestError } = await supabase.from("deletion_requests").insert({
-      participant_id: me.id,
-      reason,
-    });
-    if (requestError) {
-      console.error("Deletion request insert failed:", requestError.message);
-      return response({ error: "Couldn't record your request. Please try again." }, 500);
+      if (eventError) {
+        console.error("Deletion consent-history insert failed:", eventError.message);
+        const rollback: Record<string, unknown> = {
+          status: me.status,
+          deletion_requested_at: me.deletion_requested_at ?? null,
+        };
+        for (const [key, column] of Object.entries(consentColumns)) {
+          if (me[column] === true) {
+            rollback[column] = true;
+            rollback[`${column}_at`] = me[`${column}_at`] ?? null;
+          }
+        }
+        const { error: rollbackError } = await supabase.from("participants")
+          .update(rollback).eq("id", me.id);
+        if (rollbackError) console.error("Deletion request rollback failed:", rollbackError.message);
+        const { error: cleanupError } = await supabase.from("deletion_requests")
+          .delete().eq("id", deletionRequest.id);
+        if (cleanupError) console.error("Deletion request cleanup failed:", cleanupError.message);
+        return response({
+          error: rollbackError || cleanupError
+            ? "Your deletion request could not be recorded cleanly. Please contact the fest team."
+            : "Your deletion request was not started because its consent history could not be saved. Please try again.",
+        }, 503);
+      }
     }
 
     return response({
@@ -443,6 +490,10 @@ Deno.serve(async (request) => {
       .eq("id", me.id);
     if (statusError) {
       console.error("Status restore failed:", statusError.message);
+      const { error: rollbackError } = await supabase.from("deletion_requests")
+        .update({ status: "pending", processed_at: null })
+        .eq("id", pending.id);
+      if (rollbackError) console.error("Deletion cancellation rollback failed:", rollbackError.message);
       return response({ error: "Couldn't restore your registration. Please contact the team." }, 500);
     }
 
