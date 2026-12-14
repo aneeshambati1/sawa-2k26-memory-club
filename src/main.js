@@ -1629,7 +1629,7 @@ function renderStudentSuccess(root) {
       <div class="card-stage" id="cardStage"></div>
       <div id="pouchSlot"></div>
       <div class="memory-card-open-slot"><button type="button" class="memory-card-open-link" id="cardToggle" hidden>Tap here to open your memory card</button><p class="memory-card-hint" data-memory-card-hint aria-live="polite"></p></div>
-      ${passPanelHTML({ code: profile.participant_code, heading: "Your memory pass", blurb: "Your participant ID is public — share it so friends can link you in group photos. The secret token is private: it's the only key to your photo, your permissions and your deletion request." })}
+      ${passPanelHTML({ code: profile.participant_code, heading: "Your memory pass", blurb: "Share your participant ID so friends can tag you. Keep the private backup safe only if you may need to open your memory on another device." })}
       <p class="status-note reveal">${statusHTML}</p>
       <div class="next-grid reveal">
         <a class="next-link" href="#/gallery"><strong>The Common Gallery</strong><span>See who else has joined across all four campuses.</span></a>
@@ -2049,7 +2049,7 @@ function renderFacultySuccess(root) {
         <p class="page-sub reveal">Students may now address notes of thanks to you on the appreciation wall. Every note is reviewed before it appears.</p>
       </div>
       <div id="certSlot"></div>
-      ${passPanelHTML({ code: p.participant_code, heading: "Your record credentials", blurb: "The participant ID identifies your record. The secret token is private — it is the only way to change your permissions, replace your portrait, or request erasure." })}
+      ${passPanelHTML({ code: p.participant_code, heading: "Your record credentials", blurb: "Your participant ID identifies your record. Keep the private backup safe in case you need to open your record on another device." })}
       <p class="status-note reveal">${portrait
         ? portrait.moderation_status === "approved"
           ? "<strong>Your portrait is approved.</strong> It appears in the staff gallery only where you have given permission."
