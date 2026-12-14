@@ -1880,7 +1880,7 @@ function renderGallery(root) {
 function renderStaffWall(root) {
   let alive = true;
   let directory = [];
-  let filterCode = "";
+  let filterId = "";
 
   root.innerHTML = `
   <div class="page">
@@ -1900,10 +1900,10 @@ function renderStaffWall(root) {
             <input class="input" id="n-author" name="author_name" maxlength="80" placeholder="Who is this from?" />
             <p class="error-text" data-error="author_name"></p>
           </div>
-          <div class="field" data-field="staff_code">
+          <div class="field" data-field="staff_directory_id">
             <label class="field-label" for="n-staff">For</label>
-            <select class="select" id="n-staff" name="staff_code"><option value="">Loading staff…</option></select>
-            <p class="error-text" data-error="staff_code"></p>
+            <select class="select" id="n-staff" name="staff_directory_id"><option value="">Loading staff…</option></select>
+            <p class="error-text" data-error="staff_directory_id"></p>
           </div>
         </div>
         <div class="field" data-field="message">
@@ -1959,7 +1959,7 @@ function renderStaffWall(root) {
       if (!alive || !root.isConnected) return;
       directory = data.items || [];
       staffSel.innerHTML = `<option value="">Choose a staff member</option>` +
-        directory.map((s) => `<option value="${esc(s.participant_code)}">${esc(s.name)} — ${esc(s.role)} · ${esc(s.campus)}</option>`).join("");
+        directory.map((s) => `<option value="${esc(s.directory_id)}">${esc(s.name)} — ${esc(s.role)} · ${esc(s.campus)}</option>`).join("");
       if (!directory.length) {
         plates.innerHTML = `<div class="empty-state empty-state--inline"><h2>No one listed yet</h2><p>Staff appear here once they register and switch on “Allow students to find me on the appreciation wall”.</p><a class="btn btn--primary" href="#/faculty">Faculty &amp; staff registration</a></div>`;
         staffSel.innerHTML = `<option value="">No staff available yet</option>`;
@@ -1971,7 +1971,7 @@ function renderStaffWall(root) {
           <strong>${esc(s.name)}</strong>
           <span>${esc(s.role)}</span>
           <span>${esc(s.campus)}</span>
-          <button class="btn btn--sm" data-plate="${esc(s.participant_code)}">Read their notes</button>
+          <button class="btn btn--sm" data-plate="${esc(s.directory_id)}">Read their notes</button>
         </article>`).join("")}</div>`;
     } catch (err) {
       if (!alive || !root.isConnected) return;
@@ -1983,11 +1983,11 @@ function renderStaffWall(root) {
   async function loadNotes() {
     notes.innerHTML = `<div class="loading-state" style="margin:20px auto"><span class="spinner spinner--dark"></span><p>Reading the wall…</p></div>`;
     try {
-      const data = await api.staffWall({ action: "list", staff_code: filterCode || undefined, limit: 40 });
+      const data = await api.staffWall({ action: "list", staff_directory_id: filterId || undefined, limit: 40 });
       if (!alive || !root.isConnected) return;
       const items = data.items || [];
       if (!items.length) {
-        notes.innerHTML = `<div class="empty-state empty-state--inline"><h2>The wall is waiting</h2><p>${filterCode ? "No approved notes for this person yet." : "No approved notes yet."} Be the first to write one above.</p></div>`;
+        notes.innerHTML = `<div class="empty-state empty-state--inline"><h2>The wall is waiting</h2><p>${filterId ? "No approved notes for this person yet." : "No approved notes yet."} Be the first to write one above.</p></div>`;
         return;
       }
       notes.innerHTML = `<div class="note-grid">${items.map((n) => `
@@ -2041,17 +2041,17 @@ function renderStaffWall(root) {
   plates.addEventListener("click", (e) => {
     const b = e.target.closest("[data-plate]");
     if (!b) return;
-    filterCode = b.dataset.plate;
-    const person = directory.find((s) => s.participant_code === filterCode);
+    filterId = b.dataset.plate;
+    const person = directory.find((s) => s.directory_id === filterId);
     filterName.textContent = person ? `Showing notes for ${person.name} — click “All notes” to clear.` : "";
     root.querySelector("[data-filter]").classList.remove("is-active");
-    staffSel.value = filterCode;
+    staffSel.value = filterId;
     loadNotes();
     root.querySelector("#notesSection").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
   });
 
   root.querySelector("[data-filter]").addEventListener("click", (e) => {
-    filterCode = "";
+    filterId = "";
     filterName.textContent = "";
     e.currentTarget.classList.add("is-active");
     loadNotes();
@@ -2073,14 +2073,14 @@ function renderStaffWall(root) {
       bad = true;
     };
     if (!author) fail("author_name", "Please add your name.");
-    if (!code) fail("staff_code", "Please choose who this is for.");
+    if (!code) fail("staff_directory_id", "Please choose who this is for.");
     if (message.length < 5) fail("message", "Please write at least a few words.");
     if (bad) return;
 
     noteBtn.disabled = true;
     noteBtn.textContent = "Sending…";
     try {
-      await api.staffWall({ action: "submit", author_name: author, message, staff_code: code });
+      await api.staffWall({ action: "submit", author_name: author, message, staff_directory_id: code });
       noteForm.reset();
       charCount.textContent = "0";
       toast("Thank you. Your note will appear once the team reviews it.", "success", 5000);
