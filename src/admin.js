@@ -255,6 +255,7 @@ export function createAdminPage(deps) {
           <div class="field">
             <label class="field-label" for="recoveryNote">How was the participant's identity verified?</label>
             <textarea class="input" id="recoveryNote" maxlength="300" rows="2" placeholder="Example: Institution ID checked in person; details match the registration record."></textarea>
+            <p class="field-help">Record the verification method only. Do not enter ID numbers, phone numbers, addresses or copies of documents.</p>
           </div>
           <p class="form-error" id="recoveryError" role="alert"></p>
           <button class="btn btn--soft" type="button" id="recoveryBtn">Verify and issue a new pass</button>
