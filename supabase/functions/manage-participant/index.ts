@@ -8,7 +8,7 @@ const corsHeaders = {
 
 const BUCKET = "memory-media";
 const CODE_PATTERN = /^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
-const TOKEN_PATTERN = /^sawa_mt_[A-Za-z0-9_-]{32}$/;
+const TOKEN_PATTERN = /^(?:unvi|sawa)_mt_[A-Za-z0-9_-]{32}$/;
 
 const consentColumns: Record<string, string> = {
   gallery: "consent_gallery",
