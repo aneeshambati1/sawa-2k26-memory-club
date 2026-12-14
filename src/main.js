@@ -3194,6 +3194,7 @@ function renderMemories(root) {
         const maxVideo = formatStorageBytes(privateGallerySettings.max_video_bytes);
         galleryLimits.textContent = `Up to ${Number(privateGallerySettings.max_files_per_batch)} files per batch · Photos up to ${maxPhoto} · Videos up to ${maxVideo}.`;
         const usage = uploadsData.usage || {};
+        galleryUsage.dataset.bytesUsed = String(Number(usage.bytes_used || 0));
         galleryUsage.textContent = `${Number(usage.file_count || 0)} files stored · ${formatStorageBytes(usage.bytes_used)} of ${formatStorageBytes(usage.quota_bytes)} used.`;
         renderPrivateGalleryItems(uploadsData.items || []);
       } catch (err) {
