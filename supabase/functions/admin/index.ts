@@ -363,9 +363,10 @@ Deno.serve(async (request) => {
     const { data: signed } = await supabase.storage
       .from(BUCKET)
       .createSignedUrls(rows.map((row) => row.storage_path), 600);
-    const urlByPath = new Map(
-      (signed || []).map((item: { path: string; signedUrl: string }) => [item.path, item.signedUrl]),
-    );
+    const urlByPath = (signed || []).reduce((map, item) => {
+      if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
+      return map;
+    }, new Map<string, string>());
 
     const items = rows.map((row) => ({
       media_id: row.id,
@@ -413,9 +414,10 @@ Deno.serve(async (request) => {
     const { data: signed } = await supabase.storage
       .from(BUCKET)
       .createSignedUrls(rows.map((row) => row.storage_path), 600);
-    const urlByPath = new Map(
-      (signed || []).map((item: { path: string; signedUrl: string }) => [item.path, item.signedUrl]),
-    );
+    const urlByPath = (signed || []).reduce((map, item) => {
+      if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
+      return map;
+    }, new Map<string, string>());
 
     const { data: reportCounts } = await supabase
       .from("media_reports")
@@ -576,9 +578,10 @@ Deno.serve(async (request) => {
     const { data: signed } = await supabase.storage
       .from(BUCKET)
       .createSignedUrls([...new Set(paths)], 600);
-    const urlByPath = new Map(
-      (signed || []).map((item: { path: string; signedUrl: string }) => [item.path, item.signedUrl]),
-    );
+    const urlByPath = (signed || []).reduce((map, item) => {
+      if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
+      return map;
+    }, new Map<string, string>());
 
     const items = rows.map((row) => ({
       report_id: row.id,
