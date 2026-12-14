@@ -1332,7 +1332,7 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 20px); }
 
 
 
-/* UNVI refresh: compact editorial layout, section cards, no rocket */
+/* UNVI refresh: compact editorial layout with curved paper-rocket progress */
 .step-rail--cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
