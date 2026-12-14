@@ -2740,72 +2740,51 @@ function renderStaffWall(root) {
 /* ---------- PAGE: GROUP PHOTOS ---------- */
 function renderGroups(root) {
   const session = loadSession();
-  if (!session) return renderGate(root, "/groups");
-
-  let alive = true;
-  let codes = [];
-  const codePeople = new Map();
-  let photoPeople = [];
-  let openDetail = null;
-
-  root.innerHTML = `
+  if (!session) {
+    root.innerHTML = `
   <div class="page">
     <div class="page-head">
       <p class="eyebrow reveal">GROUP MEMORIES</p>
-      <h1 class="page-title reveal">One photo, <em>many stories.</em></h1>
-      <p class="page-sub reveal">Add up to five group photos together. Registered friends can approve each photo; anyone else can be included as a photo credit.</p>
+      <h1 class="page-title reveal">Your people, <em>your moments.</em></h1>
+      <p class="page-sub reveal">Choose a group photo and tag the friends who are in it.</p>
     </div>
 
-    <div class="mem-grid" style="grid-template-columns:1fr;max-width:820px">
-      <section class="panel reveal" style="margin-top:0">
-        <h3>Add group photographs</h3>
-        <p>You are included automatically. Add friends using only their UNVI participant IDs — they never need to share a private pass or token with you. Friends who allow group-photo links will be shown by their name or opted-in Instagram handle.</p>
+    <div class="mem-grid group-page-layout" style="grid-template-columns:1fr;max-width:820px">
+      <section class="panel reveal group-upload-panel" style="margin-top:0">
+        <h3>Add a group photo</h3>
+        <p>Your name and ID are already here. Add the participant IDs of the people you want to tag; each person can approve their own tag.</p>
+        <div class="group-identity" id="groupIdentity">
+          <div><span>YOUR NAME</span><strong>Loading your details…</strong></div>
+          <div><span>YOUR PARTICIPANT ID</span><strong>${esc(session.code)}</strong></div>
+        </div>
         <div id="groupPicker"></div>
         <div class="field" style="margin-top:18px">
-          <label class="field-label" for="g-people">Also pictured <span>(optional)</span></label>
-          <div class="field-row">
-            <input class="input" id="g-people" placeholder="Name or Instagram username" maxlength="60" />
-            <button type="button" class="btn btn--soft" id="addPhotoPerson">Add</button>
-          </div>
-          <div class="group-people-list" id="photoPeople"></div>
-          <p class="group-credit-note">These are photo credits only. Approval requests are sent only to registered participants added by their UNVI ID.</p>
-        </div>
-        <div class="field" style="margin-top:18px" data-field="caption">
-          <label class="field-label" for="g-cap">Name this group <span>(optional)</span></label>
-          <input class="input" id="g-cap" maxlength="200" placeholder="The Chaos Crew · Bench Buddies · Room 204" />
-        </div>
-        <div class="field">
-          <label class="field-label" for="g-code">Add your friends</label>
+          <label class="field-label" for="g-code">Who do you want to tag?</label>
           <div class="chips" id="chips"></div>
           <div class="group-code-row">
-            <input class="input" id="g-code" placeholder="Enter a friend's UNVI ID" autocapitalize="characters" />
-            <button type="button" class="group-add-friend" id="addFriendCode" aria-label="Add friend by participant ID" title="Add friend">+</button>
+            <input class="input" id="g-code" placeholder="Enter your friend's participant ID" autocapitalize="characters" />
+            <button type="button" class="group-add-friend" id="addFriendCode" aria-label="Add person to tag" title="Add person">+</button>
           </div>
-          <p class="field-help">Tap + after each ID. Their name or opted-in Instagram handle will appear below. They only need to approve the photo — never share their private pass.</p>
+          <p class="field-help">Enter an ID and tap +. They'll receive a request to approve the tag.</p>
           <p class="error-text" id="codeError"></p>
         </div>
         <p class="form-error" id="groupError" role="alert"></p>
-        <button class="btn-submit" id="createBtn"><span id="createLabel">Save this group memory</span></button>
+        <button class="btn-submit" id="createBtn"><span id="createLabel">Save group photo</span></button>
       </section>
-
-      <section id="invitesSection">
-        <div class="section-head" style="margin-top:40px"><span class="section-num">I</span><h2 class="section-title">Waiting for you</h2></div>
-        <p class="section-hint">Photographs someone linked you to. Approve to keep it in your collection, or decline to be removed from it.</p>
-        <div id="invites"></div>
-      </section>
-
-      <section id="memoriesSection">
-        <div class="section-head" style="margin-top:40px"><span class="section-num">II</span><h2 class="section-title">Your group memories</h2></div>
-        <p class="section-hint">Approved by you. Open one to see who else is in it and what they've decided.</p>
-        <div id="memories"></div>
-      </section>
-
-      <div id="detailSlot"></div>
-    </div>
-  </div>`;
 
   const picker = createPhotoPicker({ multiple: true, allowVideo: false });
   root.querySelector("#groupPicker").appendChild(picker.element);
+  const groupIdentity = root.querySelector("#groupIdentity");
+  api.manage({ ...session, action: "lookup" }).then((data) => {
+    if (!alive || !root.isConnected || !groupIdentity) return;
+    const profile = data.profile || {};
+    groupIdentity.innerHTML = `
+      <div><span>YOUR NAME</span><strong>${esc(profile.name || "Participant")}</strong></div>
+      <div><span>YOUR PARTICIPANT ID</span><strong>${esc(profile.participant_code || session.code)}</strong></div>`;
+  }).catch(() => {
+    if (!alive || !root.isConnected || !groupIdentity) return;
+    groupIdentity.querySelector("div:first-child strong").textContent = "Your saved profile";
+  });
 
   const chipsEl = root.querySelector("#chips");
   const codeInput = root.querySelector("#g-code");
@@ -2813,49 +2792,9 @@ function renderGroups(root) {
   const groupError = root.querySelector("#groupError");
   const createBtn = root.querySelector("#createBtn");
   const createLabel = root.querySelector("#createLabel");
-  const photoPeopleEl = root.querySelector("#photoPeople");
-  const photoPersonInput = root.querySelector("#g-people");
   const invitesEl = root.querySelector("#invites");
   const memoriesEl = root.querySelector("#memories");
   const detailSlot = root.querySelector("#detailSlot");
-
-  function renderPhotoPeople() {
-    photoPeopleEl.innerHTML = photoPeople.map((person, index) =>
-      `<span class="group-person-chip">${esc(person)}<button type="button" data-remove-person="${index}" aria-label="Remove ${esc(person)}">×</button></span>`
-    ).join("");
-    const previewNames = photoPeople.slice(0, 3).join(" · ");
-    const remainder = photoPeople.length > 3 ? ` +${photoPeople.length - 3} more` : "";
-    picker.setCredit(previewNames ? `Also pictured · ${previewNames}${remainder}` : "");
-  }
-  root.querySelector("#addPhotoPerson").addEventListener("click", () => {
-    const raw = photoPersonInput.value.trim();
-    if (!raw) return;
-    const value = raw.startsWith("@") ? raw.slice(1) : raw;
-    const isHandle = /^[A-Za-z0-9._]{1,30}$/.test(value) && (raw.startsWith("@") || value.includes("_") || value.includes("."));
-    const label = isHandle ? "@" + value : value;
-    if (label.length > 60 || !/^[A-Za-z0-9@._ -]{1,60}$/.test(label)) {
-      groupError.textContent = "Use a name or Instagram username (not a full profile URL).";
-      return;
-    }
-    if (photoPeople.some((person) => person.toLowerCase() === label.toLowerCase())) {
-      groupError.textContent = "That credit is already added.";
-      return;
-    }
-    if (photoPeople.length >= 20) {
-      groupError.textContent = "You can add up to 20 photo credits.";
-      return;
-    }
-    photoPeople.push(label);
-    groupError.textContent = "";
-    photoPersonInput.value = "";
-    renderPhotoPeople();
-  });
-  photoPeopleEl.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-remove-person]");
-    if (!button) return;
-    photoPeople.splice(Number(button.dataset.removePerson), 1);
-    renderPhotoPeople();
-  });
 
   function renderChips() {
     chipsEl.innerHTML = codes.map((code) => {
@@ -2961,7 +2900,7 @@ function renderGroups(root) {
                 ${m.people?.length ? `<p class="photo-credit-line">In this photo · ${m.people.map((person) => esc(String(person || "").trim())).join(" · ")}</p>` : ""}
               </div>
             </button>`).join("")}</div>`
-        : `<div class="empty-state empty-state--inline"><h2>No group memories yet</h2><p>Upload a group photo above, give it a name, and add friends by their participant IDs.</p></div>`;
+        : `<div class="empty-state empty-state--inline"><h2>No group memories yet</h2><p>Choose a group photo above and tag friends by their participant IDs.</p></div>`;
 
       wireImages(root);
     } catch (err) {
@@ -3135,13 +3074,7 @@ function renderGroups(root) {
     picker.setBusy(true);
 
     try {
-      const res = await api.createGroup({
-        ...session,
-        files,
-        caption: root.querySelector("#g-cap").value.trim(),
-        codes,
-        photoPeople
-      });
+      const res = await api.createGroup({ ...session, files, codes });
       if (res.failures?.length) {
         const failedNames = res.failures.map((item) => item.name).join(", ");
         groupError.textContent = `Saved ${res.saved} of ${res.total} photos. These did not upload: ${failedNames}. Choose only those photos to retry; your people and credits are still here.`;
@@ -3151,11 +3084,8 @@ function renderGroups(root) {
         toast(`Saved ${res.saved} group ${res.saved === 1 ? "photo" : "photos"}. ${res.invited || 0} ${res.invited === 1 ? "participant was" : "participants were"} invited to approve each photo.`, "success", 5500);
         codes = [];
         codePeople.clear();
-        photoPeople = [];
         renderChips();
-        renderPhotoPeople();
         picker.clear();
-        root.querySelector("#g-cap").value = "";
       }
       loadLists();
     } catch (err) {
@@ -3165,12 +3095,11 @@ function renderGroups(root) {
       picker.setBusy(false);
       spin.remove();
       createBtn.disabled = false;
-      createLabel.textContent = "Save group photos";
+      createLabel.textContent = "Save group photo";
     }
   });
 
   renderChips();
-  renderPhotoPeople();
   loadLists();
   initReveals(root);
   return () => { alive = false; picker.destroy(); };
