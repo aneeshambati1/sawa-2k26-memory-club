@@ -29,11 +29,11 @@ Install Node.js first.
 
 Clone the repository:
 
-    git clone YOUR_REPOSITORY_URL
+    git clone YOUR_REPOSITORY_URL unvi-2k26-memory-club
 
 Enter the project folder:
 
-    cd sawa-2k26-memory-club
+    cd unvi-2k26-memory-club
 
 Install dependencies:
 
@@ -62,10 +62,11 @@ Open the local address printed in the terminal.
 
 1. Create or select the intended Supabase project.
 2. Set the project URL and publishable/anon key in the frontend environment.
-3. Apply all SQL migrations in `supabase/migrations/` in numeric order, through migration 009.
+3. Apply all SQL migrations in `supabase/migrations/` in numeric order, through migration 009. The deployment script runs `supabase db push` before deploying the functions.
 4. Deploy the Edge Functions in `supabase/functions/`.
-5. Confirm the `memory-media` bucket exists and is private.
-6. Configure the Edge Function server secret `SUPABASE_SERVICE_ROLE_KEY` in Supabase secrets only.
+5. Run `npm run deploy:supabase` with `SUPABASE_PROJECT_REF` and a Supabase CLI access token configured.
+6. Confirm the `memory-media` bucket exists and is private.
+7. Keep the Supabase service-role key exclusively in Supabase Edge Function secrets (never in frontend variables).
 
 Never put the service-role key in Vite variables, the browser bundle, GitHub source, or Vercel public environment variables.
 
