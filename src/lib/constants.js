@@ -1,5 +1,5 @@
 export const BRAND = {
-  title: "SAWA 2K26",
+  title: "UNVI 2K26",
   club: "The Memory Club",
   years: "2025 — 2027",
   tagline: "Four campuses. A thousand stories. Zero chance we're forgetting this."
