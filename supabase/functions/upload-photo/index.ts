@@ -208,8 +208,12 @@ Deno.serve(async (request) => {
           console.error("Storage removal failed:", removeError.message);
           return response({ error: "Couldn't remove your photo. Please try again." }, 500);
         }
-        await supabase.from("media").delete().eq("participant_id", me.id)
+        const { error: deleteError } = await supabase.from("media").delete().eq("participant_id", me.id)
           .in("purpose", ["portrait", "staff_portrait"]);
+        if (deleteError) {
+          console.error("Portrait record delete failed:", deleteError.message);
+          return response({ error: "Your photo file was removed, but its record couldn't be cleared. Please retry so we can finish the cleanup." }, 500);
+        }
       }
       const usage = await usageOf(supabase, me.id);
       const freed = rows.reduce((n: number, r: { size_bytes: number }) => n + Number(r.size_bytes || 0), 0);
@@ -432,21 +436,22 @@ Deno.serve(async (request) => {
       return response({ error: "Couldn't save your photo. Your previous photo is still safe; please try again." }, 500);
     }
 
-    // The database now points to the new object. A cleanup failure can only
-    // leave an inaccessible private orphan; it cannot break the current portrait.
+    // The database now points to the new object. If cleanup of the old object
+    // fails, keep it counted against storage rather than silently undercounting.
+    let previousObjectRemains = false;
     if (previous?.storage_path && previous.storage_path !== storagePath) {
       const { error: oldStorageError } = await supabase.storage.from(BUCKET).remove([previous.storage_path]);
       if (oldStorageError) {
+        previousObjectRemains = true;
         console.error("Previous portrait cleanup failed after replacement:", oldStorageError.message);
       }
     }
 
-    await writeUsage(
-      supabase,
-      me.id,
-      bytesAfterReplacement + photo.size,
-      Math.max(0, usage.file_count - (previous ? 1 : 0)) + 1,
-    );
+    const storedBytes = bytesAfterReplacement + photo.size + (previousObjectRemains ? freedBytes : 0);
+    const storedCount = previousObjectRemains
+      ? usage.file_count + 1
+      : Math.max(0, usage.file_count - (previous ? 1 : 0)) + 1;
+    await writeUsage(supabase, me.id, storedBytes, storedCount);
 
     return response({
       success: true,
