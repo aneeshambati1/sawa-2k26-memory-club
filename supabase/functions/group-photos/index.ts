@@ -452,6 +452,13 @@ Deno.serve(async (request) => {
       .select("approval_status, approved_at, participants(full_name, participant_code)")
       .eq("media_id", mediaId);
 
+    // An invited person may preview the photograph to decide whether to approve,
+    // but must not see anyone else's identity until they approve their own place.
+    // The uploader can see all invitation statuses for the photo they uploaded.
+    const visibleMembers = media.participant_id === me.id
+      ? (members || [])
+      : (members || []).filter((member) => member.approval_status === "approved");
+
     const { data: signed } = await supabase.storage
       .from(BUCKET)
       .createSignedUrl(media.storage_path, 900);
@@ -466,7 +473,7 @@ Deno.serve(async (request) => {
         is_owner: media.participant_id === me.id,
       },
       // deno-lint-ignore no-explicit-any
-      members: (members || []).map((member: any) => ({
+      members: visibleMembers.map((member: any) => ({
         name: member.participants?.full_name,
         participant_code: member.participants?.participant_code,
         approval_status: member.approval_status,
@@ -479,6 +486,9 @@ Deno.serve(async (request) => {
   if (action === "invite") {
     if (me.status !== "active") {
       return response({ error: "This registration can't invite people right now." }, 409);
+    }
+    if (me.consent_group !== true) {
+      return response({ error: "Turn on group-photo participation in My Memories before inviting more people." }, 403);
     }
     const mediaId = cleanText(body.media_id, 40);
     if (!mediaId) return response({ error: "Please provide a photo." }, 400);
