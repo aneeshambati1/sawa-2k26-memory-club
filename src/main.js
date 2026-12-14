@@ -3,31 +3,19 @@
    Complete application. Files needed: this, src/admin.js, src/style.css.
    ========================================================================== */
 
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "@neon/neon-js/supabase";
 import { createAdminPage } from "./admin.js";
 import "./style.css";
 import "./style-fixes.css";
 
 /* ---------- CONFIG ---------- */
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
-const configured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
-
-const browserStorage = typeof sessionStorage !== "undefined" ? sessionStorage : undefined;
-
-const sb = configured
-  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: {
-        storage: browserStorage,
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: false
-      }
-    })
-  : null;
+const NEON_URL = import.meta.env.VITE_NEON_URL || "";
+const API_BASE = "/api";
+const configured = Boolean(NEON_URL);
+const sb = configured ? createClient(NEON_URL) : null;
 
 if (!configured) {
-  console.warn("[UNVI] Supabase keys missing. Create a .env file with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY, then restart.");
+  console.warn("[UNVI] Neon is not configured. Set VITE_NEON_URL in the deployment environment.");
 }
 
 /* ---------- CONSTANTS ---------- */
@@ -262,64 +250,105 @@ function toast(message, tone = "info", ms = 4200) {
 }
 
 /* ---------- API ---------- */
-const OFFLINE_MSG = "The club isn't connected to its server yet. Add your Supabase keys to .env and restart.";
+const OFFLINE_MSG = "The club isn't connected to its Neon backend yet. Please try again later.";
 
-async function unwrap(error) {
-  let message = "Something went wrong. Please try again.";
+async function currentAccessToken() {
+  if (!sb) return "";
   try {
-    const body = await error?.context?.json();
-    if (body?.error) message = body.error;
-  } catch { /* keep default */ }
-  return new Error(message);
+    const { data } = await sb.auth.getSession();
+    return data?.session?.access_token || "";
+  } catch {
+    return "";
+  }
+}
+
+async function readApiResponse(res, fallback) {
+  let data = {};
+  try { data = await res.json(); } catch { /* non-JSON response */ }
+  if (!res.ok) throw new Error(data.error || fallback || "Something went wrong. Please try again.");
+  return data;
 }
 
 async function invoke(name, body, timeout = 20000) {
-  if (!sb) throw new Error(OFFLINE_MSG);
+  if (!configured) throw new Error(OFFLINE_MSG);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
-    const headers = {};
-    const { data: sess } = await sb.auth.getSession();
-    if (sess?.session?.access_token) headers.Authorization = `Bearer ${sess.session.access_token}`;
-
-    const { data, error } = await sb.functions.invoke(name, { body, headers, signal: ctrl.signal });
-    if (error) throw await unwrap(error);
-    return data;
+    const token = await currentAccessToken();
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE}/${name}`, {
+      method: "POST", headers, body: JSON.stringify(body || {}), signal: ctrl.signal
+    });
+    return await readApiResponse(res, "The server request failed.");
   } catch (err) {
     if (err?.name === "AbortError") throw new Error("The server took too long. Please try again.");
     throw err;
   } finally { clearTimeout(timer); }
 }
 
-async function invokeForm(name, formData) {
+async function invokeForm(name, formData, timeout = 60000) {
   if (!configured) throw new Error(OFFLINE_MSG);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 60000);
+  const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
-      method: "POST",
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-      body: formData,
-      signal: ctrl.signal
+    const token = await currentAccessToken();
+    const headers = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE}/${name}`, {
+      method: "POST", headers, body: formData, signal: ctrl.signal
     });
-    let data = {};
-    try { data = await res.json(); } catch { /* non-JSON */ }
-    if (!res.ok) throw new Error(data.error || "Upload failed. Please try again.");
-    return data;
+    return await readApiResponse(res, "Upload failed. Please try again.");
   } catch (err) {
     if (err?.name === "AbortError") throw new Error("The upload took too long. Please try again.");
     throw err;
   } finally { clearTimeout(timer); }
 }
 
+async function presignAndUpload(uploadKind, files, metadata = {}) {
+  if (!configured) throw new Error(OFFLINE_MSG);
+  if (!Array.isArray(files) || !files.length) throw new Error("Choose a file first.");
+  const token = await currentAccessToken();
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const requestBody = {
+    upload_kind: uploadKind,
+    files: files.map((file) => ({ name: file.name, type: file.type, size: file.size })),
+    ...metadata
+  };
+  const signed = await fetch(`${API_BASE}/presign-upload`, {
+    method: "POST", headers, body: JSON.stringify(requestBody)
+  });
+  const prepared = await readApiResponse(signed, "Couldn't prepare the upload.");
+  const uploads = prepared.uploads || [];
+  if (uploads.length !== files.length) throw new Error("The upload service returned an incomplete batch.");
+  const results = await Promise.all(uploads.map(async (upload, index) => {
+    const file = files[index];
+    const put = await fetch(upload.upload_url, {
+      method: upload.method || "PUT",
+      headers: upload.headers || { "Content-Type": file.type },
+      body: file,
+      mode: "cors",
+      credentials: "omit"
+    });
+    if (!put.ok) {
+      let detail = "";
+      try { detail = await put.text(); } catch { /* empty */ }
+      throw new Error(`${file.name || "File"} couldn't be uploaded to private storage (${put.status}). ${detail.slice(0, 180)}`);
+    }
+    return upload;
+  }));
+  return { ...prepared, uploads: results };
+}
+
 const api = {
   register: (payload) => invoke("register-participant", payload),
-  uploadPortrait: ({ code, token, file }) => {
-    const fd = new FormData();
-    fd.append("participant_code", code);
-    fd.append("manage_token", token);
-    fd.append("photo", file);
-    return invokeForm("upload-photo", fd);
+  uploadPortrait: async ({ code, token, file }) => {
+    const prepared = await presignAndUpload("portrait", [file], { participant_code: code, manage_token: token });
+    return invoke("upload-photo", {
+      action: "confirm_uploads", participant_code: code, manage_token: token,
+      intent_ids: prepared.uploads.map((item) => item.intent_id)
+    });
   },
   removePortrait: ({ code, token }) => invoke("upload-photo", { action: "remove", participant_code: code, manage_token: token }),
   gallery: (params) => invoke("public-gallery", params),
@@ -329,27 +358,27 @@ const api = {
   },
   manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
   staffWall: (payload) => invoke("staff-wall", payload),
-  createGroup: ({ code, token, file, caption, codes }) => {
-    const fd = new FormData();
-    fd.append("participant_code", code);
-    fd.append("manage_token", token);
-    fd.append("photo", file);
-    fd.append("caption", caption || "");
-    fd.append("codes", JSON.stringify(codes || []));
-    return invokeForm("group-photos", fd);
+  createGroup: async ({ code, token, file, caption, codes }) => {
+    const prepared = await presignAndUpload("group", [file], {
+      participant_code: code, manage_token: token, caption: caption || "", codes: codes || []
+    });
+    return invoke("group-photos", {
+      action: "confirm_create", participant_code: code, manage_token: token,
+      intent_id: prepared.uploads[0].intent_id
+    });
   },
   group: ({ code, token, ...rest }) => invoke("group-photos", { participant_code: code, manage_token: token, ...rest }),
   like: (media_id, visitor_key) => invoke("public-gallery", { action: "like", media_id, visitor_key }),
   unlike: (media_id, visitor_key) => invoke("public-gallery", { action: "unlike", media_id, visitor_key }),
   report: ({ media_id, reason, details, visitor_key }) => invoke("public-gallery", { action: "report", media_id, reason, details, visitor_key }),
-  uploadGalleryBatch: ({ code, token, files, caption }) => {
-    const fd = new FormData();
-    fd.append("participant_code", code);
-    fd.append("manage_token", token);
-    fd.append("action", "gallery");
-    fd.append("caption", caption || "");
-    files.forEach((f) => fd.append("files", f));
-    return invokeForm("upload-photo", fd);
+  uploadGalleryBatch: async ({ code, token, files, caption }) => {
+    const prepared = await presignAndUpload("gallery", files, {
+      participant_code: code, manage_token: token, caption: caption || ""
+    });
+    return invoke("upload-photo", {
+      action: "confirm_uploads", participant_code: code, manage_token: token,
+      intent_ids: prepared.uploads.map((item) => item.intent_id)
+    });
   },
   listMyUploads: ({ code, token }) => invoke("upload-photo", { action: "list_mine", participant_code: code, manage_token: token }),
   removeMedia: ({ code, token, media_id }) => invoke("upload-photo", { action: "remove_media", participant_code: code, manage_token: token, media_id }),
@@ -1242,17 +1271,17 @@ function renderStudentRegister(root) {
         </section>
         <section class="form-section" id="sec-consent" hidden>
           <div class="section-head"><span class="section-num">05</span><h2 class="section-title">Your permissions</h2></div>
-          <p class="section-hint">Every switch is off by default. You can change any of them later from My Memories.</p>
+          <p class="section-hint">Sharing permissions are optional and off by default. The participation agreement below is required to register.</p>
           <div class="consent-list">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_gallery" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Use my photo in fest galleries</strong><p>The team may include my approved photo in campus, batch and fest collections.</p></span>
             </label>
             <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="f-common" disabled /><span class="switch-track"></span></span>
+              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="f-common /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Show me in the Common Gallery</strong>
-              <p>Students from all four campuses will see my approved photo, name, campus, batch and a clickable link to my Instagram profile.</p>
-              <p class="consent-note" id="commonNote">Add your Instagram username above to turn this on.</p></span>
+              <p>Students from all four campuses may see my approved photo, name, campus and batch. Instagram is optional and appears only if I separately allow social attribution.</p>
+              <p class="consent-note" id="commonNote">Your name, campus and batch can appear without Instagram.</p></span>
             </label>
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_group" /><span class="switch-track"></span></span>
@@ -1269,7 +1298,14 @@ function renderStudentRegister(root) {
               <span class="consent-copy"><strong>List me in the opt-in participant directory</strong><p>Name, campus and batch only — so batchmates can look you up.</p></span>
             </label>
           </div>
-          <p class="privacy-strip">Phone numbers are not collected. Private IDs never appear anywhere public. You can withdraw any permission, remove your photo, or request full deletion at any time.</p>
+          <div class="participation-required" data-field="consent_participation">
+            <label class="consent-item">
+              <span class="switch"><input type="checkbox" name="consent_participation" required /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Required: Participation agreement</strong><p>I agree to take part in UNVI 2K26 Memory Club. I understand that photo, Common Gallery, group-photo, social and directory sharing choices above are separate and optional.</p></span>
+            </label>
+            <p class="error-text" data-error="consent_participation" role="alert"></p>
+          </div>
+          <p class="privacy-strip">Phone numbers are not collected. Private IDs never appear anywhere public. You can withdraw optional sharing permissions, remove your photo, or request full deletion at any time.</p>
           <div class="pass-actions" style="margin-top:20px">
             <button type="button" class="btn btn--ghost" id="backBtn5">← Back</button>
             <button type="button" class="btn btn--soft" id="nextBtn5">Next →</button>
@@ -1337,7 +1373,8 @@ function renderStudentRegister(root) {
       consent_common_gallery: d.get("consent_common_gallery") === "on",
       consent_group: d.get("consent_group") === "on",
       consent_social: d.get("consent_social") === "on",
-      consent_directory: d.get("consent_directory") === "on"
+      consent_directory: d.get("consent_directory") === "on",
+      consent_participation: d.get("consent_participation") === "on"
     };
     
     root.querySelector("#reviewSummary").innerHTML = `
@@ -1350,7 +1387,8 @@ function renderStudentRegister(root) {
         ${summary.cohort ? `<p><strong>Batch:</strong> ${esc(summary.cohort)}</p>` : ""}
         ${summary.instagram ? `<p><strong>Instagram:</strong> @${esc(summary.instagram)}</p>` : ""}
         <p><strong>Photo:</strong> ${summary.has_photo ? "Uploaded" : "None"}</p>
-        <p><strong>Consents:</strong></p>
+        <p><strong>Participation agreement:</strong> ${summary.consent_participation ? "Accepted" : "Not accepted"}</p>
+        <p><strong>Optional sharing choices:</strong></p>
         <ul style="margin:0 0 0 20px;font-size:13px;color:var(--ink-soft)">
           <li>Fest galleries: ${summary.consent_gallery ? "✓" : "✗"}</li>
           <li>Common Gallery: ${summary.consent_common_gallery ? "✓" : "✗"}</li>
@@ -1377,12 +1415,15 @@ function renderStudentRegister(root) {
 
   function refreshConsentNotes() {
     const has = igInput.value.trim().replace(/^@/, "").length > 0;
-    commonSwitch.disabled = !has;
-    if (!has) commonSwitch.checked = false;
-    commonNote.textContent = has ? "Your Instagram will be clickable in the gallery. You can turn this off any time." : "Add your Instagram username above to turn this on.";
+    commonSwitch.disabled = false;
+    commonNote.textContent = has
+      ? "Instagram remains optional; it appears only if you also allow social attribution."
+      : "Your name, campus and batch can appear without Instagram.";
     socialSwitch.disabled = !has;
     if (!has) socialSwitch.checked = false;
-    socialNote.textContent = has ? "Your Instagram will be tagged in social posts. You can turn this off any time." : "Add your Instagram username above to turn this on.";
+    socialNote.textContent = has
+      ? "Your Instagram is used only when you allow social attribution."
+      : "Add an Instagram username above to enable social attribution.";
     h.syncSwitches();
   }
   igInput.addEventListener("input", refreshConsentNotes);
@@ -1426,6 +1467,7 @@ function renderStudentRegister(root) {
       consent_group: d.get("consent_group") === "on",
       consent_social: d.get("consent_social") === "on",
       consent_directory: d.get("consent_directory") === "on",
+      consent_participation: d.get("consent_participation") === "on",
       under_18: under,
       minor_permission_confirmed: under ? d.get("minor_permission_confirmed") === "on" : false,
       website: String(d.get("website") || ""),
@@ -1433,6 +1475,7 @@ function renderStudentRegister(root) {
     };
 
     const errors = [];
+    if (!p.consent_participation) errors.push(["consent_participation", "Please accept the participation agreement to register."]);
     if (!p.name) errors.push(["name", "Please tell us your name."]);
     if (!CAMPUSES.includes(p.campus)) errors.push(["campus", "Please choose your campus."]);
     const allowed = COHORTS[p.level]?.[p.stream] || [];
@@ -1440,7 +1483,6 @@ function renderStudentRegister(root) {
     if (!p.stream) errors.push(["stream", "Choose MPC or BiPC."]);
     if (!p.cohort || !allowed.includes(p.cohort)) errors.push(["cohort", "Choose the batch that matches your category and stream."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
-    if (p.consent_common_gallery && !p.instagram) errors.push(["instagram", "The Common Gallery needs your Instagram username."]);
     if (p.consent_social && !p.instagram) errors.push(["instagram", "Social attribution needs your Instagram username."]);
     if (under && !p.minor_permission_confirmed) errors.push(["minor_permission_confirmed", "Please confirm that permission has been given."]);
     if (errors.length) {
@@ -1607,7 +1649,7 @@ function renderFacultyRegister(root) {
       <h1 class="page-title tracking-in">The people behind the pages.</h1>
       <p class="page-sub reveal">A quieter register, kept with care. Your details are recorded so students can thank you — nothing more is asked of you than you wish to give.</p>
     </div>
-    ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> Add Supabase keys to a <code>.env</code> file and restart before submitting.</p>`}
+    ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> Set VITE_NEON_URL and the server-side Neon variables before submitting.</p>`}
     <div class="form-layout">
       ${journeyRail(FACULTY_SECTIONS, "horizontal")}
       <form class="dossier-form" id="form" novalidate>
@@ -1671,7 +1713,7 @@ function renderFacultyRegister(root) {
 
         <section class="form-section" id="sec-visibility" hidden>
           <div class="section-head"><span class="section-num">V</span><h2 class="section-title">Visibility</h2></div>
-          <p class="section-hint">All off by default. You may change these later from My Memories.</p>
+          <p class="section-hint">Visibility permissions are optional and off by default. The participation agreement below is required to register.</p>
           <div class="consent-list">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_directory" /><span class="switch-track"></span></span>
@@ -1684,10 +1726,10 @@ function renderFacultyRegister(root) {
               <p>Approved photographs may appear in staff team collections and campus galleries.</p></span>
             </label>
             <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="s-common" disabled /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>Include me in the public staff gallery with my Instagram</strong>
-              <p>Displays your approved portrait, name, role, campus and a link to your Instagram profile.</p>
-              <p class="consent-note" id="commonNote">Add an Instagram username above to enable this.</p></span>
+              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="s-common /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Include me in the public staff gallery</strong>
+              <p>Displays your approved portrait, name, role and campus. Instagram is optional and appears only if you separately allow social attribution.</p>
+              <p class="consent-note" id="commonNote">Your portrait, name, role and campus can appear without Instagram.</p></span>
             </label>
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_social" id="s-social" disabled /><span class="switch-track"></span></span>
@@ -1696,7 +1738,14 @@ function renderFacultyRegister(root) {
               <p class="consent-note" id="socialNote">Add an Instagram username above to enable this.</p></span>
             </label>
           </div>
-          <p class="privacy-strip">Your record is kept separate from student records. You can withdraw any permission or request complete erasure at any time from My Memories.</p>
+          <div class="participation-required" data-field="consent_participation">
+            <label class="consent-item">
+              <span class="switch"><input type="checkbox" name="consent_participation" required /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Required: Participation agreement</strong><p>I agree to take part in the UNVI 2K26 Memory Club staff record. My portrait, appreciation-wall, Common Gallery and social-sharing choices remain separate and optional.</p></span>
+            </label>
+            <p class="error-text" data-error="consent_participation" role="alert"></p>
+          </div>
+          <p class="privacy-strip">Your record is kept separate from student records. You can withdraw optional sharing permissions or request complete erasure at any time from My Memories.</p>
           <div class="pass-actions" style="margin-top:20px">
             <button type="button" class="btn btn--ghost" id="backBtn5">← Back</button>
             <button type="button" class="btn btn--soft" id="nextBtn5">Next →</button>
@@ -1754,7 +1803,8 @@ function renderFacultyRegister(root) {
       consent_directory: d.get("consent_directory") === "on",
       consent_gallery: d.get("consent_gallery") === "on",
       consent_common_gallery: d.get("consent_common_gallery") === "on",
-      consent_social: d.get("consent_social") === "on"
+      consent_social: d.get("consent_social") === "on",
+      consent_participation: d.get("consent_participation") === "on"
     };
     
     root.querySelector("#reviewSummary").innerHTML = `
@@ -1765,7 +1815,8 @@ function renderFacultyRegister(root) {
         ${summary.department ? `<p><strong>Department:</strong> ${esc(summary.department)}</p>` : ""}
         ${summary.instagram ? `<p><strong>Instagram:</strong> @${esc(summary.instagram)}</p>` : ""}
         <p><strong>Portrait:</strong> ${summary.has_photo ? "Uploaded" : "None"}</p>
-        <p><strong>Consents:</strong></p>
+        <p><strong>Participation agreement:</strong> ${summary.consent_participation ? "Accepted" : "Not accepted"}</p>
+        <p><strong>Optional visibility choices:</strong></p>
         <ul style="margin:0 0 0 20px;font-size:13px;color:var(--ink-soft)">
           <li>Appreciation wall: ${summary.consent_directory ? "✓" : "✗"}</li>
           <li>Staff galleries: ${summary.consent_gallery ? "✓" : "✗"}</li>
@@ -1777,12 +1828,15 @@ function renderFacultyRegister(root) {
 
   function refreshCommon() {
     const has = igInput.value.trim().replace(/^@/, "").length > 0;
-    commonSwitch.disabled = !has;
-    if (!has) commonSwitch.checked = false;
-    commonNote.textContent = has ? "Your Instagram will be linked from the staff gallery." : "Add an Instagram username above to enable this.";
+    commonSwitch.disabled = false;
+    commonNote.textContent = has
+      ? "Instagram remains optional; it appears only if you also allow social attribution."
+      : "Your approved portrait, name, role and campus can appear without Instagram.";
     socialSwitch.disabled = !has;
     if (!has) socialSwitch.checked = false;
-    socialNote.textContent = has ? "Your Instagram will be tagged in social posts." : "Add an Instagram username above to enable this.";
+    socialNote.textContent = has
+      ? "Your Instagram is used only when you allow social attribution."
+      : "Add an Instagram username above to enable social attribution.";
     h.syncSwitches();
   }
   igInput.addEventListener("input", refreshCommon);
@@ -1823,16 +1877,17 @@ function renderFacultyRegister(root) {
       consent_common_gallery: d.get("consent_common_gallery") === "on",
       consent_social: d.get("consent_social") === "on",
       consent_directory: d.get("consent_directory") === "on",
+      consent_participation: d.get("consent_participation") === "on",
       website: String(d.get("website") || ""),
       form_seconds: Math.round((Date.now() - mountedAt) / 1000)
     };
 
     const errors = [];
+    if (!p.consent_participation) errors.push(["consent_participation", "Please accept the participation agreement to register."]);
     if (!p.name) errors.push(["name", "Please enter your name."]);
     if (!CAMPUSES.includes(p.campus)) errors.push(["campus", "Please select your campus."]);
     if (!p.role || !STAFF_ROLES.includes(p.role)) errors.push(["role", "Please select your role."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
-    if (p.consent_common_gallery && !p.instagram) errors.push(["instagram", "The staff gallery needs your Instagram username."]);
     if (p.consent_social && !p.instagram) errors.push(["instagram", "Social attribution needs your Instagram username."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
@@ -1964,6 +2019,7 @@ function renderFacultySuccess(root) {
 /* ---------- PAGE: GALLERIES ---------- */
 const GALLERY_TABS = [
   { key: "common", label: "Students" },
+  { key: "gallery", label: "Community uploads" },
   { key: "staff", label: "Faculty & Staff" },
   { key: "campus", label: "Campus" },
   { key: "batch", label: "Batch" },
@@ -1980,6 +2036,7 @@ function renderGallery(root) {
   let loading = false;
   let alive = true;
   const visitorKey = `unvi_v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const shareSession = loadSession();
 
   root.innerHTML = `
   <div class="page">
@@ -1988,6 +2045,29 @@ function renderGallery(root) {
       <h1 class="page-title reveal">A thousand faces, <em>one wall.</em></h1>
       <p class="page-sub reveal">Everyone here chose to be seen. Only approved photographs and explicit permissions appear — no phone numbers, no private details, ever.</p>
     </div>
+    <section class="panel reveal" style="margin-top:0" id="shareMemoryPanel">
+      <h3>Share a memory with the club</h3>
+      <p>Send up to five photos or videos in one batch. Your files stay private until the team approves them. You can send another batch any time.</p>
+      ${shareSession ? `
+        <p class="section-hint">Switch on <strong>Common Gallery</strong> in My Memories before uploading. Instagram is optional. Photos can be up to 50 MB and videos up to 200 MB each.</p>
+        <p><a class="link-btn" href="#/memories">Manage my sharing permissions →</a></p>
+        <form id="shareMemoryForm" novalidate>
+          <div id="shareMemoryPicker"></div>
+          <div class="field" style="margin-top:14px">
+            <label class="field-label" for="shareMemoryCaption">Caption <span>(optional)</span></label>
+            <input class="input" id="shareMemoryCaption" maxlength="200" placeholder="A little context for this memory…" />
+          </div>
+          <p class="form-error" id="shareMemoryError" role="alert"></p>
+          <button class="btn btn--soft" type="submit" id="shareMemorySubmit">Send to review</button>
+        </form>
+      ` : `
+        <p>Community uploads use a participant pass to prevent anonymous spam and keep permissions attached to the uploader.</p>
+        <div class="pass-actions">
+          <a class="btn btn--soft" href="#/memories">Open My Memories</a>
+          <a class="btn btn--ghost" href="#/student">Register</a>
+        </div>
+      `}
+    </section>
     <div class="tab-bar" id="tabs">
       ${GALLERY_TABS.map((t) => `<button class="chip${t.key === "common" ? " is-active" : ""}" data-tab="${t.key}">${t.label}</button>`).join("")}
     </div>
@@ -2003,6 +2083,50 @@ function renderGallery(root) {
   const moreBtn = root.querySelector("#more");
   const stateSlot = root.querySelector("#stateSlot");
   const countEl = root.querySelector("#count");
+  let sharePicker = null;
+
+  if (shareSession) {
+    sharePicker = createPhotoPicker({ multiple: true });
+    root.querySelector("#shareMemoryPicker").appendChild(sharePicker.element);
+    root.querySelector("#shareMemoryForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const errorEl = root.querySelector("#shareMemoryError");
+      const submit = root.querySelector("#shareMemorySubmit");
+      errorEl.textContent = "";
+      const files = sharePicker.getFiles();
+      if (!files.length) {
+        errorEl.textContent = "Choose at least one photo or video first.";
+        return;
+      }
+      const activeSession = loadSession();
+      if (!activeSession) {
+        errorEl.textContent = "Your participant pass is unavailable. Open My Memories and enter your pass again.";
+        return;
+      }
+      const count = files.length;
+      submit.disabled = true;
+      submit.textContent = "Sending to review…";
+      sharePicker.setBusy(true);
+      try {
+        const result = await api.uploadGalleryBatch({
+          code: activeSession.code,
+          token: activeSession.token,
+          files,
+          caption: root.querySelector("#shareMemoryCaption").value.trim()
+        });
+        sharePicker.clear();
+        root.querySelector("#shareMemoryCaption").value = "";
+        toast(result.message || `${count} ${count === 1 ? "file" : "files"} sent for review. They appear after approval.`, "success", 5000);
+      } catch (err) {
+        errorEl.textContent = err.message;
+        toast(err.message, "error", 5000);
+      } finally {
+        sharePicker.setBusy(false);
+        submit.disabled = false;
+        submit.textContent = "Send to review";
+      }
+    });
+  }
 
   const isPeople = () => tab === "common" || tab === "staff";
 
@@ -2178,7 +2302,7 @@ function renderGallery(root) {
   renderFilters();
   load(true);
   initReveals(root);
-  return () => { alive = false; };
+  return () => { alive = false; if (sharePicker) sharePicker.destroy(); };
 }
 
 /* ---------- PAGE: STAFF WALL ---------- */
@@ -3016,8 +3140,8 @@ route("/groups", renderGroups, { title: "Group Photos" });
 route("/memories", renderMemories, { title: "My Memories" });
 
 route("/admin", createAdminPage({
-  sb, configured, invoke, toast, esc, initReveals, reduced,
-  CAMPUSES, ALL_BATCHES, fmtDate, SUPABASE_URL, SUPABASE_ANON_KEY
+  sb, configured, invoke, presignAndUpload, toast, esc, initReveals, reduced,
+  CAMPUSES, ALL_BATCHES, fmtDate
 }), { title: "Back office", theme: "faculty" });
 
 fallbackHandler = renderWelcome;

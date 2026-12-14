@@ -32,8 +32,8 @@ const SECTIONS = [
 
 export function createAdminPage(deps) {
   const {
-    sb, configured, invoke, toast, esc, initReveals, reduced,
-    CAMPUSES, ALL_BATCHES, fmtDate, SUPABASE_URL, SUPABASE_ANON_KEY
+    sb, configured, invoke, presignAndUpload, toast, esc, initReveals, reduced,
+    CAMPUSES, ALL_BATCHES, fmtDate
   } = deps;
 
   async function accessToken() {
@@ -47,25 +47,29 @@ export function createAdminPage(deps) {
     return invoke("admin", { action, ...extra }, 45000);
   }
 
-  // Multipart uploads need a direct fetch with the admin's JWT.
+  // Larger admin media goes directly to private Neon storage, then is published by ID.
   async function adminUpload(formData) {
-    const token = await accessToken();
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin`, {
-      method: "POST",
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
-      body: formData
+    const file = formData.get("file");
+    if (!(file instanceof File)) throw new Error("Choose a file first.");
+    const prepared = await presignAndUpload("admin", [file], {
+      purpose: String(formData.get("purpose") || ""),
+      campus: String(formData.get("campus") || ""),
+      cohort: String(formData.get("cohort") || ""),
+      caption: String(formData.get("caption") || "")
     });
-    let data = {};
-    try { data = await res.json(); } catch { /* non-JSON */ }
-    if (!res.ok) throw new Error(data.error || "Upload failed.");
-    return data;
+    return invoke("admin", {
+      action: "confirm_upload_fest_media",
+      intent_id: prepared.uploads[0].intent_id
+    });
   }
 
   async function adminCsv(action, filters) {
     const token = await accessToken();
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin`, {
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch("/api/admin", {
       method: "POST",
-      headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
+      headers,
       body: JSON.stringify({ action, ...filters })
     });
     if (!res.ok) {
@@ -85,7 +89,7 @@ export function createAdminPage(deps) {
     if (!configured) {
       root.innerHTML = `<div class="page"><div class="empty-state">
         <h2>Back office unavailable</h2>
-        <p>The Supabase connection isn't configured. Add your project URL and anon key to a <code>.env</code> file and restart.</p>
+        <p>The Neon connection isn't configured. Check the VITE_NEON_URL deployment setting and reload.</p>
         <a class="btn btn--primary" href="#/">Back to the club</a>
       </div></div>`;
       return;
@@ -100,21 +104,21 @@ export function createAdminPage(deps) {
         <div class="page-head">
           <p class="eyebrow reveal">THE BACK OFFICE</p>
           <h1 class="page-title tracking-in">Where the club is kept safe.</h1>
-          <p class="page-sub reveal">Sign in with the account the institution created for you. There is no public administrator signup.</p>
+          <p class="page-sub reveal">Sign in with your invited administrator email. A one-time code keeps this door private; there is no public signup.</p>
         </div>
         <form class="panel gate reveal" id="signIn">
           ${message ? `<p class="form-error" role="alert">${esc(message)}</p>` : ""}
           <div class="field">
-            <label class="field-label" for="a-email">Email</label>
-            <input class="input" id="a-email" type="email" autocomplete="username" placeholder="you@institution" />
+            <label class="field-label" for="a-email">Administrator email</label>
+            <input class="input" id="a-email" type="email" autocomplete="username" placeholder="you@institution" required />
           </div>
-          <div class="field">
-            <label class="field-label" for="a-pass">Password</label>
-            <input class="input" id="a-pass" type="password" autocomplete="current-password" placeholder="Your password" />
+          <div class="field" id="otpField" hidden>
+            <label class="field-label" for="a-otp">One-time code</label>
+            <input class="input" id="a-otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Enter the email code" />
           </div>
           <p class="form-error" id="signError" role="alert"></p>
-          <button class="btn-submit" type="submit" id="signBtn"><span id="signLabel">Sign in</span></button>
-          <p class="submit-note">Access is granted per role. Every action you take is written to the audit log.</p>
+          <button class="btn-submit" type="submit" id="signBtn"><span id="signLabel">Send sign-in code</span></button>
+          <p class="submit-note" id="signHelp">Only accounts already added to the UNVI admin team can sign in. New account creation is disabled.</p>
         </form>
       </div>`;
 
@@ -122,23 +126,41 @@ export function createAdminPage(deps) {
       const btn = root.querySelector("#signBtn");
       const label = root.querySelector("#signLabel");
       const err = root.querySelector("#signError");
+      const emailInput = root.querySelector("#a-email");
+      const otpField = root.querySelector("#otpField");
+      const otpInput = root.querySelector("#a-otp");
+      const help = root.querySelector("#signHelp");
+      let codeSent = false;
 
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
         err.textContent = "";
-        const email = root.querySelector("#a-email").value.trim();
-        const password = root.querySelector("#a-pass").value;
-        if (!email || !password) { err.textContent = "Enter your email and password."; return; }
+        const email = emailInput.value.trim().toLowerCase();
+        if (!email) { err.textContent = "Enter your administrator email."; return; }
+        if (codeSent && !otpInput.value.trim()) { err.textContent = "Enter the one-time code from your email."; return; }
         btn.disabled = true;
-        label.textContent = "Signing in…";
+        label.textContent = codeSent ? "Verifying…" : "Sending code…";
         try {
-          const { error } = await sb.auth.signInWithPassword({ email, password });
+          if (!codeSent) {
+            const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+            if (error) throw new Error(error.message);
+            codeSent = true;
+            emailInput.readOnly = true;
+            otpField.hidden = false;
+            otpInput.required = true;
+            label.textContent = "Verify and sign in";
+            help.textContent = "Check your inbox for the one-time sign-in code. It expires shortly.";
+            otpInput.focus();
+            btn.disabled = false;
+            return;
+          }
+          const { error } = await sb.auth.verifyOtp({ email, token: otpInput.value.trim(), type: "email" });
           if (error) throw new Error(error.message);
           await boot();
         } catch (e2) {
           err.textContent = e2.message || "Sign-in failed.";
           btn.disabled = false;
-          label.textContent = "Sign in";
+          label.textContent = codeSent ? "Verify and sign in" : "Send sign-in code";
         }
       });
       initReveals(root);
