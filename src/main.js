@@ -2667,9 +2667,8 @@ function renderGroups(root) {
     chipsEl.innerHTML = codes.map((code) => {
       const friend = codePeople.get(code);
       const displayName = friend?.display_name || "Checking participant ID…";
-      const instagram = friend?.instagram ? ` · @${esc(friend.instagram)}` : "";
       return `<span class="code-chip group-friend-chip">
-        <span class="group-friend-meta"><strong>${esc(displayName)}</strong><small>${esc(code)}${instagram}</small></span>
+        <span class="group-friend-meta"><strong>${esc(displayName)}</strong><small>${esc(code)}</small></span>
         <button type="button" data-remove="${esc(code)}" aria-label="Remove ${esc(displayName)}">×</button>
       </span>`;
     }).join("");
@@ -2765,11 +2764,7 @@ function renderGroups(root) {
               <div class="memory-info">
                 <p>${esc(m.caption || "Group photo")}</p>
                 <span>${m.is_owner ? "Uploaded by you" : `By ${esc(m.uploaded_by)}`} · ${esc(fmtDate(m.created_at))}</span>
-                ${m.people?.length ? `<p class="photo-credit-line">In this photo · ${m.people.map((person) => {
-                  const value = String(person || "").trim();
-                  const handle = value.match(/^@([A-Za-z0-9._]{1,30})$/);
-                  return handle ? `<a href="https://www.instagram.com/${handle[1]}/" target="_blank" rel="noopener noreferrer">${esc(value)}</a>` : esc(value);
-                }).join(" · ")}</p>` : ""}
+                ${m.people?.length ? `<p class="photo-credit-line">In this photo · ${m.people.map((person) => esc(String(person || "").trim())).join(" · ")}</p>` : ""}
               </div>
             </button>`).join("")}</div>`
         : `<div class="empty-state empty-state--inline"><h2>No group memories yet</h2><p>Upload a group photo above, give it a name, and add friends by their participant IDs.</p></div>`;
