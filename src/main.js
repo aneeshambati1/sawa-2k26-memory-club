@@ -1565,7 +1565,7 @@ function renderStudentRegister(root) {
       picker.setBusy(true);
       h.busy(submitBtn, submitLabel, true, "Slipping your photo in…", "Make this memory official");
       try { await api.uploadPortrait({ code: result.participant_code, token: result.manage_token, file }); }
-      catch (err) { toast(`Your registration is saved, but the photo didn't upload: ${err.message} Add it later from My Memories.`, "error", 8000); }
+      catch (err) { toast(`Your registration is saved, but the photo or video didn't upload: ${err.message} Add it later from My Memories.`, "error", 8000); }
       picker.setBusy(false);
     }
     picker.destroy();
@@ -1607,7 +1607,7 @@ function renderStudentSuccess(root) {
     try { data = await api.manage({ ...session, action: "lookup" }); }
     catch (err) {
       if (!alive || !root.isConnected) return;
-      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't open your pouch</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Enter my pass manually</a></div></div>`;
+      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't open your pouch</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Open My Memories</a></div></div>`;
       return;
     }
     if (!alive || !root.isConnected) return;
@@ -1615,14 +1615,14 @@ function renderStudentSuccess(root) {
     const profile = data.profile;
     const portrait = data.portrait;
     const statusHTML = !portrait
-      ? "<strong>No photo yet.</strong> Add one any time from My Memories."
+      ? "<strong>No photo or video yet.</strong> Add one any time from My Memories."
       : portrait.moderation_status === "pending"
-        ? "<strong>Your photo is in review.</strong> The team checks every photo before it appears anywhere. You'll show up automatically once it's approved."
+        ? "<strong>Your photo or video is in review.</strong> The team checks every upload before it appears anywhere. You'll show up automatically once it's approved."
         : portrait.moderation_status === "approved"
           ? (profile.consents?.common_gallery
-            ? "<strong>Your photo is approved and live</strong> in the Common Gallery, with your Instagram link."
-            : "<strong>Your photo is approved.</strong> You haven't opted into the Common Gallery, so it stays private to you.")
-          : `<strong>Your photo wasn't approved.</strong> ${esc(portrait.rejection_reason || "Please try a different photo from My Memories.")}`;
+            ? "<strong>Your media is approved and live</strong> in the Common Gallery."
+            : "<strong>Your media is approved.</strong> You haven't opted into the Common Gallery, so it stays private to you.")
+          : `<strong>Your photo or video wasn't approved.</strong> ${esc(portrait.rejection_reason || "Please try a different file from My Memories.")}`;
 
     root.innerHTML = `
     <div class="page"><div class="success-body">
@@ -1641,7 +1641,7 @@ function renderStudentSuccess(root) {
         <a class="next-link" href="#/groups"><strong>Group photos</strong><span>Link friends by their UNVI IDs and approve your place.</span></a>
         <a class="next-link" href="#/memories"><strong>My Memories</strong><span>Your photo, permissions and deletion controls.</span></a>
       </div>
-      <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Forget my pass on this device</button></div>
+      <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Sign out on this device</button></div>
     </div></div>`;
 
     const card = createIdentityCard({
@@ -2001,9 +2001,9 @@ function renderFacultyRegister(root) {
     const file = picker.getFile();
     if (file) {
       picker.setBusy(true);
-      h.busy(submitBtn, submitLabel, true, "Sending your portrait…", "Record my place in the club");
+      h.busy(submitBtn, submitLabel, true, "Sending your photo or video…", "Record my place in the club");
       try { await api.uploadPortrait({ code: result.participant_code, token: result.manage_token, file }); }
-      catch (err) { toast(`Your record is saved, but the portrait didn't upload: ${err.message}`, "error", 8000); }
+      catch (err) { toast(`Your record is saved, but the photo or video didn't upload: ${err.message}`, "error", 8000); }
       picker.setBusy(false);
     }
     picker.destroy();
@@ -2039,7 +2039,7 @@ function renderFacultySuccess(root) {
     try { data = await api.manage({ ...session, action: "lookup" }); }
     catch (err) {
       if (!alive || !root.isConnected) return;
-      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't load your record</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Enter my pass manually</a></div></div>`;
+      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't load your record</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Open My Memories</a></div></div>`;
       return;
     }
     if (!alive || !root.isConnected) return;
@@ -2067,7 +2067,7 @@ function renderFacultySuccess(root) {
         <a class="next-link" href="#/gallery"><strong>Staff gallery</strong><span>Portraits and team photographs.</span></a>
         <a class="next-link" href="#/memories"><strong>My record</strong><span>Permissions, portrait and erasure controls.</span></a>
       </div>
-      <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Forget my credentials on this device</button></div>
+      <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Sign out on this device</button></div>
     </div></div>`;
 
     root.querySelector("#certSlot").appendChild(createRecognition({
@@ -3268,7 +3268,7 @@ function renderMemories(root) {
             <div id="memPicker"></div>
             <div class="pass-actions" style="margin-top:14px">
               <button class="btn btn--soft" id="uploadBtn" ${pendingDelete ? "disabled" : ""}>Upload this photo or video</button>
-              ${portrait ? `<button class="btn btn--danger" id="removePhoto">Remove my photo</button>` : ""}
+              ${portrait ? `<button class="btn btn--danger" id="removePhoto">Remove my photo or video</button>` : ""}
             </div>
           </section>
 
@@ -3337,13 +3337,13 @@ function renderMemories(root) {
     root.querySelector("#uploadBtn").addEventListener("click", async (e) => {
       const btn = e.currentTarget;
       const file = picker.getFile();
-      if (!file) { toast("Choose a photo first.", "error", 3000); return; }
+      if (!file) { toast("Choose a photo or video first.", "error", 3000); return; }
       btn.disabled = true;
       btn.textContent = "Uploading…";
       picker.setBusy(true);
       try {
         await api.uploadPortrait({ ...session, file });
-        toast("Photo uploaded. It's now in review.", "success", 4000);
+        toast("Your media is uploaded and now in review.", "success", 4000);
         picker.destroy();
         renderRoute();
       } catch (err) {
@@ -3360,12 +3360,12 @@ function renderMemories(root) {
       btn.textContent = "Removing…";
       try {
         await api.removePortrait(session);
-        toast("Your photo was removed.", "success", 3000);
+        toast("Your photo or video was removed.", "success", 3000);
         picker.destroy();
         renderRoute();
       } catch (err) {
         btn.disabled = false;
-        btn.textContent = "Remove my photo";
+        btn.textContent = "Remove my photo or video";
         toast(err.message, "error", 5000);
       }
     });
