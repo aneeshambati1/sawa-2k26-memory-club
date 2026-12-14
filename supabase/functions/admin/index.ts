@@ -518,7 +518,10 @@ Deno.serve(async (request) => {
     }
 
     const { error: storageError } = await supabase.storage.from(BUCKET).remove([media.storage_path]);
-    if (storageError) console.error("Removal storage cleanup failed:", storageError.message);
+    if (storageError) {
+      console.error("Removal storage cleanup failed:", storageError.message);
+      return response({ error: "The file could not be removed from storage. Nothing was marked as removed; please retry." }, 500);
+    }
 
     const { error: updateError } = await supabase
       .from("media")
@@ -633,7 +636,10 @@ Deno.serve(async (request) => {
         return response({ error: "Staff coordinators can only remove staff media." }, 403);
       }
       const { error: storageError } = await supabase.storage.from(BUCKET).remove([media.storage_path]);
-      if (storageError) console.error("Report removal storage cleanup failed:", storageError.message);
+      if (storageError) {
+        console.error("Report removal storage cleanup failed:", storageError.message);
+        return response({ error: "The reported file could not be removed from storage. The report is still open; please retry." }, 500);
+      }
 
       const { error: mediaError } = await supabase
         .from("media")
@@ -966,7 +972,10 @@ Deno.serve(async (request) => {
     for (let i = 0; i < paths.length; i += 100) {
       const chunk = paths.slice(i, i + 100);
       const { error: removeError } = await supabase.storage.from(BUCKET).remove(chunk);
-      if (removeError) console.error("Deletion storage cleanup failed:", removeError.message);
+      if (removeError) {
+        console.error("Deletion storage cleanup failed:", removeError.message);
+        return response({ error: "Some files could not be removed from storage. Your record has not been erased; please retry the deletion." }, 500);
+      }
     }
 
     // Audit FIRST: the audit log survives participant deletion.
