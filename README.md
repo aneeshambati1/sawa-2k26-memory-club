@@ -62,13 +62,31 @@ Open the local address printed in the terminal.
 
 1. Create or select the intended Supabase project.
 2. Set the project URL and publishable/anon key in the frontend environment.
-3. Apply all SQL migrations in `supabase/migrations/` in numeric order, through migration 009. The deployment script runs `supabase db push` before deploying the functions.
-4. Deploy the Edge Functions in `supabase/functions/`.
-5. Run `npm run deploy:supabase` with `SUPABASE_PROJECT_REF` and a Supabase CLI access token configured.
-6. Confirm the `memory-media` bucket exists and is private.
-7. Keep the Supabase service-role key exclusively in Supabase Edge Function secrets (never in frontend variables).
+3. Preview and apply all pending SQL migrations in `supabase/migrations/` in numeric order, through migration 009. Do not manually edit migration history.
+4. Deploy the seven Edge Functions in `supabase/functions/`.
+5. Confirm the `memory-media` bucket exists and is private.
+6. Keep the Supabase service-role key exclusively in Supabase Edge Function secrets (never in frontend variables).
 
 Never put the service-role key in Vite variables, the browser bundle, GitHub source, or Vercel public environment variables.
+
+### Deploy Supabase through GitHub Actions
+
+A guarded manual workflow is provided at `.github/workflows/deploy-supabase.yml`. It previews the remote migration history and pending migrations first. Both write operations are **off by default**.
+
+After the workflow is available on the repository's default branch:
+
+1. In GitHub, open **Settings → Secrets and variables → Actions**.
+2. Add these repository secrets:
+   - `SUPABASE_ACCESS_TOKEN`: a Supabase personal access token with access to the intended project.
+   - `SUPABASE_DB_PASSWORD`: the database password for that project.
+   - `SUPABASE_PROJECT_REF`: the 20-character project reference from its dashboard URL.
+3. Open **Actions → Deploy Supabase backend (manual) → Run workflow**.
+4. First run with both inputs set to **false**. Check the logs to verify the target project and pending migrations.
+5. Only after reviewing that dry-run output, run it again with `apply_migrations` enabled. Enable `deploy_functions` to deploy all seven Edge Functions in the same run.
+
+Do not add `SUPABASE_SERVICE_ROLE_KEY` to GitHub Actions or Vercel. Supabase's Edge Function runtime provides its platform secrets; any app-specific function secrets must be configured in the Supabase dashboard.
+
+The local `npm run deploy:supabase` command is also available. It previews pending migrations and asks for an explicit typed confirmation before changing the remote project.
 
 ## UNVI participant IDs
 
@@ -82,7 +100,7 @@ Student and staff registrations are sent to the server-side `register-participan
 
 Before opening real registration:
 
-- Confirm migrations 006–009 have been applied successfully, after the earlier core migrations.
+- Confirm migrations 001–009 have been applied successfully, including any earlier core migrations not yet recorded remotely.
 - Deploy all Edge Functions from the same source branch.
 - Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Vercel for Preview and Production as appropriate.
 - Keep `SUPABASE_SERVICE_ROLE_KEY` exclusively in Supabase Edge Function secrets.
