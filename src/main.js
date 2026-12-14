@@ -654,6 +654,17 @@ function certificateSvg(cert) {
   ].join("");
 }
 
+function saveDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 function createCertificatePanel(cert) {
   const isStaff = cert.participant_type === "Staff";
   const wrapper = document.createElement("section");
@@ -683,23 +694,60 @@ function createCertificatePanel(cert) {
 
   const actions = document.createElement("div");
   actions.className = "certificate-actions";
-  const download = document.createElement("button");
-  download.type = "button";
-  download.className = "btn btn--soft";
-  download.textContent = "Download certificate";
-  download.addEventListener("click", () => {
+  const baseName = "sawa-" + String(cert.registration_id || "memory").toLowerCase() + "-certificate";
+  const downloadSvg = document.createElement("button");
+  downloadSvg.type = "button";
+  downloadSvg.className = "btn btn--soft";
+  downloadSvg.textContent = "Download SVG";
+  downloadSvg.addEventListener("click", () => {
     const blob = new Blob([certificateSvg(cert)], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "sawa-" + String(cert.registration_id || "memory").toLowerCase() + "-certificate.svg";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    saveDownload(blob, baseName + ".svg");
     toast("Your certificate has been downloaded.", "success", 3000);
   });
-  actions.appendChild(download);
+  actions.appendChild(downloadSvg);
+
+  const downloadPng = document.createElement("button");
+  downloadPng.type = "button";
+  downloadPng.className = "btn btn--soft";
+  downloadPng.textContent = "Download PNG";
+  downloadPng.addEventListener("click", async () => {
+    downloadPng.disabled = true;
+    downloadPng.textContent = "Preparing PNG…";
+    try {
+      const svgBlob = new Blob([certificateSvg(cert)], { type: "image/svg+xml;charset=utf-8" });
+      const svgUrl = URL.createObjectURL(svgBlob);
+      try {
+        const image = new Image();
+        await new Promise((resolve, reject) => {
+          image.onload = resolve;
+          image.onerror = () => reject(new Error("The certificate image could not be rendered."));
+          image.src = svgUrl;
+        });
+        const canvas = document.createElement("canvas");
+        canvas.width = 1200;
+        canvas.height = 850;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Canvas is unavailable.");
+        context.fillStyle = "#F4EFE5";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        if (!pngBlob) throw new Error("PNG export is unavailable.");
+        saveDownload(pngBlob, baseName + ".png");
+        toast("Your certificate PNG is ready.", "success", 3000);
+      } finally {
+        URL.revokeObjectURL(svgUrl);
+      }
+    } catch {
+      const fallback = new Blob([certificateSvg(cert)], { type: "image/svg+xml;charset=utf-8" });
+      saveDownload(fallback, baseName + ".svg");
+      toast("PNG export wasn't supported here, so we downloaded the crisp SVG certificate instead.", "info", 5000);
+    } finally {
+      downloadPng.disabled = false;
+      downloadPng.textContent = "Download PNG";
+    }
+  });
+  actions.appendChild(downloadPng);
   const note = document.createElement("span");
   note.textContent = "Created from your confirmed registration.";
   actions.appendChild(note);
@@ -1377,8 +1425,8 @@ function renderStudentRegister(root) {
           <p class="section-hint">Take one last look. Nothing is published just because you register.</p>
           <div id="reviewSummary" class="review-summary"></div>
           <div class="review-issued-note">
-            <strong>Your SAWA ID and certificate come next.</strong>
-            <p>After your registration is successfully saved, we'll create your unique participant ID and show you a copy button and a downloadable Memory Club certificate.</p>
+            <strong>Your official SAWA ID is issued after this review.</strong>
+            <p>Once the server confirms your registration, the confirmation screen reveals your copyable participant ID, digital identity card and downloadable Memory Club certificate. No ID is invented or issued before your registration is saved.</p>
           </div>
         </section>
         <div class="submit-bar">
@@ -1808,8 +1856,8 @@ function renderFacultyRegister(root) {
           <p class="section-hint">Please check your record before sending it to the club.</p>
           <div id="reviewSummary" class="review-summary"></div>
           <div class="review-issued-note">
-            <strong>Your SAWA ID and certificate come next.</strong>
-            <p>After your record is successfully saved, we'll create your unique participant ID and show you a copy button and a downloadable keepsake certificate.</p>
+            <strong>Your official SAWA ID and appreciation certificate follow this review.</strong>
+            <p>Once the server confirms your staff record, the confirmation screen reveals your copyable participant ID and downloadable certificate. Your ID is issued only after the record is saved.</p>
           </div>
         </section>
         <div class="submit-bar">
