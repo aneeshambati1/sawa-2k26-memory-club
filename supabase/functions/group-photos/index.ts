@@ -352,9 +352,10 @@ Deno.serve(async (request) => {
     const { data: signed } = await supabase.storage
       .from(BUCKET)
       .createSignedUrls([...new Set(paths)], 900);
-    const urlByPath = new Map(
-      (signed || []).map((item: { path: string; signedUrl: string }) => [item.path, item.signedUrl]),
-    );
+    const urlByPath = (signed || []).reduce((map, item) => {
+      if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
+      return map;
+    }, new Map<string, string>());
 
     const invites: unknown[] = [];
     const memories: unknown[] = [];
