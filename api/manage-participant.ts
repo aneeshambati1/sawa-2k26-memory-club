@@ -132,7 +132,7 @@ async function handle(request: Request) {
   if (action === "lookup" || action === "my_memories") {
     const { data: portrait } = await supabase
       .from("media")
-      .select("id, storage_path, moderation_status, rejection_reason, created_at")
+      .select("id, storage_path, bucket, media_type, moderation_status, rejection_reason, created_at")
       .eq("participant_id", me.id)
       .in("purpose", ["portrait", "staff_portrait"])
       .is("removed_at", null)
@@ -143,10 +143,11 @@ async function handle(request: Request) {
     let portraitInfo = null;
     if (portrait) {
       const { data: signed } = await supabase.storage
-        .from(BUCKET)
+        .from(portrait.bucket || BUCKET)
         .createSignedUrl(portrait.storage_path, 900);
       portraitInfo = {
         media_id: portrait.id,
+        media_type: portrait.media_type || "photo",
         moderation_status: portrait.moderation_status,
         rejection_reason: portrait.rejection_reason,
         photo_url: signed?.signedURL || null,
