@@ -15,7 +15,7 @@ const pool = new Pool({
 });
 pool.on("error", (error) => console.error("[UNVI] Neon pool error", error.message));
 
-const bucketDefault = "memory-media";
+const bucketDefault = process.env.NEON_STORAGE_BUCKET || "memory-media";
 const s3 = new S3Client({
   region: process.env.AWS_REGION || "us-east-2",
   endpoint: process.env.AWS_ENDPOINT_URL_S3,
