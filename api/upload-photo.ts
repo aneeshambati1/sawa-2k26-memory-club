@@ -296,7 +296,7 @@ async function handle(request: Request) {
           mime_type: intent.mime_type, caption: intent.caption, campus: me.campus, cohort: me.cohort
         });
         if (insertError) {
-          await supabase.storage.from(BUCKET).remove([intent.storage_path]);
+          await supabase.storage.from(storageBucket(intent.bucket)).remove([intent.storage_path]);
           return response({ error: "Couldn't save your portrait. Please try again." }, 500);
         }
         await writeUsage(supabase, me.id, Math.max(0, usage.bytes_used - freed) + Number(intent.size_bytes),
