@@ -276,7 +276,7 @@ async function handle(request: Request) {
         const intent = intents[0];
         const { error: insertError } = await supabase.from("media").insert({
           id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
-          bucket: intentBucket, media_type: "photo", purpose: intent.purpose,
+          bucket: storageBucket(intent.bucket), media_type: "photo", purpose: intent.purpose,
           moderation_status: "pending", size_bytes: intent.size_bytes,
           mime_type: intent.mime_type, caption: intent.caption, campus: me.campus, cohort: me.cohort
         });
