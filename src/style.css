@@ -1218,3 +1218,28 @@ html[data-theme="faculty"] .campus-choice-card.is-selected .campus-card-check { 
 @media (prefers-reduced-motion: reduce) {
   .step-continue, .step-continue::after { transition: none !important; }
 }
+
+
+/* Gallery participation and personal private shelf */
+.gallery-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.gallery-like { border-color:var(--line); color:var(--ink-soft); background:var(--card); }
+.gallery-like.is-liked { color:#9A5964; border-color:#C99AA0; background:#F8ECEB; }
+.gallery-report-form { display:grid; gap:9px; margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--card); }
+.gallery-report-form[hidden] { display:none; }
+.gallery-report-form .textarea { min-height:76px; }
+.private-gallery-panel { margin-top:22px; }
+.private-gallery-items { margin-top:18px; }
+.private-gallery-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.private-gallery-item { min-width:0; overflow:hidden; border:1px solid var(--line); border-radius:var(--r-md); background:var(--surface); }
+.private-gallery-preview { aspect-ratio:4 / 3; display:grid; place-items:center; overflow:hidden; background:var(--beige); }
+.private-gallery-preview img, .private-gallery-preview video { width:100%; height:100%; object-fit:cover; display:block; background:#1a1a1a; }
+.private-gallery-unavailable { padding:18px; color:var(--ink-soft); font-size:12px; text-align:center; }
+.private-gallery-meta { display:flex; flex-direction:column; align-items:flex-start; gap:7px; padding:12px; }
+.private-gallery-meta .badge { margin-top:0; }
+.private-gallery-meta > span:not(.badge) { font-size:11px; color:var(--ink-soft); }
+.private-gallery-meta p { margin:0; font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
+.private-gallery-meta .btn { margin-top:4px; }
+@media(max-width:560px) {
+  .private-gallery-grid { grid-template-columns:1fr; }
+  .gallery-actions { gap:6px; }
+}
