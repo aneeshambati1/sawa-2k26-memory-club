@@ -1893,7 +1893,7 @@ function renderFacultyRegister(root) {
         <p><strong>Role:</strong> ${esc(summary.role)}</p>
         ${summary.department ? `<p><strong>Department:</strong> ${esc(summary.department)}</p>` : ""}
         ${summary.instagram ? `<p><strong>Instagram:</strong> @${esc(summary.instagram)}</p>` : ""}
-        <p><strong>Portrait:</strong> ${summary.has_photo ? "Uploaded" : "None"}</p>
+        <p><strong>Photo or video:</strong> ${summary.has_photo ? "Uploaded" : "None"}</p>
         <p><strong>Participation agreement:</strong> ${summary.consent_participation ? "Accepted" : "Not accepted"}</p>
         <p><strong>Optional visibility choices:</strong></p>
         <ul style="margin:0 0 0 20px;font-size:13px;color:var(--ink-soft)">
@@ -2057,11 +2057,11 @@ function renderFacultySuccess(root) {
       ${passPanelHTML({ code: p.participant_code, heading: "Your record credentials", blurb: "Your participant ID identifies your record. Keep the private backup safe in case you need to open your record on another device." })}
       <p class="status-note reveal">${portrait
         ? portrait.moderation_status === "approved"
-          ? "<strong>Your portrait is approved.</strong> It appears in the staff gallery only where you have given permission."
+          ? "<strong>Your media is approved.</strong> It appears in the staff gallery only where you have given permission."
           : portrait.moderation_status === "pending"
-            ? "<strong>Your portrait is awaiting review.</strong> Nothing is published until the team approves it."
-            : `<strong>Your portrait wasn't approved.</strong> ${esc(portrait.rejection_reason || "You may submit a different photograph from My Memories.")}`
-        : "<strong>No portrait on file.</strong> You can add one at any time from My Memories."}</p>
+            ? "<strong>Your photo or video is awaiting review.</strong> Nothing is published until the team approves it."
+            : `<strong>Your photo or video wasn't approved.</strong> ${esc(portrait.rejection_reason || "You may submit a different file from My Memories.")}`
+        : "<strong>No photo or video on file.</strong> You can add one at any time from My Memories."}</p>
       <div class="next-grid reveal">
         <a class="next-link" href="#/staff-wall"><strong>Appreciation wall</strong><span>See the notes students have left for colleagues.</span></a>
         <a class="next-link" href="#/gallery"><strong>Staff gallery</strong><span>Portraits and team photographs.</span></a>
@@ -2807,6 +2807,7 @@ function renderGroups(root) {
         <section class="panel reveal group-upload-panel" style="margin-top:0">
           <h3>Add a group photo</h3>
           <p>Your name and ID are shown below. Add the participant IDs of the friends you want to tag.</p>
+          <p class="field-help">Group-photo permission is managed in <a class="link-btn" href="#/memories">My Memories</a>.</p>
           <div class="group-identity" id="groupIdentity">
             <div><span>YOUR NAME</span><strong>Loading your details…</strong></div>
             <div><span>YOUR PARTICIPANT ID</span><strong>${esc(session.code)}</strong></div>
