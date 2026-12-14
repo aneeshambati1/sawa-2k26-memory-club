@@ -487,11 +487,12 @@ Deno.serve(async (request) => {
       return response({ error: "Staff coordinators can only moderate staff media." }, 403);
     }
 
-    // Community gallery items need the owner's publication consent on record.
+    // Participant-uploaded fest media needs the separate fest-gallery opt-in.
+    // Common Gallery membership/portrait consent is not interchangeable with this.
     if (decision === "approve" && ["gallery_photo", "gallery_video"].includes(media.purpose)) {
       // deno-lint-ignore no-explicit-any
       const owner = (media as any).participants;
-      const consented = owner?.consent_common_gallery === true || owner?.consent_gallery === true;
+      const consented = owner?.consent_gallery === true;
       if (!consented) {
         return response({
           error: "This person hasn't given gallery publication consent. Ask them to enable it in My Memories first.",
