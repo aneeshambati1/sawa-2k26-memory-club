@@ -50,7 +50,7 @@ export function createAdminPage(deps) {
     if (!configured) {
       root.innerHTML = `<div class="page"><div class="empty-state">
         <h2>Back office unavailable</h2>
-        <p>The Supabase connection isn't configured. Add your project URL and anon key to a <code>.env</code> file and restart the dev server.</p>
+        <p>The Supabase connection is not configured. Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in Vercel for the Preview/Production environment, or in the root <code>.env</code> file for local development.</p>
         <a class="btn btn--primary" href="#/">Back to the club</a>
       </div></div>`;
       return;

@@ -27,7 +27,7 @@ const sb = configured
   : null;
 
 if (!configured) {
-  console.warn("[SAWA] Supabase keys missing. Create a .env file with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY, then restart.");
+  console.warn("[SAWA] Supabase connection is missing. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel for Preview/Production, or in a root .env file for local development.");
 }
 
 /* ---------- CONSTANTS ---------- */
@@ -141,7 +141,7 @@ function toast(message, tone = "info", ms = 4200) {
 }
 
 /* ---------- API ---------- */
-const OFFLINE_MSG = "The club isn't connected to its server yet. Add your Supabase keys to .env and restart.";
+const OFFLINE_MSG = "The club is not connected to Supabase yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to Vercel (Preview/Production), or to .env for local development.";
 
 async function unwrap(error) {
   let message = "Something went wrong. Please try again.";
@@ -1028,7 +1028,7 @@ function renderStudentRegister(root) {
       <h1 class="page-title reveal">Let's make it <em>official.</em></h1>
       <p class="page-sub reveal">Five little minutes. Then the club hands you a title you didn't choose, and a photo sleeve with your name on it.</p>
     </div>
-    ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> This form is live, but nothing can be saved until Supabase keys are added to a <code>.env</code> file in the project root and the dev server is restarted.</p>`}
+    ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> This preview needs <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in the Vercel Preview environment. For local development, put them in the root <code>.env</code> file. Never add the service-role key here.</p>`}
     <div class="form-layout">
       <aside class="step-rail" aria-label="Form sections">
         <span class="step-rail-title">YOUR PROGRESS</span>
@@ -1448,7 +1448,7 @@ function renderFacultyRegister(root) {
       <h1 class="page-title tracking-in">The people behind the pages.</h1>
       <p class="page-sub reveal">A quieter register, kept with care. Your details are recorded so students can thank you — nothing more is asked of you than you wish to give.</p>
     </div>
-    ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> Add Supabase keys to a <code>.env</code> file and restart before submitting.</p>`}
+    ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> This preview needs <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in the Vercel Preview environment. For local development, put them in the root <code>.env</code> file. Never add the service-role key here.</p>`}
     <div class="dossier">
       <aside class="dossier-aside reveal">
         ${ART.crest}
