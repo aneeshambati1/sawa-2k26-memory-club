@@ -12,7 +12,6 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
 const configured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
-// Auth session lives in sessionStorage (tab-scoped), never localStorage.
 const browserStorage = typeof sessionStorage !== "undefined" ? sessionStorage : undefined;
 
 const sb = configured
@@ -41,7 +40,7 @@ const COHORTS = {
   "Long Term": { MPC: ["MPC Long Term"], BiPC: ["Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"] }
 };
 const ALL_BATCHES = ["NRG", "Mains", "Advanced", "MPC Long Term", "Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"];
-const CODE_RE = /^SAWA-[A-HJ-NP-Z2-9]{6}$/;
+const CODE_RE = /^SAWA-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
 const TOKEN_RE = /^sawa_mt_[A-Za-z0-9_-]{32}$/;
 const STUDENT_SECTIONS = [
   { id: "sec-you", label: "Your details" },
@@ -99,7 +98,7 @@ function campusChoices(id) {
   </fieldset>`;
 }
 function journeyRail(sections, orientation = "vertical") {
-  return `<nav class="step-rail step-rail--${orientation}" aria-label="Registration journey" style="--journey-progress:0">
+  return `<nav class="step-rail step-rail--${orientation}" aria-label="Registration journey" data-journey-progress="0">
     <span class="step-rail-title">YOUR JOURNEY</span>
     <svg class="step-trail step-trail--vertical" viewBox="0 0 30 100" preserveAspectRatio="none" aria-hidden="true"><path d="M15 2 C2 22 28 38 15 53 S2 79 15 98" fill="none"/></svg>
     <svg class="step-trail step-trail--horizontal" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d="M2 10 C22 0 38 20 52 10 S80 0 98 10" fill="none"/></svg>
@@ -181,7 +180,6 @@ async function invoke(name, body, timeout = 20000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
-    // Signed-in admins send their own JWT; everyone else sends the anon key.
     const headers = {};
     const { data: sess } = await sb.auth.getSession();
     if (sess?.session?.access_token) headers.Authorization = `Bearer ${sess.session.access_token}`;
@@ -242,7 +240,22 @@ const api = {
     fd.append("codes", JSON.stringify(codes || []));
     return invokeForm("group-photos", fd);
   },
-  group: ({ code, token, ...rest }) => invoke("group-photos", { participant_code: code, manage_token: token, ...rest })
+  group: ({ code, token, ...rest }) => invoke("group-photos", { participant_code: code, manage_token: token, ...rest }),
+  like: (media_id, visitor_key) => invoke("public-gallery", { action: "like", media_id, visitor_key }),
+  unlike: (media_id, visitor_key) => invoke("public-gallery", { action: "unlike", media_id, visitor_key }),
+  report: ({ media_id, reason, details, visitor_key }) => invoke("public-gallery", { action: "report", media_id, reason, details, visitor_key }),
+  uploadGalleryBatch: ({ code, token, files, caption }) => {
+    const fd = new FormData();
+    fd.append("participant_code", code);
+    fd.append("manage_token", token);
+    fd.append("action", "gallery");
+    fd.append("caption", caption || "");
+    files.forEach((f) => fd.append("files", f));
+    return invokeForm("upload-photo", fd);
+  },
+  listMyUploads: ({ code, token }) => invoke("upload-photo", { action: "list_mine", participant_code: code, manage_token: token }),
+  removeMedia: ({ code, token, media_id }) => invoke("upload-photo", { action: "remove_media", participant_code: code, manage_token: token, media_id }),
+  uploadSettings: () => invoke("public-gallery", { type: "settings" })
 };
 
 /* ---------- MOTION ---------- */
@@ -321,6 +334,72 @@ function wireImages(scope) {
   });
 }
 
+/* ---------- ROCKET ANIMATION ---------- */
+function animateRocket(rail, fromStep, toStep) {
+  if (reduced()) {
+    rail.dataset.journeyProgress = String(toStep);
+    return;
+  }
+  
+  const steps = rail.querySelectorAll(".step-item");
+  if (toStep >= steps.length) return;
+  
+  const rocket = rail.querySelector(".journey-rocket");
+  const trail = rail.querySelector(".step-trail");
+  if (!rocket || !trail) return;
+  
+  const isVertical = rail.classList.contains("step-rail--vertical");
+  const path = trail.querySelector("path");
+  if (!path) return;
+  
+  const pathLength = path.getTotalLength();
+  const fromProgress = fromStep / (steps.length - 1);
+  const toProgress = toStep / (steps.length - 1);
+  
+  const duration = 1200;
+  const start = performance.now();
+  
+  rocket.style.transition = "none";
+  
+  function tick(now) {
+    const elapsed = now - start;
+    const progress = Math.min(elapsed / duration, 1);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    
+    const currentProgress = fromProgress + (toProgress - fromProgress) * eased;
+    const point = path.getPointAtLength(currentProgress * pathLength);
+    
+    const nextPoint = path.getPointAtLength(Math.min((currentProgress + 0.01) * pathLength, pathLength));
+    const angle = Math.atan2(nextPoint.y - point.y, nextPoint.x - point.x) * 180 / Math.PI;
+    
+    if (isVertical) {
+      const railRect = rail.getBoundingClientRect();
+      const trailRect = trail.getBoundingClientRect();
+      const x = trailRect.left - railRect.left + point.x * (trailRect.width / 30);
+      const y = trailRect.top - railRect.top + point.y * (trailRect.height / 100);
+      rocket.style.left = `${x}px`;
+      rocket.style.top = `${y}px`;
+      rocket.style.transform = `translate(-50%, -50%) rotate(${angle + 90}deg)`;
+    } else {
+      const railRect = rail.getBoundingClientRect();
+      const trailRect = trail.getBoundingClientRect();
+      const x = trailRect.left - railRect.left + point.x * (trailRect.width / 100);
+      const y = trailRect.top - railRect.top + point.y * (trailRect.height / 20);
+      rocket.style.left = `${x}px`;
+      rocket.style.top = `${y}px`;
+      rocket.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
+    }
+    
+    if (progress < 1) {
+      requestAnimationFrame(tick);
+    } else {
+      rail.dataset.journeyProgress = String(toStep);
+    }
+  }
+  
+  requestAnimationFrame(tick);
+}
+
 /* ---------- ART ---------- */
 const ART = {
   polaroid: `<svg viewBox="0 0 80 92" class="keepsake-art" aria-hidden="true"><rect x="6" y="10" width="68" height="78" rx="6" fill="#FFFDF7" stroke="rgba(67,56,47,.16)"/><rect x="14" y="18" width="52" height="50" rx="3" fill="#F2CDD3"/><circle cx="34" cy="38" r="8" fill="#C4838F" opacity=".55"/><path d="M14 60 L30 48 L44 58 L56 46 L66 54 L66 68 L14 68 Z" fill="#E9DCC8"/><rect x="26" y="2" width="28" height="10" rx="2" fill="#F5EBDD" transform="rotate(-4 40 7)"/></svg>`,
@@ -334,6 +413,8 @@ const ART = {
   star: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 8 C34 22 42 30 56 32 C42 34 34 42 32 56 C30 42 22 34 8 32 C22 30 30 22 32 8 Z" fill="#C4838F" opacity=".7"/><circle cx="32" cy="32" r="4" fill="#FFFDF7"/></svg>`,
   seal: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 C13 9 15 11 21 12 C15 13 13 15 12 21 C11 15 9 13 3 12 C9 11 11 9 12 3 Z" fill="#FFF3F0" opacity=".92"/></svg>`,
   ig: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2"/><circle cx="17.5" cy="6.5" r="1.3" fill="currentColor"/></svg>`,
+  heart: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 21C12 21 3 13.5 3 8.5C3 5.42 5.42 3 8.5 3C10.24 3 11.91 3.81 12 5C12.09 3.81 13.76 3 15.5 3C18.58 3 21 5.42 21 8.5C21 13.5 12 21 12 21Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  flag: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="4" y1="22" x2="4" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
   crest: `<svg viewBox="0 0 64 64" class="dossier-seal" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="#C9A46A" stroke-width="1.2"/><circle cx="32" cy="32" r="24" fill="none" stroke="#C9A46A" stroke-width=".7" opacity=".6"/><path d="M22 44 C14 34 16 22 26 16" fill="none" stroke="#9DB29B" stroke-width="2" stroke-linecap="round"/><path d="M42 44 C50 34 48 22 38 16" fill="none" stroke="#9DB29B" stroke-width="2" stroke-linecap="round"/><path d="M32 20 C33 27 36 30 43 31 C36 32 33 35 32 42 C31 35 28 32 21 31 C28 30 31 27 32 20 Z" fill="#C9A46A" opacity=".85"/></svg>`,
   crestSmall: `<svg viewBox="0 0 64 64" class="recognition-seal" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="#A9814F" stroke-width="1.2"/><path d="M22 44 C14 34 16 22 26 16" fill="none" stroke="#9DB29B" stroke-width="2" stroke-linecap="round"/><path d="M42 44 C50 34 48 22 38 16" fill="none" stroke="#9DB29B" stroke-width="2" stroke-linecap="round"/><path d="M32 20 C33 27 36 30 43 31 C36 32 33 35 32 42 C31 35 28 32 21 31 C28 30 31 27 32 20 Z" fill="#A9814F" opacity=".8"/></svg>`,
   portrait: `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="6" width="48" height="52" rx="2" fill="#FAF7F0" stroke="rgba(169,129,79,.5)"/><rect x="14" y="12" width="36" height="34" fill="#DCE3D6"/><path d="M14 40 L26 30 L36 36 L46 26 L50 30 L50 46 L14 46 Z" fill="#B9C6B4"/><circle cx="27" cy="22" r="4" fill="#9DB29B"/></svg>`
@@ -473,12 +554,11 @@ async function renderRoute() {
 }
 
 /* ---------- PHOTO PICKER ---------- */
-function createPhotoPicker({ variant = "student" } = {}) {
-  const ACCEPT = ["image/jpeg", "image/png", "image/webp"];
-  const MAX = 5 * 1024 * 1024;
+function createPhotoPicker({ variant = "student", multiple = false } = {}) {
+  const ACCEPT = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime"];
   const formal = variant === "faculty";
-  let file = null;
-  let url = null;
+  let files = [];
+  let urls = [];
 
   const root = document.createElement("div");
   root.className = "envelope" + (formal ? " envelope--formal" : "");
@@ -488,22 +568,22 @@ function createPhotoPicker({ variant = "student" } = {}) {
     <div class="envelope-body"><div class="envelope-inner">
       <div class="envelope-empty" data-p="empty">
         ${formal ? ART.portrait : ART.sleeve}
-        <p class="envelope-title">${formal ? "Add a portrait for the staff gallery" : "Slip a photo into your memory sleeve"}</p>
-        <p class="envelope-hint">JPG, PNG or WebP · up to 5 MB · optional</p>
+        <p class="envelope-title">${formal ? "Add a portrait for the staff gallery" : (multiple ? "Slip photos into your memory sleeve" : "Slip a photo into your memory sleeve")}</p>
+        <p class="envelope-hint">${multiple ? "Up to 5 photos or videos · JPG, PNG, WebP, MP4, WebM, MOV" : "JPG, PNG or WebP · up to 50 MB · optional"}</p>
         <div class="envelope-actions">
-          <button type="button" class="btn btn--soft" data-act="device">Choose from device</button>
-          <button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>
+          <button type="button" class="btn btn--soft" data-act="device">${multiple ? "Choose photos" : "Choose from device"}</button>
+          ${!multiple ? `<button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>` : ""}
         </div>
       </div>
       <div class="envelope-preview" data-p="preview" hidden>
         <div class="envelope-frame">
           <span class="envelope-tape" aria-hidden="true"></span>
-          <img data-p="img" alt="The photo you selected" />
+          <div data-p="previewContainer"></div>
         </div>
         <div class="envelope-bar">
           <span class="envelope-filename" data-p="name"></span>
           <div class="envelope-bar-actions">
-            <button type="button" class="link-btn" data-act="retake">Replace</button>
+            <button type="button" class="link-btn" data-act="retake">${multiple ? "Replace" : "Replace"}</button>
             <button type="button" class="link-btn link-btn--danger" data-act="remove">Remove</button>
           </div>
         </div>
@@ -513,14 +593,14 @@ function createPhotoPicker({ variant = "student" } = {}) {
       </div>
       <p class="envelope-error" data-p="err" role="alert"></p>
     </div></div>
-    <input type="file" accept="image/jpeg,image/png,image/webp" data-r="device" hidden />
-    <input type="file" accept="image/*" capture="environment" data-r="camera" hidden />`;
+    <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" data-r="device" ${multiple ? "multiple" : ""} hidden />
+    ${!multiple ? `<input type="file" accept="image/*" capture="environment" data-r="camera" hidden />` : ""}`;
 
   const p = {
     empty: root.querySelector('[data-p="empty"]'),
     preview: root.querySelector('[data-p="preview"]'),
     busy: root.querySelector('[data-p="busy"]'),
-    img: root.querySelector('[data-p="img"]'),
+    previewContainer: root.querySelector('[data-p="previewContainer"]'),
     name: root.querySelector('[data-p="name"]'),
     err: root.querySelector('[data-p="err"]'),
     device: root.querySelector('[data-r="device"]'),
@@ -528,56 +608,74 @@ function createPhotoPicker({ variant = "student" } = {}) {
   };
 
   const size = (b) => b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`;
+  
   function state(s) {
     root.dataset.state = s;
     p.empty.hidden = s !== "empty";
     p.preview.hidden = s !== "preview";
     p.busy.hidden = s !== "busy";
   }
-  function revoke() { if (url) { URL.revokeObjectURL(url); url = null; } }
+  
+  function revoke() {
+    urls.forEach(URL.revokeObjectURL);
+    urls = [];
+  }
 
-  function pick(f) {
-    if (!f) return;
-    if (!ACCEPT.includes(f.type)) { p.err.textContent = "Please choose a JPG, PNG or WebP image."; return; }
-    if (f.size > MAX) { p.err.textContent = `That photo is ${size(f.size)}. Please choose one under 5 MB.`; return; }
-    if (f.size === 0) { p.err.textContent = "That file looks empty. Please choose another photo."; return; }
+  function showPreview() {
     revoke();
-    file = f;
-    url = URL.createObjectURL(f);
-    p.img.classList.remove("is-in");
-    p.img.src = url;
-    p.name.textContent = `${f.name} · ${size(f.size)}`;
+    urls = files.map(URL.createObjectURL);
+    p.previewContainer.innerHTML = urls.map((url, i) => {
+      const f = files[i];
+      const isVideo = f.type.startsWith("video/");
+      return isVideo 
+        ? `<video src="${url}" controls preload="metadata" playsinline style="max-height:280px;width:100%;object-fit:cover;border-radius:2px;margin-bottom:8px"></video>`
+        : `<img src="${url}" alt="Preview ${i + 1}" style="max-height:280px;width:100%;object-fit:cover;border-radius:2px;margin-bottom:8px" />`;
+    }).join("");
+    p.name.textContent = files.length === 1 ? `${files[0].name} · ${size(files[0].size)}` : `${files.length} files · ${size(files.reduce((n, f) => n + f.size, 0))}`;
     state("preview");
     p.err.textContent = "";
-    requestAnimationFrame(() => requestAnimationFrame(() => p.img.classList.add("is-in")));
+  }
+
+  function pick(selected) {
+    if (!selected || selected.length === 0) return;
+    files = Array.from(selected);
+    if (files.length > 5) { p.err.textContent = "Maximum 5 files per batch."; return; }
+    for (const f of files) {
+      if (!ACCEPT.includes(f.type)) { p.err.textContent = `${f.name}: unsupported file type.`; files = []; return; }
+      if (f.size === 0) { p.err.textContent = `${f.name}: that file is empty.`; files = []; return; }
+      if (f.type.startsWith("image/") && f.size > 52428800) { p.err.textContent = `${f.name}: photos must be under 50 MB.`; files = []; return; }
+      if (f.type.startsWith("video/") && f.size > 209715200) { p.err.textContent = `${f.name}: videos must be under 200 MB.`; files = []; return; }
+    }
+    showPreview();
   }
 
   function reset() {
     revoke();
-    file = null;
-    p.img.removeAttribute("src");
+    files = [];
+    p.previewContainer.innerHTML = "";
     p.device.value = "";
-    p.camera.value = "";
+    if (p.camera) p.camera.value = "";
     state("empty");
     p.err.textContent = "";
   }
 
-  p.device.addEventListener("change", (e) => pick(e.target.files?.[0]));
-  p.camera.addEventListener("change", (e) => pick(e.target.files?.[0]));
+  p.device.addEventListener("change", (e) => pick(e.target.files));
+  if (p.camera) p.camera.addEventListener("change", (e) => pick(e.target.files ? [e.target.files[0]] : []));
   root.addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
     if (b.dataset.act === "device") p.device.click();
-    if (b.dataset.act === "camera") p.camera.click();
+    if (b.dataset.act === "camera" && p.camera) p.camera.click();
     if (b.dataset.act === "retake") { p.device.value = ""; p.device.click(); }
     if (b.dataset.act === "remove") reset();
   });
 
   return {
     element: root,
-    getFile: () => file,
+    getFile: () => files[0] || null,
+    getFiles: () => files,
     clear: reset,
-    setBusy: (b) => state(b ? "busy" : (file ? "preview" : "empty")),
+    setBusy: (b) => state(b ? "busy" : (files.length > 0 ? "preview" : "empty")),
     destroy: revoke
   };
 }
@@ -757,7 +855,7 @@ function renderGate(root, returnPath) {
     <form class="panel gate reveal" id="gate">
       <div class="field" data-field="code">
         <label class="field-label" for="g-code">Participant ID</label>
-        <input class="input" id="g-code" name="code" placeholder="SAWA-7K29P" maxlength="12" autocapitalize="characters" />
+        <input class="input" id="g-code" name="code" placeholder="SAWA-7K29P" maxlength="20" autocapitalize="characters" />
         <p class="error-text" data-error="code"></p>
       </div>
       <div class="field" data-field="token">
@@ -786,7 +884,7 @@ function renderGate(root, returnPath) {
     const token = root.querySelector("#g-token").value.trim();
     let bad = false;
     if (!CODE_RE.test(code)) {
-      root.querySelector('[data-error="code"]').textContent = "Format looks like SAWA-7K29P.";
+      root.querySelector('[data-error="code"]').textContent = "Format looks like SAWA-7K29P or SAWA-260001.";
       root.querySelector('[data-field="code"]').classList.add("has-error");
       bad = true;
     }
@@ -856,56 +954,15 @@ function formHelpers(root) {
 
 function railObserver(root, sections) {
   const stepEls = new Map(Array.from(root.querySelectorAll("[data-step]")).map((e) => [e.dataset.step, e]));
-  const rail = root.querySelector(".step-rail");
-  function positionRocket() {
-    const activeStep = rail?.querySelector('[aria-current="step"]');
-    if (!rail || !activeStep) return;
-    const railBox = rail.getBoundingClientRect();
-    const stepBox = activeStep.getBoundingClientRect();
-    if (matchMedia("(max-width: 900px)").matches) {
-      rail.style.setProperty("--rocket-x", `${stepBox.left - railBox.left + rail.scrollLeft + stepBox.width / 2}px`);
-    } else {
-      rail.style.setProperty("--rocket-y", `${stepBox.top - railBox.top + stepBox.height / 2}px`);
-    }
-  }
-  function activate(id) {
-    const activeIndex = sections.findIndex((section) => section.id === id);
-    if (activeIndex < 0) return;
-    rail?.style.setProperty("--journey-progress", String(activeIndex / Math.max(sections.length - 1, 1)));
-    const activeStep = stepEls.get(id);
-    stepEls.forEach((element, key) => {
-      const active = key === id;
-      element.classList.toggle("is-active", active);
-      element.classList.toggle("is-complete", sections.findIndex((section) => section.id === key) < activeIndex);
-      if (active) element.setAttribute("aria-current", "step");
-      else element.removeAttribute("aria-current");
-    });
-    if (rail && activeStep && matchMedia("(max-width: 900px)").matches) {
-      const stepStart = activeStep.offsetLeft;
-      const stepEnd = stepStart + activeStep.offsetWidth;
-      if (stepStart < rail.scrollLeft || stepEnd > rail.scrollLeft + rail.clientWidth) {
-        rail.scrollTo({ left: Math.max(0, stepStart - 12), behavior: reduced() ? "auto" : "smooth" });
-      }
-    }
-    positionRocket();
-  }
   const io = new IntersectionObserver((entries) => {
     entries.forEach((en) => {
       if (!en.isIntersecting) return;
-      activate(en.target.id);
+      stepEls.forEach((e) => e.classList.remove("is-active"));
+      stepEls.get(en.target.id)?.classList.add("is-active");
     });
   }, { rootMargin: "-25% 0px -60% 0px", threshold: 0 });
   sections.forEach((s) => { const el = root.querySelector(`#${s.id}`); if (el) io.observe(el); });
-  activate(sections[0]?.id);
-  rail?.addEventListener("scroll", positionRocket, { passive: true });
-  rail?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-step]");
-    if (!button) return;
-    root.querySelector(`#${button.dataset.step}`)?.scrollIntoView({
-      behavior: reduced() ? "auto" : "smooth",
-      block: "start"
-    });
-  });
+  stepEls.get(sections[0]?.id)?.classList.add("is-active");
   return io;
 }
 
@@ -991,6 +1048,8 @@ function renderWelcome(root) {
 /* ---------- PAGE: STUDENT REGISTER ---------- */
 function renderStudentRegister(root) {
   const mountedAt = Date.now();
+  let currentStep = 0;
+  
   root.innerHTML = `
   <div class="page">
     <div class="page-head">
@@ -1005,30 +1064,37 @@ function renderStudentRegister(root) {
         <input class="honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
         <section class="form-section" id="sec-you">
           <div class="section-head"><span class="section-num">01</span><h2 class="section-title">Who's joining?</h2></div>
-          <p class="section-hint">Start with your campus. You can keep the extra details and photo to yourself.</p>
-          ${campusChoices("f-campus")}
+          <p class="section-hint">Just the essentials. Everything else on this page is optional.</p>
           <div class="field" data-field="name">
             <label class="field-label" for="f-name">Your name</label>
             <input class="input" id="f-name" name="name" maxlength="80" autocomplete="name" placeholder="What should the club call you?" />
             <p class="error-text" data-error="name"></p>
           </div>
+          ${campusChoices("student")}
           <div class="field">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="under_18" id="f-under18" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>I'm under 18</strong><p>We keep this only to apply the right safeguards. No parent contact details are collected.</p></span>
+              <span class="consent-copy"><strong>I'm under 18</strong>
+              <p>If this is you, we need confirmation that a parent or guardian has given permission for you to participate. It's a legal requirement, and it protects you.</p></span>
             </label>
           </div>
-          <div class="minor-permission-box" id="permissionBox" hidden>
+          <div class="guardian-box" id="guardianBox" hidden>
+            <h4>Parent / guardian permission</h4>
+            <p>Confirm that you have discussed this with a parent or guardian and they agree to your participation.</p>
             <div class="field" data-field="minor_permission_confirmed">
               <label class="consent-item">
                 <span class="switch"><input type="checkbox" name="minor_permission_confirmed" /><span class="switch-track"></span></span>
-                <span class="consent-copy"><strong>I have the permission I need to take part</strong><p>Please confirm the permission required for you to participate has been arranged.</p></span>
+                <span class="consent-copy"><strong>Permission confirmed</strong>
+                <p>I confirm that a parent or guardian has given permission for me to participate in The Memory Club.</p></span>
               </label>
-              <p class="error-text" data-error="minor_permission_confirmed" role="alert"></p>
+              <p class="error-text" data-error="minor_permission_confirmed"></p>
             </div>
           </div>
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--soft" id="nextBtn1">Next →</button>
+          </div>
         </section>
-        <section class="form-section" id="sec-batch">
+        <section class="form-section" id="sec-batch" hidden>
           <div class="section-head"><span class="section-num">02</span><h2 class="section-title">Where do you belong?</h2></div>
           <p class="section-hint">Pick your category first — we'll only show the streams and batches that actually apply to you.</p>
           <div class="field-row-3">
@@ -1048,23 +1114,35 @@ function renderStudentRegister(root) {
               <p class="error-text" data-error="cohort"></p>
             </div>
           </div>
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--ghost" id="backBtn2">← Back</button>
+            <button type="button" class="btn btn--soft" id="nextBtn2">Next →</button>
+          </div>
         </section>
-        <section class="form-section" id="sec-social">
-          <div class="section-head"><span class="section-num">03</span><h2 class="section-title">A little extra</h2></div>
-          <p class="section-hint">Instagram is optional, and only needed for the Common Gallery.</p>
+        <section class="form-section" id="sec-social" hidden>
+          <div class="section-head"><span class="section-num">03</span><h2 class="section-title">The optional bits</h2></div>
+          <p class="section-hint">Leave these blank if you'd rather not.</p>
           <div class="field" data-field="instagram">
             <label class="field-label" for="f-instagram">Instagram <span>(optional)</span></label>
             <input class="input" id="f-instagram" name="instagram" maxlength="30" placeholder="@yourusername" />
             <p class="error-text" data-error="instagram"></p>
-            <p class="field-help">Needed only if you choose to appear in the Common Gallery.</p>
+            <p class="field-help">Needed only if you want to appear in the Common Gallery or be tagged in social media.</p>
+          </div>
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--ghost" id="backBtn3">← Back</button>
+            <button type="button" class="btn btn--soft" id="nextBtn3">Next →</button>
           </div>
         </section>
-        <section class="form-section" id="sec-photo">
+        <section class="form-section" id="sec-photo" hidden>
           <div class="section-head"><span class="section-num">04</span><h2 class="section-title">Your photo</h2></div>
           <p class="section-hint">Optional, but it's the part people remember. Photos stay private until the team reviews them.</p>
           <div id="pickerSlot"></div>
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--ghost" id="backBtn4">← Back</button>
+            <button type="button" class="btn btn--soft" id="nextBtn4">Next →</button>
+          </div>
         </section>
-        <section class="form-section" id="sec-consent">
+        <section class="form-section" id="sec-consent" hidden>
           <div class="section-head"><span class="section-num">05</span><h2 class="section-title">Your permissions</h2></div>
           <p class="section-hint">Every switch is off by default. You can change any of them later from My Memories.</p>
           <div class="consent-list">
@@ -1079,24 +1157,37 @@ function renderStudentRegister(root) {
               <p class="consent-note" id="commonNote">Add your Instagram username above to turn this on.</p></span>
             </label>
             <label class="consent-item">
+              <span class="switch"><input type="checkbox" name="consent_group" /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Allow me to be linked in group photos</strong><p>Other participants can link my ID to group photographs they upload.</p></span>
+            </label>
+            <label class="consent-item">
+              <span class="switch"><input type="checkbox" name="consent_social" id="f-social" disabled /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Tag me in social media attribution</strong>
+              <p>When the team shares photos publicly, they may tag my Instagram if applicable.</p>
+              <p class="consent-note" id="socialNote">Add your Instagram username above to turn this on.</p></span>
+            </label>
+            <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_directory" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>List me in the opt-in participant directory</strong><p>Name, campus and batch only — so batchmates can look you up.</p></span>
             </label>
           </div>
-          <p class="privacy-strip">No phone numbers or parent contact details are collected. You can withdraw any permission, remove your photo, or request full deletion at any time.</p>
+          <p class="privacy-strip">Phone numbers are not collected. Private IDs never appear anywhere public. You can withdraw any permission, remove your photo, or request full deletion at any time.</p>
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--ghost" id="backBtn5">← Back</button>
+            <button type="button" class="btn btn--soft" id="nextBtn5">Next →</button>
+          </div>
         </section>
-        <section class="form-section form-review" id="sec-review" hidden aria-live="polite">
-          <div class="section-head"><span class="section-num">06</span><h2 class="section-title">One last look</h2></div>
-          <p class="section-hint">Check your details before they are securely sent to the club.</p>
-          <div class="review-summary" id="reviewSummary"></div>
-          <button type="button" class="btn btn--ghost" id="editDetails">Edit my details</button>
+        <section class="form-section" id="sec-review" hidden>
+          <div class="section-head"><span class="section-num">06</span><h2 class="section-title">Review your details</h2></div>
+          <p class="section-hint">Make sure everything looks right before you make this memory official.</p>
+          <div id="reviewSummary"></div>
+          <div class="submit-bar" style="margin-top:20px">
+            <p class="form-error" id="formError" role="alert"></p>
+            <button class="btn-submit" type="submit" id="submitBtn" ${configured ? "" : "disabled"}><span id="submitLabel">Make this memory official</span></button>
+            <p class="submit-note">By joining you confirm the details above are yours and accurate.</p>
+            <button type="button" class="btn btn--ghost" id="backBtn6" style="margin-top:10px">← Back</button>
+          </div>
         </section>
-        <div class="submit-bar">
-          <p class="form-error" id="formError" role="alert"></p>
-          <button class="btn-submit" type="submit" id="submitBtn" hidden ${configured ? "" : "disabled"}><span id="submitLabel">Confirm &amp; join the club</span></button>
-          <button class="btn-submit" type="submit" id="reviewBtn" ${configured ? "" : "disabled"}>Review my registration</button>
-          <p class="submit-note">By joining you confirm the details above are yours and accurate.</p>
-        </div>
       </form>
     </div>
   </div>`;
@@ -1111,13 +1202,65 @@ function renderStudentRegister(root) {
   const streamField = root.querySelector("#streamField");
   const cohortField = root.querySelector("#cohortField");
   const under18 = root.querySelector("#f-under18");
-  const permissionBox = root.querySelector("#permissionBox");
+  const guardianBox = root.querySelector("#guardianBox");
   const igInput = root.querySelector("#f-instagram");
   const commonSwitch = root.querySelector("#f-common");
   const commonNote = root.querySelector("#commonNote");
+  const socialSwitch = root.querySelector("#f-social");
+  const socialNote = root.querySelector("#socialNote");
 
   const picker = createPhotoPicker();
   root.querySelector("#pickerSlot").appendChild(picker.element);
+
+  const sections = ["sec-you", "sec-batch", "sec-social", "sec-photo", "sec-consent", "sec-review"];
+  
+  function showStep(step) {
+    sections.forEach((id, i) => {
+      root.querySelector(`#${id}`).hidden = i !== step;
+    });
+    currentStep = step;
+    if (step === 5) buildReview();
+  }
+
+  function buildReview() {
+    const d = new FormData(form);
+    const summary = {
+      name: d.get("name"),
+      campus: d.get("campus"),
+      under_18: d.get("under_18") === "on",
+      minor_permission_confirmed: d.get("minor_permission_confirmed") === "on",
+      level: d.get("level"),
+      stream: d.get("stream"),
+      cohort: d.get("cohort"),
+      instagram: d.get("instagram"),
+      has_photo: !!picker.getFile(),
+      consent_gallery: d.get("consent_gallery") === "on",
+      consent_common_gallery: d.get("consent_common_gallery") === "on",
+      consent_group: d.get("consent_group") === "on",
+      consent_social: d.get("consent_social") === "on",
+      consent_directory: d.get("consent_directory") === "on"
+    };
+    
+    root.querySelector("#reviewSummary").innerHTML = `
+      <div class="panel" style="margin-top:0">
+        <p><strong>Name:</strong> ${esc(summary.name)}</p>
+        <p><strong>Campus:</strong> ${esc(summary.campus)}</p>
+        ${summary.under_18 ? `<p><strong>Under 18:</strong> Yes (permission ${summary.minor_permission_confirmed ? "confirmed" : "NOT confirmed"})</p>` : ""}
+        ${summary.level ? `<p><strong>Category:</strong> ${esc(summary.level)}</p>` : ""}
+        ${summary.stream ? `<p><strong>Stream:</strong> ${esc(summary.stream)}</p>` : ""}
+        ${summary.cohort ? `<p><strong>Batch:</strong> ${esc(summary.cohort)}</p>` : ""}
+        ${summary.instagram ? `<p><strong>Instagram:</strong> @${esc(summary.instagram)}</p>` : ""}
+        <p><strong>Photo:</strong> ${summary.has_photo ? "Uploaded" : "None"}</p>
+        <p><strong>Consents:</strong></p>
+        <ul style="margin:0 0 0 20px;font-size:13px;color:var(--ink-soft)">
+          <li>Fest galleries: ${summary.consent_gallery ? "✓" : "✗"}</li>
+          <li>Common Gallery: ${summary.consent_common_gallery ? "✓" : "✗"}</li>
+          <li>Group photos: ${summary.consent_group ? "✓" : "✗"}</li>
+          <li>Social attribution: ${summary.consent_social ? "✓" : "✗"}</li>
+          <li>Directory: ${summary.consent_directory ? "✓" : "✗"}</li>
+        </ul>
+      </div>`;
+  }
 
   levelSel.addEventListener("change", () => {
     streamSel.value = "";
@@ -1131,19 +1274,31 @@ function renderStudentRegister(root) {
     cohortField.hidden = list.length === 0;
     if (!list.length) cohortSel.value = "";
   });
-  under18.addEventListener("change", () => { permissionBox.hidden = !under18.checked; h.syncSwitches(); });
+  under18.addEventListener("change", () => { guardianBox.hidden = !under18.checked; h.syncSwitches(); });
 
-  function refreshCommon() {
+  function refreshConsentNotes() {
     const has = igInput.value.trim().replace(/^@/, "").length > 0;
     commonSwitch.disabled = !has;
     if (!has) commonSwitch.checked = false;
     commonNote.textContent = has ? "Your Instagram will be clickable in the gallery. You can turn this off any time." : "Add your Instagram username above to turn this on.";
+    socialSwitch.disabled = !has;
+    if (!has) socialSwitch.checked = false;
+    socialNote.textContent = has ? "Your Instagram will be tagged in social posts. You can turn this off any time." : "Add your Instagram username above to turn this on.";
     h.syncSwitches();
   }
-  igInput.addEventListener("input", refreshCommon);
-  refreshCommon();
+  igInput.addEventListener("input", refreshConsentNotes);
+  refreshConsentNotes();
 
-  const io = railObserver(root, STUDENT_SECTIONS);
+  root.querySelector("#nextBtn1").addEventListener("click", () => showStep(1));
+  root.querySelector("#backBtn2").addEventListener("click", () => showStep(0));
+  root.querySelector("#nextBtn2").addEventListener("click", () => showStep(2));
+  root.querySelector("#backBtn3").addEventListener("click", () => showStep(1));
+  root.querySelector("#nextBtn3").addEventListener("click", () => showStep(3));
+  root.querySelector("#backBtn4").addEventListener("click", () => showStep(2));
+  root.querySelector("#nextBtn4").addEventListener("click", () => showStep(4));
+  root.querySelector("#backBtn5").addEventListener("click", () => showStep(3));
+  root.querySelector("#nextBtn5").addEventListener("click", () => showStep(5));
+  root.querySelector("#backBtn6").addEventListener("click", () => showStep(4));
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1161,8 +1316,10 @@ function renderStudentRegister(root) {
       cohort: orNull(d.get("cohort")),
       instagram: orNull(d.get("instagram")),
       consent_gallery: d.get("consent_gallery") === "on",
-      consent_directory: d.get("consent_directory") === "on",
       consent_common_gallery: d.get("consent_common_gallery") === "on",
+      consent_group: d.get("consent_group") === "on",
+      consent_social: d.get("consent_social") === "on",
+      consent_directory: d.get("consent_directory") === "on",
       under_18: under,
       minor_permission_confirmed: under ? d.get("minor_permission_confirmed") === "on" : false,
       website: String(d.get("website") || ""),
@@ -1178,34 +1335,12 @@ function renderStudentRegister(root) {
     if (!p.cohort || !allowed.includes(p.cohort)) errors.push(["cohort", "Choose the batch that matches your category and stream."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
     if (p.consent_common_gallery && !p.instagram) errors.push(["instagram", "The Common Gallery needs your Instagram username."]);
-    if (under) {
-      if (!p.minor_permission_confirmed) errors.push(["minor_permission_confirmed", "Please confirm you have the permission required to participate."]);
-    }
+    if (p.consent_social && !p.instagram) errors.push(["instagram", "Social attribution needs your Instagram username."]);
+    if (under && !p.minor_permission_confirmed) errors.push(["minor_permission_confirmed", "Please confirm that permission has been given."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "A few things need fixing before we can seal this.";
       h.focusFirst(errors[0][0]);
-      return;
-    }
-
-    if (!form.dataset.reviewed) {
-      root.querySelector("#reviewSummary").innerHTML = [
-        ["Name", p.name],
-        ["Campus", p.campus],
-        ["Category", [p.level, p.stream, p.cohort].filter(Boolean).join(" · ")],
-        ["Instagram", p.instagram ? `@${p.instagram.replace(/^@/, "")}` : "Not provided"],
-        ["Photo", picker.getFile() ? "Selected (will be reviewed before publication)" : "Not added"],
-        ["Common Gallery", p.consent_common_gallery ? "Opted in" : "Not opted in"],
-        ["Participant directory", p.consent_directory ? "Opted in" : "Not opted in"],
-        ...(under ? [["Permission", "Confirmed by participant"]] : [])
-      ].map(([label, value]) => `<div class="review-line"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("");
-      root.querySelector("#sec-review").hidden = false;
-      const reviewStep = root.querySelector('[data-step="sec-review"]');
-      if (reviewStep) { reviewStep.disabled = false; reviewStep.removeAttribute("aria-disabled"); }
-      root.querySelector("#reviewBtn").hidden = true;
-      submitBtn.hidden = false;
-      form.dataset.reviewed = "true";
-      root.querySelector("#sec-review").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
       return;
     }
 
@@ -1229,34 +1364,12 @@ function renderStudentRegister(root) {
       picker.setBusy(false);
     }
     picker.destroy();
-    io.disconnect();
     toast("You're in. Welcome to the club.", "success", 4000);
     navigate("/student/success");
   });
 
-  root.querySelector("#editDetails").addEventListener("click", () => {
-    delete form.dataset.reviewed;
-    root.querySelector("#sec-review").hidden = true;
-    const reviewStep = root.querySelector('[data-step="sec-review"]');
-    if (reviewStep) { reviewStep.disabled = true; reviewStep.setAttribute("aria-disabled", "true"); }
-    submitBtn.hidden = true;
-    root.querySelector("#reviewBtn").hidden = false;
-    root.querySelector("#sec-you").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
-  });
-  const invalidateReview = () => {
-    if (!form.dataset.reviewed) return;
-    delete form.dataset.reviewed;
-    root.querySelector("#sec-review").hidden = true;
-    const reviewStep = root.querySelector('[data-step="sec-review"]');
-    if (reviewStep) { reviewStep.disabled = true; reviewStep.setAttribute("aria-disabled", "true"); }
-    submitBtn.hidden = true;
-    root.querySelector("#reviewBtn").hidden = false;
-  };
-  form.addEventListener("input", invalidateReview);
-  form.addEventListener("change", invalidateReview);
-
   initReveals(root);
-  return () => { io.disconnect(); picker.destroy(); };
+  return () => { picker.destroy(); };
 }
 
 /* ---------- PAGE: STUDENT SUCCESS ---------- */
@@ -1361,6 +1474,8 @@ function renderStudentSuccess(root) {
 /* ---------- PAGE: FACULTY REGISTER ---------- */
 function renderFacultyRegister(root) {
   const mountedAt = Date.now();
+  let currentStep = 0;
+  
   root.innerHTML = `
   <div class="page">
     <div class="page-head">
@@ -1369,32 +1484,20 @@ function renderFacultyRegister(root) {
       <p class="page-sub reveal">A quieter register, kept with care. Your details are recorded so students can thank you — nothing more is asked of you than you wish to give.</p>
     </div>
     ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> Add Supabase keys to a <code>.env</code> file and restart before submitting.</p>`}
-    <div class="dossier">
-      <aside class="dossier-aside reveal">
-        ${ART.crest}
-        <p class="eyebrow">SAWA 2K26</p>
-        <h2 class="dossier-title">In recognition of the people who made it possible.</h2>
-        <p>The Memory Club is built from student memories, but every one of them happened inside a place you kept running.</p>
-        <ul class="dossier-list">
-          <li>Your name, role and campus join the staff record.</li>
-          <li>Students may write you a note of thanks — each one is reviewed before it appears.</li>
-          <li>A portrait is optional, and published only with your permission.</li>
-          <li>You may withdraw any permission, or ask for your record to be erased, at any time.</li>
-        </ul>
-        <p class="dossier-years">${BRAND.years}</p>
-      </aside>
-
+    <div class="form-layout">
+      ${journeyRail(FACULTY_SECTIONS, "horizontal")}
       <form class="dossier-form" id="form" novalidate>
         <input class="honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
 
-        ${journeyRail(FACULTY_SECTIONS)}
         <section class="form-section" id="sec-campus">
-          <div class="section-head"><span class="section-num">I</span><h2 class="section-title">Choose your campus</h2></div>
-          <p class="section-hint">Pick the place that feels like yours.</p>
-          ${campusChoices("s-campus")}
+          <div class="section-head"><span class="section-num">I</span><h2 class="section-title">Your campus</h2></div>
+          ${campusChoices("faculty")}
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--soft" id="nextBtn1">Next →</button>
+          </div>
         </section>
 
-        <section class="form-section" id="sec-details">
+        <section class="form-section" id="sec-details" hidden>
           <div class="section-head"><span class="section-num">II</span><h2 class="section-title">Your details</h2></div>
           <p class="section-hint">Name and role are required. Everything else is at your discretion.</p>
           <div class="field" data-field="name">
@@ -1412,25 +1515,37 @@ function renderFacultyRegister(root) {
             <input class="input" id="s-dept" name="department" maxlength="80" placeholder="e.g. Physics, Examination Cell, Front Office" />
             <p class="error-text" data-error="department"></p>
           </div>
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--ghost" id="backBtn2">← Back</button>
+            <button type="button" class="btn btn--soft" id="nextBtn2">Next →</button>
+          </div>
         </section>
 
-        <section class="form-section" id="sec-details-social">
-          <div class="section-head"><span class="section-num">III</span><h2 class="section-title">A little extra</h2></div>
-          <p class="section-hint">Instagram is optional, and only needed for the public staff gallery.</p>
+        <section class="form-section" id="sec-details-social" hidden>
+          <div class="section-head"><span class="section-num">III</span><h2 class="section-title">Optional details</h2></div>
+          <p class="section-hint">Both optional. Phone numbers are not collected.</p>
           <div class="field" data-field="instagram">
             <label class="field-label" for="s-ig">Instagram <span>(optional)</span></label>
             <input class="input" id="s-ig" name="instagram" maxlength="30" placeholder="@yourusername" />
             <p class="error-text" data-error="instagram"></p>
           </div>
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--ghost" id="backBtn3">← Back</button>
+            <button type="button" class="btn btn--soft" id="nextBtn3">Next →</button>
+          </div>
         </section>
 
-        <section class="form-section" id="sec-portrait">
+        <section class="form-section" id="sec-portrait" hidden>
           <div class="section-head"><span class="section-num">IV</span><h2 class="section-title">Portrait</h2></div>
           <p class="section-hint">Optional. Reviewed by the team before it appears in the staff gallery.</p>
           <div id="pickerSlot"></div>
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--ghost" id="backBtn4">← Back</button>
+            <button type="button" class="btn btn--soft" id="nextBtn4">Next →</button>
+          </div>
         </section>
 
-        <section class="form-section" id="sec-visibility">
+        <section class="form-section" id="sec-visibility" hidden>
           <div class="section-head"><span class="section-num">V</span><h2 class="section-title">Visibility</h2></div>
           <p class="section-hint">All off by default. You may change these later from My Memories.</p>
           <div class="consent-list">
@@ -1450,22 +1565,31 @@ function renderFacultyRegister(root) {
               <p>Displays your approved portrait, name, role, campus and a link to your Instagram profile.</p>
               <p class="consent-note" id="commonNote">Add an Instagram username above to enable this.</p></span>
             </label>
+            <label class="consent-item">
+              <span class="switch"><input type="checkbox" name="consent_social" id="s-social" disabled /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Tag me in social media attribution</strong>
+              <p>When the team shares staff photos publicly, they may tag your Instagram if applicable.</p>
+              <p class="consent-note" id="socialNote">Add an Instagram username above to enable this.</p></span>
+            </label>
           </div>
           <p class="privacy-strip">Your record is kept separate from student records. You can withdraw any permission or request complete erasure at any time from My Memories.</p>
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--ghost" id="backBtn5">← Back</button>
+            <button type="button" class="btn btn--soft" id="nextBtn5">Next →</button>
+          </div>
         </section>
 
-        <section class="form-section form-review" id="sec-review" hidden aria-live="polite">
-          <div class="section-head"><span class="section-num">VI</span><h2 class="section-title">One last look</h2></div>
-          <p class="section-hint">Check your details before they are securely sent to the club.</p>
-          <div class="review-summary" id="reviewSummary"></div>
-          <button type="button" class="btn btn--ghost" id="editDetails">Edit my details</button>
+        <section class="form-section" id="sec-review" hidden>
+          <div class="section-head"><span class="section-num">VI</span><h2 class="section-title">Review your record</h2></div>
+          <p class="section-hint">Make sure everything looks right before your place is recorded.</p>
+          <div id="reviewSummary"></div>
+          <div class="submit-bar" style="margin-top:20px">
+            <p class="form-error" id="formError" role="alert"></p>
+            <button class="btn-submit" type="submit" id="submitBtn" ${configured ? "" : "disabled"}><span id="submitLabel">Record my place in the club</span></button>
+            <p class="submit-note">Thank you for the part you played in all of this.</p>
+            <button type="button" class="btn btn--ghost" id="backBtn6" style="margin-top:10px">← Back</button>
+          </div>
         </section>
-        <div class="submit-bar">
-          <p class="form-error" id="formError" role="alert"></p>
-          <button class="btn-submit" type="submit" id="reviewBtn" ${configured ? "" : "disabled"}>Review my registration</button>
-          <button class="btn-submit" type="submit" id="submitBtn" hidden ${configured ? "" : "disabled"}><span id="submitLabel">Confirm &amp; join the club</span></button>
-          <p class="submit-note">Thank you for the part you played in all of this.</p>
-        </div>
       </form>
     </div>
   </div>`;
@@ -1477,20 +1601,78 @@ function renderFacultyRegister(root) {
   const igInput = root.querySelector("#s-ig");
   const commonSwitch = root.querySelector("#s-common");
   const commonNote = root.querySelector("#commonNote");
+  const socialSwitch = root.querySelector("#s-social");
+  const socialNote = root.querySelector("#socialNote");
 
   const picker = createPhotoPicker({ variant: "faculty" });
   root.querySelector("#pickerSlot").appendChild(picker.element);
-  const io = railObserver(root, FACULTY_SECTIONS);
+
+  const sections = ["sec-campus", "sec-details", "sec-details-social", "sec-portrait", "sec-visibility", "sec-review"];
+  
+  function showStep(step) {
+    sections.forEach((id, i) => {
+      root.querySelector(`#${id}`).hidden = i !== step;
+    });
+    currentStep = step;
+    if (step === 5) buildReview();
+  }
+
+  function buildReview() {
+    const d = new FormData(form);
+    const summary = {
+      name: d.get("name"),
+      campus: d.get("campus"),
+      role: d.get("role"),
+      department: d.get("department"),
+      instagram: d.get("instagram"),
+      has_photo: !!picker.getFile(),
+      consent_directory: d.get("consent_directory") === "on",
+      consent_gallery: d.get("consent_gallery") === "on",
+      consent_common_gallery: d.get("consent_common_gallery") === "on",
+      consent_social: d.get("consent_social") === "on"
+    };
+    
+    root.querySelector("#reviewSummary").innerHTML = `
+      <div class="panel" style="margin-top:0">
+        <p><strong>Name:</strong> ${esc(summary.name)}</p>
+        <p><strong>Campus:</strong> ${esc(summary.campus)}</p>
+        <p><strong>Role:</strong> ${esc(summary.role)}</p>
+        ${summary.department ? `<p><strong>Department:</strong> ${esc(summary.department)}</p>` : ""}
+        ${summary.instagram ? `<p><strong>Instagram:</strong> @${esc(summary.instagram)}</p>` : ""}
+        <p><strong>Portrait:</strong> ${summary.has_photo ? "Uploaded" : "None"}</p>
+        <p><strong>Consents:</strong></p>
+        <ul style="margin:0 0 0 20px;font-size:13px;color:var(--ink-soft)">
+          <li>Appreciation wall: ${summary.consent_directory ? "✓" : "✗"}</li>
+          <li>Staff galleries: ${summary.consent_gallery ? "✓" : "✗"}</li>
+          <li>Public staff gallery: ${summary.consent_common_gallery ? "✓" : "✗"}</li>
+          <li>Social attribution: ${summary.consent_social ? "✓" : "✗"}</li>
+        </ul>
+      </div>`;
+  }
 
   function refreshCommon() {
     const has = igInput.value.trim().replace(/^@/, "").length > 0;
     commonSwitch.disabled = !has;
     if (!has) commonSwitch.checked = false;
     commonNote.textContent = has ? "Your Instagram will be linked from the staff gallery." : "Add an Instagram username above to enable this.";
+    socialSwitch.disabled = !has;
+    if (!has) socialSwitch.checked = false;
+    socialNote.textContent = has ? "Your Instagram will be tagged in social posts." : "Add an Instagram username above to enable this.";
     h.syncSwitches();
   }
   igInput.addEventListener("input", refreshCommon);
   refreshCommon();
+
+  root.querySelector("#nextBtn1").addEventListener("click", () => showStep(1));
+  root.querySelector("#backBtn2").addEventListener("click", () => showStep(0));
+  root.querySelector("#nextBtn2").addEventListener("click", () => showStep(2));
+  root.querySelector("#backBtn3").addEventListener("click", () => showStep(1));
+  root.querySelector("#nextBtn3").addEventListener("click", () => showStep(3));
+  root.querySelector("#backBtn4").addEventListener("click", () => showStep(2));
+  root.querySelector("#nextBtn4").addEventListener("click", () => showStep(4));
+  root.querySelector("#backBtn5").addEventListener("click", () => showStep(3));
+  root.querySelector("#nextBtn5").addEventListener("click", () => showStep(5));
+  root.querySelector("#backBtn6").addEventListener("click", () => showStep(4));
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1506,8 +1688,9 @@ function renderFacultyRegister(root) {
       department: orNull(d.get("department")),
       instagram: orNull(d.get("instagram")),
       consent_gallery: d.get("consent_gallery") === "on",
-      consent_directory: d.get("consent_directory") === "on",
       consent_common_gallery: d.get("consent_common_gallery") === "on",
+      consent_social: d.get("consent_social") === "on",
+      consent_directory: d.get("consent_directory") === "on",
       website: String(d.get("website") || ""),
       form_seconds: Math.round((Date.now() - mountedAt) / 1000)
     };
@@ -1518,32 +1701,11 @@ function renderFacultyRegister(root) {
     if (!p.role || !STAFF_ROLES.includes(p.role)) errors.push(["role", "Please select your role."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
     if (p.consent_common_gallery && !p.instagram) errors.push(["instagram", "The staff gallery needs your Instagram username."]);
+    if (p.consent_social && !p.instagram) errors.push(["instagram", "Social attribution needs your Instagram username."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "Please review the highlighted fields.";
       h.focusFirst(errors[0][0]);
-      return;
-    }
-
-    if (!form.dataset.reviewed) {
-      root.querySelector("#reviewSummary").innerHTML = [
-        ["Name", p.name],
-        ["Campus", p.campus],
-        ["Role", p.role],
-        ["Department", p.department || "Not provided"],
-        ["Instagram", p.instagram ? `@${p.instagram.replace(/^@/, "")}` : "Not provided"],
-        ["Portrait", picker.getFile() ? "Selected (will be reviewed before publication)" : "Not added"],
-        ["Staff directory", p.consent_directory ? "Opted in" : "Not opted in"],
-        ["Staff gallery", p.consent_gallery ? "Opted in" : "Not opted in"],
-        ["Public staff gallery", p.consent_common_gallery ? "Opted in" : "Not opted in"]
-      ].map(([label, value]) => `<div class="review-line"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("");
-      root.querySelector("#sec-review").hidden = false;
-      const reviewStep = root.querySelector('[data-step="sec-review"]');
-      if (reviewStep) { reviewStep.disabled = false; reviewStep.removeAttribute("aria-disabled"); }
-      root.querySelector("#reviewBtn").hidden = true;
-      submitBtn.hidden = false;
-      form.dataset.reviewed = "true";
-      root.querySelector("#sec-review").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
       return;
     }
 
@@ -1567,34 +1729,12 @@ function renderFacultyRegister(root) {
       picker.setBusy(false);
     }
     picker.destroy();
-    io.disconnect();
     toast("Thank you. Your place in the club is recorded.", "success", 4500);
     navigate("/faculty/success");
   });
 
-  root.querySelector("#editDetails").addEventListener("click", () => {
-    delete form.dataset.reviewed;
-    root.querySelector("#sec-review").hidden = true;
-    const reviewStep = root.querySelector('[data-step="sec-review"]');
-    if (reviewStep) { reviewStep.disabled = true; reviewStep.setAttribute("aria-disabled", "true"); }
-    submitBtn.hidden = true;
-    root.querySelector("#reviewBtn").hidden = false;
-    root.querySelector("#sec-campus").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
-  });
-  const invalidateReview = () => {
-    if (!form.dataset.reviewed) return;
-    delete form.dataset.reviewed;
-    root.querySelector("#sec-review").hidden = true;
-    const reviewStep = root.querySelector('[data-step="sec-review"]');
-    if (reviewStep) { reviewStep.disabled = true; reviewStep.setAttribute("aria-disabled", "true"); }
-    submitBtn.hidden = true;
-    root.querySelector("#reviewBtn").hidden = false;
-  };
-  form.addEventListener("input", invalidateReview);
-  form.addEventListener("change", invalidateReview);
-
   initReveals(root);
-  return () => { io.disconnect(); picker.destroy(); };
+  return () => picker.destroy();
 }
 
 /* ---------- PAGE: FACULTY SUCCESS ---------- */
@@ -1689,6 +1829,7 @@ function renderGallery(root) {
   let offset = 0;
   let loading = false;
   let alive = true;
+  const visitorKey = `sawa_v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
   root.innerHTML = `
   <div class="page">
@@ -1736,13 +1877,13 @@ function renderGallery(root) {
   function personTile(item) {
     const meta = [item.campus, item.batch || item.role].filter(Boolean).map(esc).join(" · ");
     return `
-      <figure class="tile">
+      <figure class="tile" data-media-id="${esc(item.media_id || "")}">
         <span class="tile-tape" aria-hidden="true"></span>
         <div class="tile-photo"><img src="${esc(item.photo_url)}" alt="${esc(item.name)}" loading="lazy" decoding="async" /></div>
         <figcaption>
           <p class="tile-name">${esc(item.name)}</p>
           <p class="tile-meta">${meta}</p>
-          <a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">${ART.ig}@${esc(item.instagram)}</a>
+          ${item.instagram ? `<a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">${ART.ig}@${esc(item.instagram)}</a>` : ""}
         </figcaption>
       </figure>`;
   }
@@ -1752,12 +1893,22 @@ function renderGallery(root) {
     const frame = item.media_type === "video"
       ? `<video src="${esc(item.media_url)}" controls preload="metadata" playsinline></video>`
       : `<img src="${esc(item.media_url)}" alt="${esc(item.caption || "Fest photograph")}" loading="lazy" decoding="async" />`;
+    const likeCount = item.like_count || 0;
+    const liked = item.liked || false;
     return `
-      <figure class="media-tile">
+      <figure class="media-tile" data-media-id="${esc(item.media_id)}">
         <div class="media-frame">${frame}</div>
         <figcaption class="media-cap">
           ${item.caption ? `<p>${esc(item.caption)}</p>` : ""}
           <span>${meta}</span>
+          <div class="media-actions">
+            <button class="link-btn like-btn${liked ? " is-liked" : ""}" data-act="like">
+              ${ART.heart} <span class="like-count">${likeCount}</span>
+            </button>
+            <button class="link-btn report-btn" data-act="report">
+              ${ART.flag}
+            </button>
+          </div>
         </figcaption>
       </figure>`;
   }
@@ -1788,7 +1939,7 @@ function renderGallery(root) {
     } else moreBtn.textContent = "Loading…";
 
     try {
-      const params = { type: tab, limit: 24, offset };
+      const params = { type: tab, limit: 24, offset, visitor_key: visitorKey };
       if (campus && tab !== "batch") params.campus = campus;
       if (tab === "batch") params.cohort = batch;
       const data = await api.gallery(params);
@@ -1825,6 +1976,43 @@ function renderGallery(root) {
       stateSlot.querySelector("#retry")?.addEventListener("click", () => load(true));
     } finally { loading = false; }
   }
+
+  grid.addEventListener("click", async (e) => {
+    const likeBtn = e.target.closest(".like-btn");
+    const reportBtn = e.target.closest(".report-btn");
+    if (likeBtn) {
+      const tile = likeBtn.closest("[data-media-id]");
+      const mediaId = tile.dataset.mediaId;
+      const isLiked = likeBtn.classList.contains("is-liked");
+      likeBtn.disabled = true;
+      try {
+        const res = isLiked ? await api.unlike(mediaId, visitorKey) : await api.like(mediaId, visitorKey);
+        const countEl = likeBtn.querySelector(".like-count");
+        if (countEl) countEl.textContent = String(res.like_count);
+        likeBtn.classList.toggle("is-liked", res.liked);
+      } catch (err) {
+        toast(err.message, "error", 4000);
+      } finally {
+        likeBtn.disabled = false;
+      }
+    }
+    if (reportBtn) {
+      const tile = reportBtn.closest("[data-media-id]");
+      const mediaId = tile.dataset.mediaId;
+      const reason = prompt("Why are you reporting this? (inappropriate, not_me, no_consent, spam, other)");
+      if (!reason) return;
+      const details = prompt("Additional details (optional):") || null;
+      reportBtn.disabled = true;
+      try {
+        await api.report({ media_id: mediaId, reason, details, visitor_key: visitorKey });
+        toast("Report sent. The team will review this.", "success", 4000);
+      } catch (err) {
+        toast(err.message, "error", 5000);
+      } finally {
+        reportBtn.disabled = false;
+      }
+    }
+  });
 
   root.querySelector("#tabs").addEventListener("click", (e) => {
     const chip = e.target.closest("[data-tab]");
@@ -1869,7 +2057,7 @@ function renderStaffWall(root) {
           </div>
           <div class="field" data-field="staff_code">
             <label class="field-label" for="n-staff">For</label>
-            <select class="select" id="n-staff" name="staff_directory_id"><option value="">Loading staff…</option></select>
+            <select class="select" id="n-staff" name="staff_code"><option value="">Loading staff…</option></select>
             <p class="error-text" data-error="staff_code"></p>
           </div>
         </div>
@@ -1928,7 +2116,7 @@ function renderStaffWall(root) {
       staffSel.innerHTML = `<option value="">Choose a staff member</option>` +
         directory.map((s) => `<option value="${esc(s.directory_id)}">${esc(s.name)} — ${esc(s.role)} · ${esc(s.campus)}</option>`).join("");
       if (!directory.length) {
-        plates.innerHTML = `<div class="empty-state empty-state--inline"><h2>No one listed yet</h2><p>Staff appear here once they register and switch on “Allow students to find me on the appreciation wall”.</p><a class="btn btn--primary" href="#/faculty">Faculty &amp; staff registration</a></div>`;
+        plates.innerHTML = `<div class="empty-state empty-state--inline"><h2>No one listed yet</h2><p>Staff appear here once they register and switch on "Allow students to find me on the appreciation wall".</p><a class="btn btn--primary" href="#/faculty">Faculty &amp; staff registration</a></div>`;
         staffSel.innerHTML = `<option value="">No staff available yet</option>`;
         noteBtn.disabled = true;
         return;
@@ -1959,7 +2147,7 @@ function renderStaffWall(root) {
       }
       notes.innerHTML = `<div class="note-grid">${items.map((n) => `
         <article class="note-card">
-          <p class="note-quote">“${esc(n.message)}”</p>
+          <p class="note-quote">"${esc(n.message)}"</p>
           <p class="note-by">— <strong>${esc(n.author_name)}</strong> · ${esc(fmtDate(n.created_at))}</p>
           <p class="note-to">For ${esc(n.staff_name)} · ${esc(n.staff_role)} · ${esc(n.staff_campus)}</p>
         </article>`).join("")}</div>`;
@@ -2010,7 +2198,7 @@ function renderStaffWall(root) {
     if (!b) return;
     filterId = b.dataset.plate;
     const person = directory.find((s) => s.directory_id === filterId);
-    filterName.textContent = person ? `Showing notes for ${person.name} — click “All notes” to clear.` : "";
+    filterName.textContent = person ? `Showing notes for ${person.name} — click "All notes" to clear.` : "";
     root.querySelector("[data-filter]").classList.remove("is-active");
     staffSel.value = filterId;
     loadNotes();
@@ -2095,7 +2283,7 @@ function renderGroups(root) {
         <div class="field">
           <label class="field-label" for="g-code">Link people by participant ID</label>
           <div class="chips" id="chips"></div>
-          <input class="input" id="g-code" placeholder="SAWA-7K29P — press Enter to add" autocapitalize="characters" />
+          <input class="input" id="g-code" placeholder="SAWA-7K29P or SAWA-260001 — press Enter to add" autocapitalize="characters" />
           <p class="field-help">Ask your friends for their SAWA ID. You can also add more people later.</p>
           <p class="error-text" id="codeError"></p>
         </div>
@@ -2146,7 +2334,7 @@ function renderGroups(root) {
     const c = String(raw || "").trim().toUpperCase();
     codeError.textContent = "";
     if (!c) return;
-    if (!CODE_RE.test(c)) { codeError.textContent = "IDs look like SAWA-7K29P."; return; }
+    if (!CODE_RE.test(c)) { codeError.textContent = "IDs look like SAWA-7K29P or SAWA-260001."; return; }
     if (c === session.code) { codeError.textContent = "That's your own ID — you're already in the photo."; return; }
     if (codes.includes(c)) { codeError.textContent = "That ID is already added."; return; }
     codes.push(c);
@@ -2258,7 +2446,7 @@ function renderGroups(root) {
             ${photo.is_owner ? `
               <div class="field" style="margin-top:16px">
                 <label class="field-label" for="inviteCode">Invite someone else</label>
-                <input class="input" id="inviteCode" placeholder="SAWA-7K29P" autocapitalize="characters" />
+                <input class="input" id="inviteCode" placeholder="SAWA-7K29P or SAWA-260001" autocapitalize="characters" />
                 <p class="error-text" id="inviteError"></p>
               </div>
               <button class="btn btn--soft btn--sm" id="inviteBtn">Send invitation</button>
@@ -2284,7 +2472,7 @@ function renderGroups(root) {
         const errEl = detailSlot.querySelector("#inviteError");
         const value = input.value.trim().toUpperCase();
         errEl.textContent = "";
-        if (!CODE_RE.test(value)) { errEl.textContent = "IDs look like SAWA-7K29P."; return; }
+        if (!CODE_RE.test(value)) { errEl.textContent = "IDs look like SAWA-7K29P or SAWA-260001."; return; }
         btn.disabled = true;
         btn.textContent = "Sending…";
         try {
@@ -2413,6 +2601,7 @@ function renderMemories(root) {
 
     const p = data.profile;
     const portrait = data.portrait;
+    const storage = data.storage;
     const isStaff = p.participant_type === "Staff";
     const pendingDelete = p.status === "deletion_requested";
     if (isStaff) document.documentElement.dataset.theme = "faculty";
@@ -2425,12 +2614,24 @@ function renderMemories(root) {
     const consentDefs = isStaff ? [
       ["directory", "Findable on the appreciation wall", "Name, role and campus so students can address a note to you."],
       ["gallery", "Staff and team galleries", "Approved photographs in staff collections."],
-      ["common_gallery", "Public staff gallery with Instagram", p.instagram ? "Portrait, name, role, campus and your Instagram link." : "Add your Instagram below to enable this."]
+      ["common_gallery", "Public staff gallery with Instagram", p.instagram ? "Portrait, name, role, campus and your Instagram link." : "Add your Instagram below to enable this."],
+      ["social", "Social media attribution", p.instagram ? "Your Instagram may be tagged in public staff photos." : "Add your Instagram below to enable this."]
     ] : [
       ["gallery", "Use my photo in fest galleries", "Campus, batch and fest collections."],
       ["common_gallery", "Show me in the Common Gallery", p.instagram ? "Photo, name, campus, batch and your Instagram link." : "Add your Instagram below to enable this."],
+      ["group", "Group photo participation", "Allow others to link my ID in group photos they upload."],
+      ["social", "Social media attribution", p.instagram ? "My Instagram may be tagged in public photos." : "Add your Instagram below to enable this."],
       ["directory", "List me in the participant directory", "Name, campus and batch only."]
     ];
+
+    const storageHTML = storage ? `
+      <section class="panel">
+        <h3>Your storage</h3>
+        <p>${esc(Math.round(storage.bytes_used / 1024 / 1024))} MB of ${esc(Math.round(storage.quota_bytes / 1024 / 1024))} MB used · ${storage.file_count} ${storage.file_count === 1 ? "file" : "files"}</p>
+        <div style="height:8px;background:var(--cream);border-radius:99px;overflow:hidden;margin-top:8px">
+          <div style="height:100%;background:var(--accent);width:${Math.min(100, Math.round((storage.bytes_used / storage.quota_bytes) * 100))}%;transition:width .6s var(--ease)"></div>
+        </div>
+      </section>` : "";
 
     root.innerHTML = `
     <div class="page">
@@ -2458,7 +2659,7 @@ function renderMemories(root) {
             <div class="consent-list" id="consents">
               ${consentDefs.map(([key, title, copy]) => {
                 const on = Boolean(p.consents?.[key]);
-                const disabled = (key === "common_gallery" && !p.instagram) || pendingDelete;
+                const disabled = ((key === "common_gallery" || key === "social") && !p.instagram) || pendingDelete;
                 return `<label class="consent-item ${on ? "is-on" : ""} ${disabled ? "is-disabled" : ""}">
                   <span class="switch"><input type="checkbox" data-consent="${key}" ${on ? "checked" : ""} ${disabled ? "disabled" : ""} /><span class="switch-track"></span></span>
                   <span class="consent-copy"><strong>${esc(title)}</strong><p>${esc(copy)}</p></span>
@@ -2487,6 +2688,8 @@ function renderMemories(root) {
               ${portrait ? `<button class="btn btn--danger" id="removePhoto">Remove my photo</button>` : ""}
             </div>
           </section>
+
+          ${storageHTML}
 
           <div class="danger-zone">
             <h4>${pendingDelete ? "Deletion in progress" : "Delete everything"}</h4>
@@ -2625,7 +2828,7 @@ function renderMemories(root) {
         } catch (err) {
           cancel.disabled = false;
           cancel.textContent = "Cancel my deletion request";
-          toast(err.message, 5000);
+          toast(err.message, "error", 5000);
         }
       }
     });
