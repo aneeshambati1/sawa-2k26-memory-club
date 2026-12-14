@@ -303,9 +303,6 @@ async function handle(request: Request) {
           Math.max(0, usage.file_count - old.length) + 1);
       } else {
         const totalBytes = intents.reduce((n: number, i: any) => n + Number(i.size_bytes), 0);
-        if (usage.bytes_used + totalBytes > settings.participant_quota_bytes) {
-          return response({ error: "This batch would exceed your storage limit. Remove an older upload first." }, 413);
-        }
         for (const intent of intents) {
           const { error: insertError } = await supabase.from("media").insert({
             id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
@@ -547,11 +544,6 @@ async function handle(request: Request) {
 
     const usage = await usageOf(supabase, me.id);
     const total = files.reduce((n, f) => n + f.size, 0);
-    if (usage.bytes_used + total > settings.participant_quota_bytes) {
-      return response({
-        error: `This batch would pass your storage limit of ${mb(settings.participant_quota_bytes)}. Remove an older upload or send fewer files.`,
-      }, 413);
-    }
 
     for (const file of files) {
       const isVideo = settings.allowed_video_types.includes(file.type);
