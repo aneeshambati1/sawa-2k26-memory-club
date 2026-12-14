@@ -2191,13 +2191,30 @@ function renderGallery(root) {
   function personTile(item) {
     const meta = [item.campus, item.batch || item.role].filter(Boolean).map(esc).join(" · ");
     return `
-      <figure class="tile">
+      <figure class="tile" data-gallery-item="${esc(item.media_id)}">
         <span class="tile-tape" aria-hidden="true"></span>
         <div class="tile-photo"><img src="${esc(item.photo_url)}" alt="${esc(item.name)}" loading="lazy" decoding="async" /></div>
         <figcaption>
           <p class="tile-name">${esc(item.name)}</p>
           <p class="tile-meta">${meta}</p>
 ${item.instagram && item.instagram_url ? `<a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">${ART.ig}@${esc(item.instagram)}</a>` : ""}
+          <div class="gallery-actions"><button class="link-btn" type="button" data-gallery-report-toggle>Report</button></div>
+          <div class="gallery-report-form" data-gallery-report-form hidden>
+            <label class="field-label" for="report-${esc(item.media_id)}">Why are you reporting this?</label>
+            <select class="select" id="report-${esc(item.media_id)}" data-gallery-report-reason>
+              <option value="">Choose a reason</option>
+              <option value="inappropriate">Inappropriate content</option>
+              <option value="not_me">I am shown and did not agree</option>
+              <option value="no_consent">It appears without permission</option>
+              <option value="spam">Spam</option>
+              <option value="other">Something else</option>
+            </select>
+            <textarea class="textarea" data-gallery-report-details maxlength="500" rows="2" placeholder="Optional details"></textarea>
+            <div class="pass-actions">
+              <button class="btn btn--danger btn--sm" type="button" data-gallery-report-send>Send report</button>
+              <button class="btn btn--sm" type="button" data-gallery-report-cancel>Cancel</button>
+            </div>
+          </div>
         </figcaption>
       </figure>`;
   }
