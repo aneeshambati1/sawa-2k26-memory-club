@@ -2434,7 +2434,7 @@ function renderGroups(root) {
           <label class="field-label" for="g-code">Link people by participant ID</label>
           <div class="chips" id="chips"></div>
           <input class="input" id="g-code" placeholder="UNVI-260001 — press Enter to add" autocapitalize="characters" />
-          <p class="field-help">Ask your friends for their UNVI ID. Older SAWA IDs remain valid during the transition.</p>
+          <p class="field-help">Ask your friends for their UNVI ID. Previously issued participant IDs remain valid during the transition.</p>
           <p class="error-text" id="codeError"></p>
         </div>
         <p class="form-error" id="groupError" role="alert"></p>
