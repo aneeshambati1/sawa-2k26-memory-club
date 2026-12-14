@@ -2566,6 +2566,9 @@ function renderGroups(root) {
     photoPeopleEl.innerHTML = photoPeople.map((person, index) =>
       `<span class="group-person-chip">${esc(person)}<button type="button" data-remove-person="${index}" aria-label="Remove ${esc(person)}">×</button></span>`
     ).join("");
+    const previewNames = photoPeople.slice(0, 3).join(" · ");
+    const remainder = photoPeople.length > 3 ? ` +${photoPeople.length - 3} more` : "";
+    picker.setCredit(previewNames ? `Also pictured · ${previewNames}${remainder}` : "");
   }
   root.querySelector("#addPhotoPerson").addEventListener("click", () => {
     const raw = photoPersonInput.value.trim();
@@ -2720,7 +2723,7 @@ function renderGroups(root) {
                   <span class="dot dot--${esc(m.approval_status)}" title="${esc(m.approval_status)}"></span>
                 </div>`).join("")}
             </div>
-            ${photo.people?.length ? `<p class="photo-credit-line">Also pictured · ${photo.people.map(esc).join(" · ")}</p>` : ""}
+            ${photo.people?.length ? `<p class="photo-credit-line">Also pictured · ${photo.people.map((person) => { const value = String(person || "").trim(); const handle = value.match(/^@([A-Za-z0-9._]{1,30})$/); return handle ? `<a href="https://www.instagram.com/${handle[1]}/" target="_blank" rel="noopener noreferrer">${esc(value)}</a>` : esc(value); }).join(" · ")}</p>` : ""}
             ${photo.is_owner ? `
               <div class="field" style="margin-top:16px">
                 <label class="field-label" for="inviteCode">Invite someone else</label>
