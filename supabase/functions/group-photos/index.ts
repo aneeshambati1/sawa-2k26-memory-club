@@ -391,6 +391,11 @@ Deno.serve(async (request) => {
       .maybeSingle();
 
     if (!membership) return response({ error: "You are not linked to this photo." }, 404);
+    if (decision === "approve" && me.consent_group !== true) {
+      return response({
+        error: "Group-photo participation is turned off in My Memories. You can reject this invitation, or enable group participation before approving it.",
+      }, 403);
+    }
     // deno-lint-ignore no-explicit-any
     if ((membership as any).media?.participant_id === me.id) {
       return response({ error: "You uploaded this photo — you're already part of it." }, 400);
@@ -422,11 +427,14 @@ Deno.serve(async (request) => {
 
     const { data: membership } = await supabase
       .from("group_photo_members")
-      .select("id")
+      .select("id, approval_status")
       .eq("media_id", mediaId)
       .eq("participant_id", me.id)
       .maybeSingle();
     if (!membership) return response({ error: "You are not linked to this photo." }, 404);
+    if (membership.approval_status === "rejected") {
+      return response({ error: "You declined this group photo, so it is no longer available to you." }, 403);
+    }
 
     const { data: media } = await supabase
       .from("media")
