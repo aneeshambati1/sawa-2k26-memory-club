@@ -42,7 +42,7 @@ const COHORTS = {
 };
 const ALL_BATCHES = ["NRG", "Mains", "Advanced", "MPC Long Term", "Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"];
 const CODE_RE = /^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
-const TOKEN_RE = /^sawa_mt_[A-Za-z0-9_-]{32}$/;
+const TOKEN_RE = /^(?:unvi|sawa)_mt_[A-Za-z0-9_-]{32}$/;
 const STUDENT_SECTIONS = [
   { id: "sec-you", label: "Your details" },
   { id: "sec-batch", label: "Your campus & batch" },
@@ -958,7 +958,7 @@ function renderGate(root, returnPath) {
       </div>
       <div class="field" data-field="token">
         <label class="field-label" for="g-token">Secret token</label>
-        <input class="input" id="g-token" name="token" placeholder="sawa_mt_…" autocomplete="off" />
+        <input class="input" id="g-token" name="token" placeholder="unvi_mt_…" autocomplete="off" />
         <p class="error-text" data-error="token"></p>
       </div>
       <p class="form-error" id="gateError" role="alert"></p>
@@ -1979,7 +1979,7 @@ function renderGallery(root) {
   let offset = 0;
   let loading = false;
   let alive = true;
-  const visitorKey = `sawa_v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const visitorKey = `unvi_v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
   root.innerHTML = `
   <div class="page">
