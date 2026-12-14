@@ -288,7 +288,12 @@ Deno.serve(async (request) => {
       };
     }).filter(Boolean);
 
-    return response({ success: true, items, next_offset: offset + rows.length });
+    return response({
+      success: true,
+      items,
+      next_offset: offset + rows.length,
+      has_more: rows.length === limit,
+    });
   }
 
   /* ---------- MEDIA GALLERIES ---------- */
