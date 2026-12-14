@@ -409,13 +409,13 @@ async function handle(request: Request) {
       console.error("Group photo credit save failed:", creditError.message);
       await supabase.from("group_photo_members").delete().eq("media_id", intent.media_id);
       await supabase.from("media").delete().eq("id", intent.media_id);
-      await supabase.storage.from(BUCKET).remove([intent.storage_path]);
+      await supabase.storage.from(intent.bucket || BUCKET).remove([intent.storage_path]);
       return response({ error: "Couldn't save the photo credits. Please try again." }, 500);
     }
     const { error: membersError } = await supabase.from("group_photo_members").insert(members);
     if (membersError) {
       await supabase.from("media").delete().eq("id", intent.media_id);
-      await supabase.storage.from(BUCKET).remove([intent.storage_path]);
+      await supabase.storage.from(intent.bucket || BUCKET).remove([intent.storage_path]);
       return response({ error: "Couldn't link participants to the group photo." }, 500);
     }
     await addUsage(supabase, me.id, Number(intent.size_bytes));
