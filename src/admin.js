@@ -249,7 +249,7 @@ export function createAdminPage(deps) {
           <h3>Consent history</h3>
           <p>Every grant and withdrawal for one participant, newest first.</p>
           <div class="admin-filters">
-            <input class="input" id="histCode" placeholder="SAWA-7K29P" autocapitalize="characters" />
+            <input class="input" id="histCode" placeholder="SAWA-260001 or SAWA-7K29P" autocapitalize="characters" />
             <button class="btn btn--soft btn--sm" id="histBtn">Look up</button>
           </div>
           <div id="histOut"></div>
@@ -699,8 +699,8 @@ export function createAdminPage(deps) {
                 <span class="review-date">Reported ${esc(fmtDate(item.created_at))}</span>
                 <input class="input report-resolution" placeholder="Resolution note (optional)" maxlength="300" />
                 <div class="pass-actions">
-                  <button class="btn btn--danger btn--sm" data-report-decision="remove" ${item.already_removed ? "disabled" : ""}>Remove media</button>
-                  <button class="btn btn--soft btn--sm" data-report-decision="dismiss">Dismiss report</button>
+                  <button class="btn btn--danger btn--sm" data-report-decision="remove" ${item.already_removed || !["open", "reviewing"].includes(item.status) ? "disabled" : ""}>Remove media</button>
+                  <button class="btn btn--soft btn--sm" data-report-decision="dismiss" ${!["open", "reviewing"].includes(item.status) ? "disabled" : ""}>Dismiss report</button>
                 </div>
               </div>
             </article>`).join("")}</div>`;
