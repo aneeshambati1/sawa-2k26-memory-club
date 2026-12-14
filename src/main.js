@@ -197,6 +197,7 @@ function showRegistrationResult(root, registration) {
       ${demo ? '<p class="registration-demo-warning">DEMO ONLY · This sample ID is not registered, cannot be used to log in and will not appear in the live directory.</p>' : ""}
     </section>`;
   slot.hidden = false;
+  syncNav(currentPath());
   slot.querySelector("[data-copy-registration-code]")?.addEventListener("click", () => copyText(code, demo ? "Demo participant ID" : "Participant ID"));
   slot.querySelector("[data-download-registration-certificate]")?.addEventListener("click", () => {
     const safeCode = String(code).replace(/[^A-Za-z0-9-]/g, "");
@@ -587,8 +588,7 @@ function buildFooter() {
     <a href="#/gallery">Galleries</a>
     <a href="#/groups">Group Photos</a>
     <a href="#/staff-wall">Appreciation Wall</a>
-    <a href="#/memories">My Memories</a>
-    <a href="#/admin">Admin</a>`;
+    <a href="#/memories">My Memories</a>`;
   f.appendChild(nav);
   const note = document.createElement("p");
   note.className = "footer-note";
@@ -624,6 +624,25 @@ function buildNav() {
 function syncNav(path) {
   const base = path.startsWith("/student") ? "/student" : path.startsWith("/faculty") ? "/faculty" : path;
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("is-active", a.dataset.nav === base));
+
+  // Once a participant has registered, never send them back through registration
+  // when they use the prominent navigation action.
+  const cta = document.querySelector(".nav-cta");
+  if (cta) {
+    const hasSession = Boolean(loadSession());
+    const registrationRoute = path.startsWith("/student") || path.startsWith("/faculty");
+    if (hasSession) {
+      cta.href = "#/memories";
+      cta.textContent = "My Memories";
+      cta.hidden = false;
+    } else if (registrationRoute) {
+      cta.hidden = true;
+    } else {
+      cta.href = "#/student";
+      cta.textContent = "Join the club";
+      cta.hidden = false;
+    }
+  }
 }
 
 /* ---------- ROUTER ---------- */
@@ -1106,6 +1125,7 @@ function railObserver(root, sections) {
 /* ---------- PAGE: WELCOME ---------- */
 function renderWelcome(root) {
   const line = CAMPUSES.map((c) => `<span>${esc(c)}</span><i>✦</i>`).join("");
+  const hasSession = Boolean(loadSession());
   root.innerHTML = `
   <div class="page">
     <section class="hero">
@@ -1139,7 +1159,7 @@ function renderWelcome(root) {
         <h2>Find your people.<br/><em>Find your moments.</em></h2>
         <span class="home-section-arrow" aria-hidden="true">↗</span>
       </a>
-      <a class="home-section-card" href="#/student"><span class="home-section-index">02 / JOIN</span><h3>Your memory card</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
+      <a class="home-section-card" href="${hasSession ? "#/memories" : "#/student"}"><span class="home-section-index">${hasSession ? "02 / YOUR SHELF" : "02 / JOIN"}</span><h3>${hasSession ? "Open My Memories" : "Your memory card"}</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
       <a class="home-section-card" href="#/groups"><span class="home-section-index">03 / TOGETHER</span><h3>People in the frame</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
       <a class="home-section-card" href="#/staff-wall"><span class="home-section-index">04 / GRATITUDE</span><h3>The appreciation wall</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
     </section>  </div>`;
