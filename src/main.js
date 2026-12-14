@@ -2136,9 +2136,10 @@ function renderGallery(root) {
     addSelect("Collection", "collectionSel",
       GALLERY_TABS.map((item) => [item.key, item.label]), tab, null, false, (value) => {
         tab = value;
-        if (tab !== "common") { level = ""; stream = ""; }
-        if (!["common", "batch"].includes(tab)) batch = "";
         campus = "";
+        batch = "";
+        level = "";
+        stream = "";
         heading.textContent = GALLERY_TABS.find((item) => item.key === tab)?.label || "Top Gallery";
         renderFilters();
         load(true);
@@ -2170,14 +2171,17 @@ function renderGallery(root) {
         load(true);
       });
 
-    root.querySelector("#clearFilters")?.addEventListener("click", () => {
-      campus = "";
-      batch = "";
-      level = "";
-      stream = "";
-      renderFilters();
-      load(true);
-    });
+    const clearFiltersButton = root.querySelector("#clearFilters");
+    if (clearFiltersButton) {
+      clearFiltersButton.onclick = () => {
+        campus = "";
+        batch = "";
+        level = "";
+        stream = "";
+        renderFilters();
+        load(true);
+      };
+    }
 
     updateFilterBadge();
     stateSlot.innerHTML = "";
@@ -2222,7 +2226,7 @@ function renderGallery(root) {
     loading = true;
     moreBtn.hidden = true;
     stateSlot.innerHTML = "";
-    if (reset) { offset = 0; visibleCount = 0; grid.className = "gallery-cards-grid"; grid.innerHTML = `<div class="skeleton" style="height:280px"></div>`.repeat(6); }
+    if (reset) { offset = 0; visibleCount = 0; grid.className = "gallery-cards-grid"; grid.innerHTML = `<div class="gallery-card-skeleton"></div>`.repeat(6); }
     else moreBtn.textContent = "Loading…";
     try {
       const params = { type: tab, limit: 6, offset, visitor_key: visitorKey };
