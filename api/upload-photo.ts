@@ -245,8 +245,19 @@ async function handle(request: Request) {
         }
         const intentBucket = storageBucket(intent.bucket);
         const { data: object, error: headError } = await supabase.storage.from(intentBucket).headObject(intent.storage_path);
-        if (headError || !object || Number(object.sizeBytes) !== Number(intent.size_bytes) ||
-            (object.contentType && object.contentType.toLowerCase() !== String(intent.mime_type).toLowerCase())) {
+        const sizeMismatch = Boolean(object && Number(object.sizeBytes) !== Number(intent.size_bytes));
+        const typeMismatch = Boolean(object?.contentType &&
+          object.contentType.toLowerCase() !== String(intent.mime_type).toLowerCase());
+        if (headError || !object || sizeMismatch || typeMismatch) {
+          console.error("Upload confirmation could not verify stored object:", {
+            bucket: intentBucket,
+            media_id: intent.media_id,
+            reason: headError?.message || (!object ? "object_not_found" : sizeMismatch ? "size_mismatch" : "content_type_mismatch"),
+            expected_bytes: Number(intent.size_bytes),
+            actual_bytes: object ? Number(object.sizeBytes) : null,
+            expected_mime: String(intent.mime_type),
+            actual_mime: object?.contentType || null,
+          });
           return response({ error: intent.file_name + ": the file did not finish uploading. Please try again." }, 409);
         }
       }
