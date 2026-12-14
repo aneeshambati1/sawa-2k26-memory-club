@@ -7,7 +7,7 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const BUCKET = "memory-media";
+const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
 const campuses = ["Benz Circle", "HT Line", "Novotel", "Edupugallu"];
 const adminRoles = [
   "super_admin", "registration_admin", "photo_moderator",
