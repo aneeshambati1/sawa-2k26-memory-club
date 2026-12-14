@@ -865,7 +865,7 @@ function passPanelHTML({ code, heading, blurb }) {
       </div>
     </div>
     <div class="pass-actions" style="margin-top:6px"><button type="button" class="btn btn--soft" data-download-pass>Download my pass</button></div>
-    <p class="pass-warning">Save the pass now. The secret token lives only in this browser tab and is never emailed to you. Close the tab without saving it and you'll need the fest team to restore access.</p>
+    <p class="pass-warning">Save or download this pass now. The secret token is shown only after registration and is never emailed. If you lose it, the fest team can verify your identity and issue a replacement; your previous token will then stop working.</p>
   </section>`;
 }
 
