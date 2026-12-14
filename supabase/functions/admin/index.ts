@@ -105,8 +105,8 @@ function randomManageToken(): string {
   const bytes = new Uint8Array(24);
   crypto.getRandomValues(bytes);
   const base64 = btoa(String.fromCharCode(...bytes))
-    .replace(/\\+/g, "-")
-    .replace(/\\//g, "_")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
     .replace(/=+$/, "");
   return "sawa_mt_" + base64;
 }
