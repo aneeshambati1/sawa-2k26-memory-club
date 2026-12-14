@@ -3192,7 +3192,9 @@ function renderMemories(root) {
         galleryFilesInput.accept = accept;
         const maxPhoto = formatStorageBytes(privateGallerySettings.max_photo_bytes);
         const maxVideo = formatStorageBytes(privateGallerySettings.max_video_bytes);
-        galleryLimits.textContent = `Up to ${Number(privateGallerySettings.max_files_per_batch)} files per batch · Photos up to ${maxPhoto} · Videos up to ${maxVideo}.`;
+        galleryLimits.textContent = pendingDelete
+          ? "Uploads are paused while your deletion request is in progress."
+          : `Up to ${Number(privateGallerySettings.max_files_per_batch)} files per batch · Photos up to ${maxPhoto} · Videos up to ${maxVideo}.`;
         const usage = uploadsData.usage || {};
         galleryUsage.dataset.bytesUsed = String(Number(usage.bytes_used || 0));
         galleryUsage.textContent = `${Number(usage.file_count || 0)} files stored · ${formatStorageBytes(usage.bytes_used)} of ${formatStorageBytes(usage.quota_bytes)} used.`;
@@ -3307,11 +3309,7 @@ function renderMemories(root) {
       }
     });
 
-    if (!pendingDelete) loadPrivateGallery();
-    else {
-      galleryLimits.textContent = "Uploads are paused while a deletion request is in progress.";
-      galleryItems.innerHTML = '<p class="field-help">Your existing uploads will be removed when your deletion request is completed.</p>';
-    }
+    loadPrivateGallery();
 
     const dangerRow = root.querySelector("#dangerRow");
     dangerRow.addEventListener("click", async (e) => {
