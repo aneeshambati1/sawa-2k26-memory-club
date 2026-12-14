@@ -39,7 +39,7 @@ export function SiteFooter() {
 
   const note = document.createElement("p");
   note.className = "footer-note";
-  note.textContent = "Phone numbers and private details never appear publicly. Photos are stored privately and shown only with consent.";
+  note.textContent = "Phone numbers are not collected. Photos are stored privately and shown only with consent.";
   footer.appendChild(note);
 
   const line = document.createElement("p");
