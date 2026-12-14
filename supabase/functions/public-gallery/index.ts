@@ -28,6 +28,44 @@ const mediaPurposes: Record<string, string[]> = {
   staff_team: ["staff_team"],
 };
 
+const publicMediaPurposes = new Set([
+  "gallery_photo",
+  "gallery_video",
+  "fest_photo",
+  "fest_video",
+  "staff_team",
+]);
+
+// Only media that is genuinely visible through a public gallery may be liked
+// or reported. Participant uploads also require a currently active owner and
+// their separate fest-gallery publication consent.
+async function findPublicMedia(supabase: any, mediaId: string) {
+  const { data: media, error } = await supabase
+    .from("media")
+    .select("id, purpose, moderation_status, removed_at, participant_id")
+    .eq("id", mediaId)
+    .maybeSingle();
+
+  if (error || !media || !publicMediaPurposes.has(media.purpose) ||
+      media.moderation_status !== "approved" || media.removed_at) {
+    return null;
+  }
+
+  if (media.participant_id) {
+    const { data: owner, error: ownerError } = await supabase
+      .from("participants")
+      .select("status, consent_gallery")
+      .eq("id", media.participant_id)
+      .maybeSingle();
+
+    if (ownerError || !owner || owner.status !== "active" || owner.consent_gallery !== true) {
+      return null;
+    }
+  }
+
+  return media;
+}
+
 const reportReasons = ["inappropriate", "not_me", "no_consent", "spam", "other"];
 
 function response(body: Record<string, unknown>, status = 200) {
@@ -139,14 +177,8 @@ Deno.serve(async (request) => {
       return response({ error: "That's a lot of likes. Please slow down." }, 429);
     }
 
-    const { data: media } = await supabase
-      .from("media")
-      .select("id, moderation_status, removed_at")
-      .eq("id", mediaId)
-      .maybeSingle();
-    if (!media || media.moderation_status !== "approved" || media.removed_at) {
-      return response({ error: "That item isn't available." }, 404);
-    }
+    const media = await findPublicMedia(supabase, mediaId);
+    if (!media) return response({ error: "That item isn't available." }, 404);
 
     if (action === "like") {
       const { error } = await supabase
@@ -204,11 +236,7 @@ Deno.serve(async (request) => {
       return response({ error: "Too many reports. Please try again later." }, 429);
     }
 
-    const { data: media } = await supabase
-      .from("media")
-      .select("id")
-      .eq("id", mediaId)
-      .maybeSingle();
+    const media = await findPublicMedia(supabase, mediaId);
     if (!media) return response({ error: "That item isn't available." }, 404);
 
     const { error } = await supabase.from("media_reports").upsert(
