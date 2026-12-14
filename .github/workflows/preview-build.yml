@@ -27,11 +27,11 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Transpile upload API
-        run: >-
-          npx esbuild api/upload-photo.ts
-          --platform=node --format=esm
-          --outfile=/tmp/upload-photo-check.mjs
+      - name: Transpile API routes
+        run: |
+          npx esbuild api/upload-photo.ts --platform=node --format=esm --outfile=/tmp/upload-photo-check.mjs
+          npx esbuild api/community-upload.ts --platform=node --format=esm --outfile=/tmp/community-upload-check.mjs
+          npx esbuild api/public-gallery.ts --platform=node --format=esm --outfile=/tmp/public-gallery-check.mjs
 
       - name: Build frontend
         run: npm run build
