@@ -2433,6 +2433,7 @@ function renderGroups(root) {
 
   let alive = true;
   let codes = [];
+  let photoPeople = [];
   let openDetail = null;
 
   root.innerHTML = `
@@ -2440,14 +2441,23 @@ function renderGroups(root) {
     <div class="page-head">
       <p class="eyebrow reveal">GROUP MEMORIES</p>
       <h1 class="page-title reveal">One photo, <em>many stories.</em></h1>
-      <p class="page-sub reveal">Link the people in a photograph by their UNVI IDs. Each person approves their own place before it enters their collection.</p>
+      <p class="page-sub reveal">Add the friends in your frame. Registered people can approve their place; anyone else can be included as a photo credit.</p>
     </div>
 
     <div class="mem-grid" style="grid-template-columns:1fr;max-width:820px">
       <section class="panel reveal" style="margin-top:0">
         <h3>Add a group photograph</h3>
-        <p>You are automatically part of any photo you upload. Everyone else is asked to approve. There is no limit on how many people you can link.</p>
+        <p>You are automatically included. Add UNVI IDs for people who can approve, and add names or Instagram handles for friends who are not registered.</p>
         <div id="groupPicker"></div>
+        <div class="field" style="margin-top:18px">
+          <label class="field-label" for="g-people">Also pictured <span>(optional)</span></label>
+          <div class="field-row">
+            <input class="input" id="g-people" placeholder="Name or Instagram username" maxlength="60" />
+            <button type="button" class="btn btn--soft" id="addPhotoPerson">Add</button>
+          </div>
+          <div class="group-people-list" id="photoPeople"></div>
+          <p class="group-credit-note">These are photo credits only. Approval requests are sent only to registered participants added by their UNVI ID.</p>
+        </div>
         <div class="field" style="margin-top:18px" data-field="caption">
           <label class="field-label" for="g-cap">Caption <span>(optional)</span></label>
           <input class="input" id="g-cap" maxlength="200" placeholder="Where was this? Who remembers it?" />
@@ -2456,7 +2466,7 @@ function renderGroups(root) {
           <label class="field-label" for="g-code">Link people by participant ID</label>
           <div class="chips" id="chips"></div>
           <input class="input" id="g-code" placeholder="UNVI-260001 — press Enter to add" autocapitalize="characters" />
-          <p class="field-help">Ask your friends for their UNVI ID. Previously issued participant IDs remain valid during the transition.</p>
+          <p class="field-help">Registered friends receive an approval request. For anyone else, use the photo-credit field above.</p>
           <p class="error-text" id="codeError"></p>
         </div>
         <p class="form-error" id="groupError" role="alert"></p>
@@ -2488,9 +2498,46 @@ function renderGroups(root) {
   const groupError = root.querySelector("#groupError");
   const createBtn = root.querySelector("#createBtn");
   const createLabel = root.querySelector("#createLabel");
+  const photoPeopleEl = root.querySelector("#photoPeople");
+  const photoPersonInput = root.querySelector("#g-people");
   const invitesEl = root.querySelector("#invites");
   const memoriesEl = root.querySelector("#memories");
   const detailSlot = root.querySelector("#detailSlot");
+
+  function renderPhotoPeople() {
+    photoPeopleEl.innerHTML = photoPeople.map((person, index) =>
+      `<span class="group-person-chip">${esc(person)}<button type="button" data-remove-person="${index}" aria-label="Remove ${esc(person)}">×</button></span>`
+    ).join("");
+  }
+  root.querySelector("#addPhotoPerson").addEventListener("click", () => {
+    const raw = photoPersonInput.value.trim();
+    if (!raw) return;
+    const value = raw.startsWith("@") ? raw.slice(1) : raw;
+    const isHandle = /^[A-Za-z0-9._]{1,30}$/.test(value) && (raw.startsWith("@") || value.includes("_") || value.includes("."));
+    const label = isHandle ? "@" + value : value;
+    if (label.length > 60 || !/^[A-Za-z0-9@._ -]{1,60}$/.test(label)) {
+      groupError.textContent = "Use a name or Instagram username (not a full profile URL).";
+      return;
+    }
+    if (photoPeople.some((person) => person.toLowerCase() === label.toLowerCase())) {
+      groupError.textContent = "That credit is already added.";
+      return;
+    }
+    if (photoPeople.length >= 20) {
+      groupError.textContent = "You can add up to 20 photo credits.";
+      return;
+    }
+    photoPeople.push(label);
+    groupError.textContent = "";
+    photoPersonInput.value = "";
+    renderPhotoPeople();
+  });
+  photoPeopleEl.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove-person]");
+    if (!button) return;
+    photoPeople.splice(Number(button.dataset.removePerson), 1);
+    renderPhotoPeople();
+  });
 
   function renderChips() {
     chipsEl.innerHTML = codes.map((c) => `<span class="code-chip">${esc(c)}<button type="button" data-remove="${esc(c)}" aria-label="Remove ${esc(c)}">×</button></span>`).join("");
@@ -2615,6 +2662,7 @@ function renderGroups(root) {
                   <span class="dot dot--${esc(m.approval_status)}" title="${esc(m.approval_status)}"></span>
                 </div>`).join("")}
             </div>
+            ${photo.people?.length ? `<p class="photo-credit-line">Also pictured · ${photo.people.map(esc).join(" · ")}</p>` : ""}
             ${photo.is_owner ? `
               <div class="field" style="margin-top:16px">
                 <label class="field-label" for="inviteCode">Invite someone else</label>
@@ -2726,11 +2774,14 @@ function renderGroups(root) {
         ...session,
         file,
         caption: root.querySelector("#g-cap").value.trim(),
-        codes
+        codes,
+        photoPeople
       });
       toast(`Group memory saved. ${res.invited || 0} ${res.invited === 1 ? "person" : "people"} invited to approve.`, "success", 5000);
       codes = [];
+      photoPeople = [];
       renderChips();
+      renderPhotoPeople();
       picker.clear();
       root.querySelector("#g-cap").value = "";
       loadLists();
@@ -2746,6 +2797,7 @@ function renderGroups(root) {
   });
 
   renderChips();
+  renderPhotoPeople();
   loadLists();
   initReveals(root);
   return () => { alive = false; picker.destroy(); };
