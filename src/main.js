@@ -406,10 +406,7 @@ const api = {
   },
   removePortrait: ({ code, token }) => invoke("upload-photo", { action: "remove", participant_code: code, manage_token: token }),
   gallery: (params) => invoke("public-gallery", params),
-  stats: async () => {
-    if (!configured) return null;
-    try { return (await invoke("public-gallery", { type: "stats" }))?.stats ?? null; } catch { return null; }
-  },
+
   manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
   staffWall: (payload) => invoke("staff-wall", payload),
   createGroup: async ({ code, token, files, caption, codes, photoPeople }) => {
@@ -514,18 +511,7 @@ function revealWords(el) {
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add("is-revealed")));
 }
 
-function countUp(el, target, duration = 1200) {
-  if (!el) return;
-  if (reduced()) { el.textContent = String(target); return; }
-  const start = performance.now();
-  const tick = (now) => {
-    if (!el.isConnected) return;
-    const p = Math.min((now - start) / duration, 1);
-    el.textContent = String(Math.round(target * (1 - Math.pow(1 - p, 3))));
-    if (p < 1) requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
+
 
 let parallaxItems = [];
 let parallaxReady = false;
@@ -1183,7 +1169,7 @@ function renderWelcome(root) {
         <span class="hero-line hero-line--italic" id="hl2">The Memory Club.</span>
       </h1>
       <p class="hero-tagline reveal">Four campuses. A thousand stories.<br/>Zero chance we're forgetting this.</p>
-      <p class="stats-chip reveal"><span class="stats-dot" aria-hidden="true"></span><span id="statsText">Opening the album…</span></p>
+      <p class="stats-chip reveal"><span class="stats-dot" aria-hidden="true"></span><span>Four campuses. One shared album.</span></p>
       <div class="choice-grid">
         <a class="choice choice--student reveal" href="${hasSession ? "#/memories" : "#/student"}">
           <span class="choice-art">${ART.polaroid}</span>
@@ -1216,15 +1202,7 @@ function renderWelcome(root) {
   initReveals(root);
   initParallax(root);
 
-  const el = root.querySelector("#statsText");
-  api.stats().then((s) => {
-    if (!el.isConnected) return;
-    if (s && s.total > 0) {
-      el.innerHTML = `<strong id="statsCount">0</strong>&nbsp;people in the club`;
-      countUp(root.querySelector("#statsCount"), s.total);
-    } else if (s) el.textContent = "The album is open — be the first memory.";
-    else el.textContent = "The album opens soon.";
-  });
+
 }
 
 /* ---------- PAGE: STUDENT REGISTER ---------- */
