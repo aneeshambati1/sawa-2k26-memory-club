@@ -35,7 +35,7 @@ const STUDENT_SECTIONS = [
   { id: "sec-you", label: "Your details" },
   { id: "sec-batch", label: "Your campus & batch" },
   { id: "sec-social", label: "Optional details" },
-  { id: "sec-photo", label: "Your photo" },
+  { id: "sec-photo", label: "Your photo or video" },
   { id: "sec-consent", label: "Permissions" },
   { id: "sec-review", label: "Review" }
 ];
@@ -43,7 +43,7 @@ const FACULTY_SECTIONS = [
   { id: "sec-campus", label: "Your campus" },
   { id: "sec-details", label: "Your details" },
   { id: "sec-details-social", label: "Optional details" },
-  { id: "sec-portrait", label: "Portrait" },
+  { id: "sec-portrait", label: "Your photo or video" },
   { id: "sec-visibility", label: "Visibility" },
   { id: "sec-review", label: "Review" }
 ];
@@ -1715,7 +1715,7 @@ function renderFacultyRegister(root) {
     </div>
     ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> Set VITE_NEON_URL and the server-side Neon variables before submitting.</p>`}
     <div class="form-layout">
-      ${journeyRail(FACULTY_SECTIONS, "horizontal")}
+      ${journeyRail(FACULTY_SECTIONS)}
       <form class="dossier-form" id="form" novalidate>
         <input class="honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
 
