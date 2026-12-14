@@ -1302,13 +1302,21 @@ function renderStudentSuccess(root) {
 
     const profile = data.profile;
     const portrait = data.portrait;
+    let certificateData = null;
+    try {
+      const certificateResult = await api.manage({ ...session, action: "certificate" });
+      certificateData = certificateResult?.certificate || null;
+    } catch (certificateError) {
+      console.warn("Certificate data is unavailable:", certificateError.message);
+    }
+    if (!alive || !root.isConnected) return;
     const statusHTML = !portrait
       ? "<strong>No photo yet.</strong> Add one any time from My Memories."
       : portrait.moderation_status === "pending"
         ? "<strong>Your photo is in review.</strong> The team checks every photo before it appears anywhere. You'll show up automatically once it's approved."
         : portrait.moderation_status === "approved"
           ? (profile.consents?.common_gallery
-            ? "<strong>Your photo is approved and live</strong> in the Common Gallery, with your Instagram link."
+            ? "<strong>Your photo is approved and live</strong> in the Common Gallery. Instagram appears only if you separately allowed attribution."
             : "<strong>Your photo is approved.</strong> You haven't opted into the Common Gallery, so it stays private to you.")
           : `<strong>Your photo wasn't approved.</strong> ${esc(portrait.rejection_reason || "Please try a different photo from My Memories.")}`;
 
@@ -1323,6 +1331,7 @@ function renderStudentSuccess(root) {
       <div id="pouchSlot"></div>
       <div class="card-toggle"><button type="button" class="link-btn" id="cardToggle" hidden>Take the card out again</button></div>
       ${passPanelHTML({ code: profile.participant_code, heading: "Your memory pass", blurb: "Your participant ID is public — share it so friends can link you in group photos. The secret token is private: it's the only key to your photo, your permissions and your deletion request." })}
+      <div id="certificateSlot"></div>
       <p class="status-note reveal">${statusHTML}</p>
       <div class="next-grid reveal">
         <a class="next-link" href="#/gallery"><strong>The Common Gallery</strong><span>See who else has joined across all four campuses.</span></a>
@@ -1331,6 +1340,10 @@ function renderStudentSuccess(root) {
       </div>
       <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Forget my pass on this device</button></div>
     </div></div>`;
+
+    const certificateSlot = root.querySelector("#certificateSlot");
+    if (certificateData) certificateSlot.appendChild(createCertificatePanel(certificateData));
+    else certificateSlot.innerHTML = '<p class="status-note">Your registration is saved. Certificate details could not be loaded right now; open My Memories and try again later.</p>';
 
     const card = createIdentityCard({
       title: profile.identity?.title, message: profile.identity?.message,
@@ -1631,6 +1644,14 @@ function renderFacultySuccess(root) {
     if (!alive || !root.isConnected) return;
     const p = data.profile;
     const portrait = data.portrait;
+    let certificateData = null;
+    try {
+      const certificateResult = await api.manage({ ...session, action: "certificate" });
+      certificateData = certificateResult?.certificate || null;
+    } catch (certificateError) {
+      console.warn("Certificate data is unavailable:", certificateError.message);
+    }
+    if (!alive || !root.isConnected) return;
 
     root.innerHTML = `
     <div class="page"><div class="success-body">
@@ -1656,10 +1677,9 @@ function renderFacultySuccess(root) {
       <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Forget my credentials on this device</button></div>
     </div></div>`;
 
-    root.querySelector("#certSlot").appendChild(createRecognition({
-      name: p.name, role: p.role, department: p.department,
-      campus: p.campus, code: p.participant_code, photoUrl: portrait?.photo_url || null
-    }));
+    const certSlot = root.querySelector("#certSlot");
+    if (certificateData) certSlot.appendChild(createCertificatePanel(certificateData));
+    else certSlot.innerHTML = '<p class="status-note">Your staff record is saved. Certificate details could not be loaded right now; open My Memories and try again later.</p>';
 
     wirePassPanel(root, {
       code: p.participant_code, token: session.token,

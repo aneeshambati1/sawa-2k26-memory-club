@@ -1094,3 +1094,36 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 20px); }
   .words .word-inner { transform: none; }
   .tile-photo img { opacity: 1; transform: none; }
                }
+
+
+/* ---------- Registration review + verified keepsake certificate ---------- */
+.review-summary { display: grid; gap: 0; margin-top: 8px; padding: 4px 18px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
+.review-summary-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.review-summary-row:last-child { border-bottom: 0; }
+.review-summary-row > span { color: var(--ink-soft); }
+.review-summary-row > strong { color: var(--ink); text-align: right; overflow-wrap: anywhere; }
+.review-issued-note { margin-top: 16px; padding: 18px 20px; border-left: 3px solid var(--accent); background: var(--surface); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.review-issued-note strong { display: block; font-family: var(--font-display); font-size: 17px; margin-bottom: 5px; }
+.review-issued-note p { margin: 0; color: var(--ink-soft); font-size: 12.5px; line-height: 1.7; }
+.certificate-panel { margin: 30px auto 0; }
+.membership-certificate { position: relative; width: min(680px, 100%); margin: 0 auto; padding: 38px clamp(20px, 5vw, 48px) 30px; overflow: hidden; text-align: center; background: linear-gradient(145deg, #FFF9F3 0%, #F5E9E4 54%, #EFE5D7 100%); border: 1px solid rgba(174, 132, 103, .55); box-shadow: 0 22px 54px rgba(65, 54, 44, .14); }
+.membership-certificate::before { content: ""; position: absolute; inset: 12px; border: 1px solid rgba(174, 132, 103, .42); pointer-events: none; }
+.membership-certificate--faculty { background: linear-gradient(145deg, #F7F8F0 0%, #E9EEE4 54%, #E9E1CF 100%); border-color: rgba(109, 132, 104, .55); }
+.membership-certificate--faculty::before { border-color: rgba(109, 132, 104, .4); }
+.certificate-ornament { display: block; color: #A9814F; font-size: 36px; line-height: 1; margin-bottom: 12px; }
+.membership-certificate--faculty .certificate-ornament { color: #71866D; }
+.certificate-brand { margin: 0 0 18px; color: #77766A; font-size: 9px; font-weight: 800; letter-spacing: 3px; }
+.certificate-kicker { margin: 0 0 18px; color: #A66F78; font-size: 11px; font-weight: 800; letter-spacing: 3px; }
+.membership-certificate--faculty .certificate-kicker { color: #62765E; }
+.certificate-presented { margin: 0 0 5px; color: var(--ink-soft); font-family: var(--font-display); font-size: 17px; }
+.certificate-recipient { margin: 0 auto 12px; color: var(--ink); font-family: var(--font-display); font-weight: 500; font-size: clamp(29px, 6vw, 43px); line-height: 1.12; overflow-wrap: anywhere; }
+.certificate-description { max-width: 460px; margin: 0 auto 16px; color: #5E6258; font-size: 13px; line-height: 1.7; }
+.certificate-category { margin: 0 0 8px; color: #6E7165; font-size: 12px; letter-spacing: 1px; }
+.certificate-campus { margin: 0; color: #858274; font-size: 11px; letter-spacing: .8px; }
+.certificate-rule { width: 112px; height: 1px; margin: 18px auto 14px; background: linear-gradient(90deg, transparent, #B99A67, transparent); }
+.certificate-id { margin: 0 0 10px; color: #A16E73; font-family: var(--font-display); font-weight: 600; letter-spacing: 2px; font-size: 17px; }
+.membership-certificate--faculty .certificate-id { color: #62765E; }
+.certificate-years { margin: 0; color: #8B887B; font-size: 8px; letter-spacing: 1.2px; line-height: 1.6; }
+.certificate-actions { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.certificate-actions > span { color: var(--ink-soft); font-size: 11px; }
+@media (max-width: 560px) { .review-summary { padding-inline: 12px; } .review-summary-row { gap: 12px; font-size: 12px; } .membership-certificate { padding: 32px 20px 26px; } .certificate-brand, .certificate-kicker { letter-spacing: 2px; } }
