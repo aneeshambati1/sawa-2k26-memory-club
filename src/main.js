@@ -1283,7 +1283,7 @@ function renderStudentRegister(root) {
               <span class="consent-copy"><strong>Use my photo in fest galleries</strong><p>The team may include my approved photo in campus, batch and fest collections.</p></span>
             </label>
             <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="f-common /><span class="switch-track"></span></span>
+              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="f-common" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Show me in the Common Gallery</strong>
               <p>Students from all four campuses may see my approved photo, name, campus and batch. Instagram is optional and appears only if I separately allow social attribution.</p>
               <p class="consent-note" id="commonNote">Your name, campus and batch can appear without Instagram.</p></span>
@@ -1741,7 +1741,7 @@ function renderFacultyRegister(root) {
               <p>Approved photographs may appear in staff team collections and campus galleries.</p></span>
             </label>
             <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="s-common /><span class="switch-track"></span></span>
+              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="s-common" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Include me in the public staff gallery</strong>
               <p>Displays your approved portrait, name, role and campus. Instagram is optional and appears only if you separately allow social attribution.</p>
               <p class="consent-note" id="commonNote">Your portrait, name, role and campus can appear without Instagram.</p></span>
