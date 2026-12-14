@@ -66,6 +66,7 @@ Apply the SQL migrations to the intended Supabase project in this exact order:
 7. `supabase/migrations/007_remove_contact_data.sql`
 8. `supabase/migrations/008_completion_core.sql`
 9. `supabase/migrations/009_atomic_registration.sql`
+10. `supabase/migrations/010_registration_sequence_sync.sql`
 
 These migrations change the database schema. Do not run them against a project containing production participant data without first taking a backup and reviewing the impact. Migration 007 removes stored phone and guardian identity columns; it preserves the under-18 permission flag without carrying guardian contact details forward.
 
@@ -103,7 +104,7 @@ Other staff accounts should be invited through Supabase Auth and assigned the mi
 Requires Node.js 22 or a compatible current LTS release.
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
