@@ -574,7 +574,10 @@ Deno.serve(async (request) => {
     }
 
     const { error: storageError } = await supabase.storage.from(BUCKET).remove([media.storage_path]);
-    if (storageError) console.error("Group storage delete failed:", storageError.message);
+    if (storageError) {
+      console.error("Group storage delete failed:", storageError.message);
+      return response({ error: "The group photo could not be removed from storage. Nothing was marked as deleted; please retry." }, 500);
+    }
 
     const { error: deleteError } = await supabase.from("media").delete().eq("id", mediaId);
     if (deleteError) {
