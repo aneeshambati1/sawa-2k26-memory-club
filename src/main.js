@@ -935,7 +935,7 @@ function renderGate(root, returnPath) {
     const token = root.querySelector("#g-token").value.trim();
     let bad = false;
     if (!CODE_RE.test(code)) {
-      root.querySelector('[data-error="code"]').textContent = "Format looks like SAWA-7K29P.";
+      root.querySelector('[data-error="code"]').textContent = "Use an ID such as SAWA-260001 or SAWA-7K29P.";
       root.querySelector('[data-field="code"]').classList.add("has-error");
       bad = true;
     }
@@ -2641,7 +2641,7 @@ function renderGroups(root) {
         <div class="field">
           <label class="field-label" for="g-code">Link people by participant ID</label>
           <div class="chips" id="chips"></div>
-          <input class="input" id="g-code" placeholder="SAWA-7K29P — press Enter to add" autocapitalize="characters" />
+          <input class="input" id="g-code" placeholder="SAWA-260001 — press Enter to add" autocapitalize="characters" />
           <p class="field-help">Ask your friends for their SAWA ID. You can also add more people later.</p>
           <p class="error-text" id="codeError"></p>
         </div>
