@@ -432,7 +432,7 @@ async function handle(request: Request) {
     const { data, error } = await supabase
       .from("group_photo_members")
       .select(
-        "approval_status, media!inner(id, storage_path, bucket, caption, created_at, moderation_status, participant_id, removed_at, participants(full_name))",
+        "approval_status, media!inner(id, storage_path, bucket, caption, photo_credits, created_at, moderation_status, participant_id, removed_at, participants(full_name))",
       )
       .eq("participant_id", me.id)
       .neq("media.moderation_status", "rejected")
@@ -446,13 +446,21 @@ async function handle(request: Request) {
 
     // deno-lint-ignore no-explicit-any
     const rows = (data || []) as any[];
-    const paths = rows.map((row) => row.media.storage_path);
-    const { data: signed } = await supabase.storage
-      .from(BUCKET)
-      .createSignedUrls([...new Set(paths)], 900);
-    const urlByPath = new Map(
-      (signed || []).map((item: { path: string; signedURL: string }) => [item.path, item.signedURL]),
-    );
+    const bucketPaths = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const bucket = row.media.bucket || BUCKET;
+      if (!bucketPaths.has(bucket)) bucketPaths.set(bucket, new Set<string>());
+      bucketPaths.get(bucket)!.add(row.media.storage_path);
+    }
+    const urlByObject = new Map<string, string>();
+    for (const [bucket, pathSet] of bucketPaths) {
+      const { data: signed } = await supabase.storage
+        .from(bucket)
+        .createSignedUrls([...pathSet], 900);
+      for (const item of signed || []) {
+        if (item.path && item.signedURL) urlByObject.set(`${bucket}::${item.path}`, item.signedURL);
+      }
+    }
 
     const invites: unknown[] = [];
     const memories: unknown[] = [];
@@ -462,7 +470,8 @@ async function handle(request: Request) {
         caption: row.media.caption,
         uploaded_by: row.media.participants?.full_name || "A participant",
         created_at: row.media.created_at,
-        photo_url: urlByPath.get(row.media.storage_path) || null,
+        photo_url: urlByObject.get(`${row.media.bucket || BUCKET}::${row.media.storage_path}`) || null,
+        people: row.approval_status === "approved" && Array.isArray(row.media.photo_credits) ? row.media.photo_credits : [],
         is_owner: row.media.participant_id === me.id,
       };
       if (row.approval_status === "pending") invites.push(item);
@@ -662,7 +671,7 @@ async function handle(request: Request) {
 
     const { data: media } = await supabase
       .from("media")
-      .select("id, storage_path, participant_id, size_bytes")
+      .select("id, storage_path, bucket, participant_id, size_bytes")
       .eq("id", mediaId)
       .eq("purpose", "group")
       .maybeSingle();
@@ -671,7 +680,7 @@ async function handle(request: Request) {
       return response({ error: "Only the uploader can delete this photo." }, 403);
     }
 
-    const { error: storageError } = await supabase.storage.from(BUCKET).remove([media.storage_path]);
+    const { error: storageError } = await supabase.storage.from(media.bucket || BUCKET).remove([media.storage_path]);
     if (storageError) console.error("Group storage delete failed:", storageError.message);
 
     const { error: deleteError } = await supabase.from("media").delete().eq("id", mediaId);
