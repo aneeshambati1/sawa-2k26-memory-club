@@ -395,6 +395,29 @@ const api = {
   like: (media_id, visitor_key) => invoke("public-gallery", { action: "like", media_id, visitor_key }),
   unlike: (media_id, visitor_key) => invoke("public-gallery", { action: "unlike", media_id, visitor_key }),
   report: ({ media_id, reason, details, visitor_key }) => invoke("public-gallery", { action: "report", media_id, reason, details, visitor_key }),
+  communityUpload: async ({ files, caption, name }) => {
+    const prepared = await invoke("community-upload", {
+      action: "prepare", name: name || "", caption: caption || "",
+      files: files.map((file) => ({ name: file.name, type: file.type, size: file.size }))
+    });
+    const uploads = prepared.uploads || [];
+    if (uploads.length !== files.length) throw new Error("The upload service returned an incomplete batch.");
+    await Promise.all(uploads.map(async (upload, index) => {
+      const file = files[index];
+      let result;
+      try {
+        result = await fetch(upload.upload_url, {
+          method: upload.method || "PUT",
+          headers: upload.headers || { "Content-Type": file.type },
+          body: file, mode: "cors", credentials: "omit"
+        });
+      } catch {
+        throw new Error(file.name + " couldn't reach private storage. Check your connection and try again.");
+      }
+      if (!result.ok) throw new Error(file.name + " couldn't be uploaded (" + result.status + ").");
+    }));
+    return invoke("community-upload", { action: "confirm", intent_ids: uploads.map((upload) => upload.intent_id) });
+  },
   uploadGalleryBatch: async ({ code, token, files, caption }) => {
     const prepared = await presignAndUpload("gallery", files, {
       participant_code: code, manage_token: token, caption: caption || ""
@@ -658,7 +681,7 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
       <div class="envelope-empty" data-p="empty">
         ${formal ? ART.portrait : ART.sleeve}
         <p class="envelope-title">${formal ? "Add a portrait for the staff gallery" : (multiple ? "Slip photos into your memory sleeve" : "Slip a photo into your memory sleeve")}</p>
-        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 photos or videos · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : "JPG, PNG or WebP · up to 50 MB · optional"}</p>
+        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 10 per batch · send as many batches as you like · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 10 group photos · JPG, PNG or WebP · up to 50 MB each") : "JPG, PNG or WebP · up to 50 MB · optional"}</p>
         <div class="envelope-actions">
           <button type="button" class="btn btn--soft" data-act="device">${multiple ? "Choose photos" : "Choose from device"}</button>
           ${!multiple ? `<button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>` : ""}
@@ -751,7 +774,7 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
       state("empty");
       p.err.textContent = message;
     };
-    if (files.length > 5) { reject("Maximum 5 files per batch."); return; }
+    if (files.length > 10) { reject("Maximum 10 files per batch. You can send another batch right after."); return; }
     for (const f of files) {
       if (!ACCEPT.includes(f.type)) { reject(`${f.name}: unsupported file type.`); return; }
       if (f.size === 0) { reject(`${f.name}: that file is empty.`); return; }
@@ -2055,6 +2078,29 @@ function renderGallery(root) {
       <div class="load-more"><button class="btn btn--primary" id="more" hidden>Load more</button></div>
       <div id="stateSlot"></div>
     </section>
+    <button type="button" class="gallery-add-fab" id="galleryAddFab" aria-label="Add photos or videos" title="Add photos or videos"><span aria-hidden="true">+</span><small>Add memory</small></button>
+    <div class="community-upload-overlay" id="communityUploadOverlay" hidden>
+      <section class="community-upload-dialog" role="dialog" aria-modal="true" aria-labelledby="communityUploadTitle">
+        <button type="button" class="community-upload-close" id="communityUploadClose" aria-label="Close upload form">×</button>
+        <p class="eyebrow">YOUR MOMENT BELONGS HERE</p>
+        <h2 id="communityUploadTitle">Add to the album <span>＋</span></h2>
+        <p class="community-upload-intro">Share photos and videos from the fest. No registration needed. Send as many batches as you like.</p>
+        <form id="communityUploadForm" novalidate>
+          <div id="communityUploadPicker"></div>
+          <div class="field community-upload-name">
+            <label class="field-label" for="communityUploaderName">Your name <span>(optional)</span></label>
+            <input class="input" id="communityUploaderName" maxlength="60" placeholder="What should we call you?" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="communityUploadCaption">Caption <span>(optional)</span></label>
+            <input class="input" id="communityUploadCaption" maxlength="200" placeholder="Add a little context to this memory…" />
+          </div>
+          <p class="community-upload-note">Photos up to 50 MB · Videos up to 200 MB · Up to 10 files per batch. Unlimited repeat batches. Every upload is checked by the team before it appears publicly.</p>
+          <p class="form-error" id="communityUploadError" role="alert"></p>
+          <button class="btn btn--primary community-upload-submit" type="submit" id="communityUploadSubmit">Send to the memory club ↗</button>
+        </form>
+      </section>
+    </div>
   </div>`;
 
   const grid = root.querySelector("#grid");
@@ -2071,6 +2117,48 @@ function renderGallery(root) {
     filterToggle.classList.toggle("is-open", !filters.hidden);
   });
 
+
+  const communityOverlay = root.querySelector("#communityUploadOverlay");
+  const communityPicker = createPhotoPicker({ multiple: true });
+  root.querySelector("#communityUploadPicker").appendChild(communityPicker.element);
+  const closeCommunityUpload = () => { communityOverlay.hidden = true; document.body.classList.remove("modal-open"); };
+  root.querySelector("#galleryAddFab").addEventListener("click", () => {
+    communityOverlay.hidden = false;
+    document.body.classList.add("modal-open");
+    root.querySelector("#communityUploadError").textContent = "";
+    root.querySelector("#communityUploaderName").focus();
+  });
+  root.querySelector("#communityUploadClose").addEventListener("click", closeCommunityUpload);
+  communityOverlay.addEventListener("click", (event) => { if (event.target === communityOverlay) closeCommunityUpload(); });
+  root.querySelector("#communityUploadForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errorEl = root.querySelector("#communityUploadError");
+    const submit = root.querySelector("#communityUploadSubmit");
+    const files = communityPicker.getFiles();
+    errorEl.textContent = "";
+    if (!files.length) { errorEl.textContent = "Choose at least one photo or video first."; return; }
+    submit.disabled = true;
+    submit.textContent = "Sending your memories…";
+    communityPicker.setBusy(true);
+    try {
+      const result = await api.communityUpload({
+        files,
+        name: root.querySelector("#communityUploaderName").value.trim(),
+        caption: root.querySelector("#communityUploadCaption").value.trim()
+      });
+      communityPicker.clear();
+      root.querySelector("#communityUploaderName").value = "";
+      root.querySelector("#communityUploadCaption").value = "";
+      closeCommunityUpload();
+      toast(result.message || "Your memories were received for review.", "success", 5500);
+    } catch (error) {
+      errorEl.textContent = error.message || "Couldn't upload those memories. Please try again.";
+      communityPicker.setBusy(false);
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Send to the memory club ↗";
+    }
+  });
 
   if (shareSession) {
     sharePicker = createPhotoPicker({ multiple: true });
