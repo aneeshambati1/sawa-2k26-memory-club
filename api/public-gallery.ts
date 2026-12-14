@@ -218,11 +218,15 @@ async function handle(request: Request) {
   const type = String(body.type || "");
   const campus = typeof body.campus === "string" ? body.campus : null;
   const cohort = typeof body.cohort === "string" ? body.cohort : null;
+  const level = typeof body.level === "string" ? body.level : null;
+  const stream = typeof body.stream === "string" ? body.stream : null;
   const limit = Math.min(Math.max(Number(body.limit) || 24, 1), 60);
   const offset = Math.min(Math.max(Number(body.offset) || 0, 0), 10000);
 
   if (campus && !campuses.includes(campus)) return response({ error: "Unknown campus." }, 400);
   if (cohort && !knownCohorts.has(cohort)) return response({ error: "Unknown batch." }, 400);
+  if (level && !["Junior", "Senior", "Long Term"].includes(level)) return response({ error: "Unknown student category." }, 400);
+  if (stream && !["MPC", "BiPC"].includes(stream)) return response({ error: "Unknown student stream." }, 400);
 
   if (type === "stats") {
     const { data, error } = await supabase.rpc("get_public_stats");
@@ -238,7 +242,7 @@ async function handle(request: Request) {
     const isStudent = type === "common";
     let query = supabase
       .from("participants")
-      .select("full_name, campus, cohort, role, department, instagram, consent_social, media!inner(storage_path, bucket, removed_at)")
+      .select("full_name, campus, level, stream, cohort, role, department, instagram, consent_social, media!inner(storage_path, bucket, removed_at)")
       .eq("participant_type", isStudent ? "Student" : "Staff")
       .eq("status", "active")
       .eq("consent_common_gallery", true)
@@ -249,6 +253,9 @@ async function handle(request: Request) {
       .range(offset, offset + limit - 1);
 
     if (campus) query = query.eq("campus", campus);
+    if (isStudent && level) query = query.eq("level", level);
+    if (isStudent && stream) query = query.eq("stream", stream);
+    if (isStudent && cohort) query = query.eq("cohort", cohort);
 
     const { data, error } = await query;
     if (error) {
@@ -271,6 +278,8 @@ async function handle(request: Request) {
       return {
         name: row.full_name,
         campus: row.campus,
+        level: isStudent ? row.level : null,
+        stream: isStudent ? row.stream : null,
         batch: isStudent ? row.cohort : null,
         role: isStudent ? null : row.role,
         department: isStudent ? null : row.department,
