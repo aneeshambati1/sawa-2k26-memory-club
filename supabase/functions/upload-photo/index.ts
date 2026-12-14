@@ -248,7 +248,7 @@ Deno.serve(async (request) => {
       const { data: signed } = await supabase.storage.from(BUCKET).createSignedUrls(paths, 900);
       const urlByPath = new Map<string, string>(
         // deno-lint-ignore no-explicit-any
-        (signed || []).map((s: any) => [s.path, s.signedURL]),
+        (signed || []).map((s: any) => [s.path, s.signedUrl]),
       );
       const usage = await usageOf(supabase, me.id);
       return response({

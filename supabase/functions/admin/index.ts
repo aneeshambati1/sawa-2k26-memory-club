@@ -364,7 +364,7 @@ Deno.serve(async (request) => {
       .from(BUCKET)
       .createSignedUrls(rows.map((row) => row.storage_path), 600);
     const urlByPath = new Map(
-      (signed || []).map((item: { path: string; signedURL: string }) => [item.path, item.signedURL]),
+      (signed || []).map((item: { path: string; signedUrl: string }) => [item.path, item.signedUrl]),
     );
 
     const items = rows.map((row) => ({
@@ -414,7 +414,7 @@ Deno.serve(async (request) => {
       .from(BUCKET)
       .createSignedUrls(rows.map((row) => row.storage_path), 600);
     const urlByPath = new Map(
-      (signed || []).map((item: { path: string; signedURL: string }) => [item.path, item.signedURL]),
+      (signed || []).map((item: { path: string; signedUrl: string }) => [item.path, item.signedUrl]),
     );
 
     const { data: reportCounts } = await supabase
@@ -577,7 +577,7 @@ Deno.serve(async (request) => {
       .from(BUCKET)
       .createSignedUrls([...new Set(paths)], 600);
     const urlByPath = new Map(
-      (signed || []).map((item: { path: string; signedURL: string }) => [item.path, item.signedURL]),
+      (signed || []).map((item: { path: string; signedUrl: string }) => [item.path, item.signedUrl]),
     );
 
     const items = rows.map((row) => ({

@@ -353,7 +353,7 @@ Deno.serve(async (request) => {
       .from(BUCKET)
       .createSignedUrls([...new Set(paths)], 900);
     const urlByPath = new Map(
-      (signed || []).map((item: { path: string; signedURL: string }) => [item.path, item.signedURL]),
+      (signed || []).map((item: { path: string; signedUrl: string }) => [item.path, item.signedUrl]),
     );
 
     const invites: unknown[] = [];
@@ -453,7 +453,7 @@ Deno.serve(async (request) => {
         media_id: media.id,
         caption: media.caption,
         created_at: media.created_at,
-        photo_url: signed?.signedURL || null,
+        photo_url: signed?.signedUrl || null,
         is_owner: media.participant_id === me.id,
       },
       // deno-lint-ignore no-explicit-any

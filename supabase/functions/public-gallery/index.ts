@@ -63,7 +63,7 @@ async function signPaths(supabase: any, paths: string[]) {
   }
   const map = new Map<string, string>();
   for (const item of data || []) {
-    if (item.path && item.signedURL) map.set(item.path, item.signedURL);
+    if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
   }
   return map;
 }

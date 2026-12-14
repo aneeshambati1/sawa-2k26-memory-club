@@ -157,7 +157,7 @@ Deno.serve(async (request) => {
         media_id: portrait.id,
         moderation_status: portrait.moderation_status,
         rejection_reason: portrait.rejection_reason,
-        photo_url: signed?.signedURL || null,
+        photo_url: signed?.signedUrl || null,
         uploaded_at: portrait.created_at,
       };
     }
