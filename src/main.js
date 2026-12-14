@@ -87,12 +87,58 @@ function campusChoices(id) {
   </fieldset>`;
 }
 function journeyRail(sections) {
-  return `<nav class="step-rail step-rail--cards" aria-label="Registration steps">
+  return `<nav class="step-rail step-rail--cards" data-journey aria-label="Registration steps">
+    <svg class="journey-track" aria-hidden="true" focusable="false">
+      <path class="journey-track-base" data-journey-base></path>
+      <path class="journey-track-progress" data-journey-progress></path>
+    </svg>
+    <span class="journey-rocket" data-journey-rocket aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none">
+        <path d="M3 11.4 21 3l-7.7 18-2.2-7.2L3 11.4Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="m11.1 13.8 4.2-4.2M8.2 15.1l-2.5 2.5M9 18.1l-1.1 2.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+    </span>
     ${sections.map((section, index) => `
       <button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled='true'" : ""}>
         <b>0${index + 1}</b><span>${esc(section.label)}</span>
       </button>`).join("")}
   </nav>`;
+}
+
+function updateJourneyRail(root, step) {
+  const rail = root.querySelector("[data-journey]");
+  if (!rail) return;
+  const items = [...rail.querySelectorAll(".step-item")];
+  const base = rail.querySelector("[data-journey-base]");
+  const progress = rail.querySelector("[data-journey-progress]");
+  const rocket = rail.querySelector("[data-journey-rocket]");
+  if (!base || !progress || !rocket || !items.length) return;
+
+  const bounds = rail.getBoundingClientRect();
+  const points = items.map((item) => {
+    const r = item.getBoundingClientRect();
+    return { x: r.left - bounds.left + r.width / 2, y: r.top - bounds.top + r.height / 2 };
+  });
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    d += ` C ${a.x + dx * .48} ${a.y + dy * .08}, ${a.x + dx * .52} ${b.y - dy * .08}, ${b.x} ${b.y}`;
+  }
+  base.setAttribute("d", d);
+  progress.setAttribute("d", d);
+
+  const length = base.getTotalLength();
+  const fraction = items.length > 1 ? Math.max(0, Math.min(1, step / (items.length - 1))) : 0;
+  const distance = length * fraction;
+  const point = base.getPointAtLength(distance);
+  const before = base.getPointAtLength(Math.max(0, distance - 3));
+  const angle = Math.atan2(point.y - before.y, point.x - before.x) * 180 / Math.PI;
+  progress.style.strokeDasharray = String(length);
+  progress.style.strokeDashoffset = String(length - distance);
+  rocket.style.left = `${point.x}px`;
+  rocket.style.top = `${point.y}px`;
+  rocket.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
 }
 
 function fmtDate(iso) {
@@ -1356,6 +1402,7 @@ function renderStudentRegister(root) {
         item.classList.toggle("is-active", index === step);
         item.classList.toggle("is-complete", index < step);
       });
+      requestAnimationFrame(() => updateJourneyRail(root, step));
     }
     if (step === 5) buildReview();
   }
@@ -1529,8 +1576,11 @@ function renderStudentRegister(root) {
     toast("You're in. Welcome to the club.", "success", 4000);
   });
 
+  const refreshJourney = () => updateJourneyRail(root, currentStep);
+  window.addEventListener("resize", refreshJourney);
+  requestAnimationFrame(refreshJourney);
   initReveals(root);
-  return () => { picker.destroy(); };
+  return () => { picker.destroy(); window.removeEventListener("resize", refreshJourney); };
 }
 
 /* ---------- PAGE: STUDENT SUCCESS ---------- */
@@ -1799,6 +1849,7 @@ function renderFacultyRegister(root) {
         item.classList.toggle("is-active", index === step);
         item.classList.toggle("is-complete", index < step);
       });
+      requestAnimationFrame(() => updateJourneyRail(root, step));
     }
     if (step === 5) buildReview();
   }
@@ -1950,8 +2001,11 @@ function renderFacultyRegister(root) {
     toast("Thank you. Your place in the club is recorded.", "success", 4500);
   });
 
+  const refreshJourney = () => updateJourneyRail(root, currentStep);
+  window.addEventListener("resize", refreshJourney);
+  requestAnimationFrame(refreshJourney);
   initReveals(root);
-  return () => picker.destroy();
+  return () => { picker.destroy(); window.removeEventListener("resize", refreshJourney); };
 }
 
 /* ---------- PAGE: FACULTY SUCCESS ---------- */
