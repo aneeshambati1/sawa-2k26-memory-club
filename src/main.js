@@ -3,31 +3,19 @@
    Complete application. Files needed: this, src/admin.js, src/style.css.
    ========================================================================== */
 
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "@neon/neon-js/supabase";
 import { createAdminPage } from "./admin.js";
 import "./style.css";
 import "./style-fixes.css";
 
 /* ---------- CONFIG ---------- */
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
-const configured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
-
-const browserStorage = typeof sessionStorage !== "undefined" ? sessionStorage : undefined;
-
-const sb = configured
-  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: {
-        storage: browserStorage,
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: false
-      }
-    })
-  : null;
+const NEON_URL = import.meta.env.VITE_NEON_URL || "";
+const API_BASE = "/api";
+const configured = Boolean(NEON_URL);
+const sb = configured ? createClient(NEON_URL) : null;
 
 if (!configured) {
-  console.warn("[UNVI] Supabase keys missing. Create a .env file with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY, then restart.");
+  console.warn("[UNVI] Neon is not configured. Set VITE_NEON_URL in the deployment environment.");
 }
 
 /* ---------- CONSTANTS ---------- */
@@ -262,50 +250,55 @@ function toast(message, tone = "info", ms = 4200) {
 }
 
 /* ---------- API ---------- */
-const OFFLINE_MSG = "The club isn't connected to its server yet. Add your Supabase keys to .env and restart.";
+const OFFLINE_MSG = "The club isn't connected to its Neon backend yet. Please try again later.";
 
-async function unwrap(error) {
-  let message = "Something went wrong. Please try again.";
+async function currentAccessToken() {
+  if (!sb) return "";
   try {
-    const body = await error?.context?.json();
-    if (body?.error) message = body.error;
-  } catch { /* keep default */ }
-  return new Error(message);
+    const { data } = await sb.auth.getSession();
+    return data?.session?.access_token || "";
+  } catch {
+    return "";
+  }
+}
+
+async function readApiResponse(res, fallback) {
+  let data = {};
+  try { data = await res.json(); } catch { /* non-JSON response */ }
+  if (!res.ok) throw new Error(data.error || fallback || "Something went wrong. Please try again.");
+  return data;
 }
 
 async function invoke(name, body, timeout = 20000) {
-  if (!sb) throw new Error(OFFLINE_MSG);
+  if (!configured) throw new Error(OFFLINE_MSG);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
-    const headers = {};
-    const { data: sess } = await sb.auth.getSession();
-    if (sess?.session?.access_token) headers.Authorization = `Bearer ${sess.session.access_token}`;
-
-    const { data, error } = await sb.functions.invoke(name, { body, headers, signal: ctrl.signal });
-    if (error) throw await unwrap(error);
-    return data;
+    const token = await currentAccessToken();
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE}/${name}`, {
+      method: "POST", headers, body: JSON.stringify(body || {}), signal: ctrl.signal
+    });
+    return await readApiResponse(res, "The server request failed.");
   } catch (err) {
     if (err?.name === "AbortError") throw new Error("The server took too long. Please try again.");
     throw err;
   } finally { clearTimeout(timer); }
 }
 
-async function invokeForm(name, formData) {
+async function invokeForm(name, formData, timeout = 60000) {
   if (!configured) throw new Error(OFFLINE_MSG);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 60000);
+  const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
-      method: "POST",
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-      body: formData,
-      signal: ctrl.signal
+    const token = await currentAccessToken();
+    const headers = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE}/${name}`, {
+      method: "POST", headers, body: formData, signal: ctrl.signal
     });
-    let data = {};
-    try { data = await res.json(); } catch { /* non-JSON */ }
-    if (!res.ok) throw new Error(data.error || "Upload failed. Please try again.");
-    return data;
+    return await readApiResponse(res, "Upload failed. Please try again.");
   } catch (err) {
     if (err?.name === "AbortError") throw new Error("The upload took too long. Please try again.");
     throw err;
@@ -348,7 +341,7 @@ const api = {
     fd.append("manage_token", token);
     fd.append("action", "gallery");
     fd.append("caption", caption || "");
-    files.forEach((f) => fd.append("files", f));
+    files.forEach((file) => fd.append("files", file));
     return invokeForm("upload-photo", fd);
   },
   listMyUploads: ({ code, token }) => invoke("upload-photo", { action: "list_mine", participant_code: code, manage_token: token }),
@@ -3016,8 +3009,8 @@ route("/groups", renderGroups, { title: "Group Photos" });
 route("/memories", renderMemories, { title: "My Memories" });
 
 route("/admin", createAdminPage({
-  sb, configured, invoke, toast, esc, initReveals, reduced,
-  CAMPUSES, ALL_BATCHES, fmtDate, SUPABASE_URL, SUPABASE_ANON_KEY
+  sb, configured, invoke, invokeForm, toast, esc, initReveals, reduced,
+  CAMPUSES, ALL_BATCHES, fmtDate
 }), { title: "Back office", theme: "faculty" });
 
 fallbackHandler = renderWelcome;
