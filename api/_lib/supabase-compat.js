@@ -90,6 +90,7 @@ function parseFields(input) {
 }
 const RELATIONS = {
   "media.participants": ["media", "participant_id", "participants", "id"],
+  "participants.media": ["participants", "id", "media", "participant_id"],
   "media_reports.media": ["media_reports", "media_id", "media", "id"],
   "group_photo_members.media": ["group_photo_members", "media_id", "media", "id"],
   "staff_messages.participants": ["staff_messages", "staff_participant_id", "participants", "id"],
