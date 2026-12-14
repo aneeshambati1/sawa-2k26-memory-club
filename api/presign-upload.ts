@@ -135,6 +135,10 @@ async function handle(request) {
   const groupCodes = Array.isArray(body.codes)
     ? body.codes.map((value) => String(value).trim().toUpperCase()).filter(Boolean).slice(0, 50)
     : [];
+  const photoPeople = Array.isArray(body.photo_people)
+    ? body.photo_people.map((value) => String(value).trim()).filter(Boolean).slice(0, 20)
+        .filter((value) => value.length <= 60 && /^[A-Za-z0-9@._ -]+$/.test(value))
+    : [];
   const prepared = [];
   for (const file of files) {
     const type = String(file?.type || "");
@@ -178,7 +182,7 @@ async function handle(request) {
       campus: body.campus ? String(body.campus) : participant?.campus || null,
       cohort: body.cohort ? String(body.cohort) : participant?.cohort || null,
       batch_id: batchId,
-      extra: { kind, codes: groupCodes, admin_role: adminRole },
+      extra: { kind, codes: groupCodes, photo_people: kind === "group" ? photoPeople : [], admin_role: adminRole },
     };
     const saved = await db.from("upload_intents").insert(item).select("id, media_id, storage_path").single();
     if (saved.error || !saved.data) return response({ error: "Couldn't prepare the upload. Please try again." }, 500);
