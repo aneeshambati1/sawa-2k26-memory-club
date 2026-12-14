@@ -122,6 +122,103 @@ function downloadText(filename, text) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
+function makeDemoCode() {
+  return `DEMO-SAWA-${Math.floor(100000 + Math.random() * 900000)}`;
+}
+
+function registrationCertificateSvg({ participantType, name, campus, detail, code, demo }) {
+  const isStaff = participantType === "Staff";
+  const title = isStaff ? "Certificate of Appreciation" : "Certificate of Participation";
+  const message = isStaff
+    ? "With gratitude for the care, patience and work you bring to the SAWA community."
+    : "For being part of the SAWA 2K26 story and making the Memory Club a little more yours.";
+  const stamp = demo
+    ? `<g transform="rotate(-16 600 430)" opacity=".20"><text x="600" y="445" text-anchor="middle" font-family="Arial,sans-serif" font-size="88" font-weight="700" letter-spacing="8" fill="#A34A45">DEMO PREVIEW</text></g>`
+    : "";
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="840" viewBox="0 0 1200 840" role="img" aria-labelledby="title desc">
+  <title id="title">${title} — SAWA 2K26</title>
+  <desc id="desc">A ${demo ? "demo preview" : "club keepsake"} for ${esc(name)}.</desc>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fffdf7"/><stop offset="1" stop-color="#f5eadb"/></linearGradient>
+    <linearGradient id="foil" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b7835c"/><stop offset=".5" stop-color="#ead2a8"/><stop offset="1" stop-color="#9e6c47"/></linearGradient>
+  </defs>
+  <rect width="1200" height="840" fill="#eee3d5"/>
+  <rect x="28" y="28" width="1144" height="784" rx="20" fill="url(#paper)" stroke="#b7835c" stroke-width="3"/>
+  <rect x="48" y="48" width="1104" height="744" rx="14" fill="none" stroke="#d7bd9a" stroke-width="1.5"/>
+  <path d="M78 155h1044M78 680h1044" stroke="#d7bd9a" stroke-width="2"/>
+  <path d="M95 95h70M95 95v70M1105 95h-70M1105 95v70M95 745h70M95 745v-70M1105 745h-70M1105 745v-70" fill="none" stroke="url(#foil)" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="600" cy="112" r="28" fill="none" stroke="#b7835c" stroke-width="2"/>
+  <path d="M600 91l6 14 15 2-11 10 3 15-13-7-13 7 3-15-11-10 15-2z" fill="#b7835c"/>
+  <text x="600" y="205" text-anchor="middle" font-family="Georgia,serif" font-size="24" letter-spacing="7" fill="#8e6253">SAWA 2K26 · THE MEMORY CLUB</text>
+  <text x="600" y="302" text-anchor="middle" font-family="Georgia,serif" font-size="58" fill="#342c28">${title}</text>
+  <text x="600" y="370" text-anchor="middle" font-family="Arial,sans-serif" font-size="23" fill="#72645b">This keepsake is presented to</text>
+  <text x="600" y="462" text-anchor="middle" font-family="Georgia,serif" font-size="64" font-weight="700" fill="#a96672">${esc(name)}</text>
+  <text x="600" y="520" text-anchor="middle" font-family="Arial,sans-serif" font-size="22" fill="#54483f">${esc(message)}</text>
+  <text x="600" y="578" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" fill="#72645b">${esc([detail, campus].filter(Boolean).join(" · "))}</text>
+  <text x="600" y="632" text-anchor="middle" font-family="Arial,sans-serif" font-size="18" letter-spacing="1.5" fill="#8e6253">PARTICIPANT ID · ${esc(code)}</text>
+  <text x="600" y="728" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" letter-spacing="3" fill="#8e6253">A CLUB KEEPSAKE · ${BRAND.years}</text>
+  ${stamp}
+  ${demo ? '<text x="600" y="770" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" font-weight="700" letter-spacing="3" fill="#a34a45">NOT AN OFFICIAL REGISTRATION</text>' : ""}
+</svg>`;
+}
+
+function downloadFile(filename, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function showRegistrationResult(root, registration) {
+  const slot = root.querySelector("#registrationResult");
+  if (!slot) return;
+  const { participantType, name, campus, detail, code, demo, note } = registration;
+  const svg = registrationCertificateSvg(registration);
+  const image = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  const successLine = demo
+    ? "This is a local preview only. No registration has been saved and this code cannot open My Memories."
+    : "Your registration has been accepted. Keep your participant ID somewhere safe.";
+  const nextPath = participantType === "Staff" ? "#/faculty/success" : "#/student/success";
+  const nextLabel = participantType === "Staff" ? "Open my record" : "Open my memory card";
+  slot.innerHTML = `
+    <section class="registration-result ${demo ? "is-demo" : "is-official"}" aria-live="polite">
+      <div class="registration-result-head">
+        <div>
+          <p class="registration-result-kicker">${demo ? "LOCAL PREVIEW" : "REGISTRATION CONFIRMED"}</p>
+          <h3>${demo ? "Your preview is ready." : "You're officially in."}</h3>
+          <p>${esc(successLine)}</p>
+        </div>
+        <span class="registration-result-mark" aria-hidden="true">${demo ? "DEMO" : "✓"}</span>
+      </div>
+      <div class="registration-code-panel">
+        <div><span class="pass-label">YOUR PARTICIPANT ID</span><strong class="registration-code">${esc(code)}</strong></div>
+        <button type="button" class="btn btn--soft" data-copy-registration-code>Copy code</button>
+      </div>
+      <div class="registration-certificate-preview">
+        <img src="${image}" alt="${demo ? "Demo preview " : ""}${esc(participantType === "Staff" ? "certificate of appreciation" : "certificate of participation")} for ${esc(name)}" />
+      </div>
+      <div class="registration-result-actions">
+        <button type="button" class="btn btn--soft" data-download-registration-certificate>Download certificate</button>
+        <a class="btn btn--ghost" href="${nextPath}">${nextLabel} →</a>
+      </div>
+      ${note ? `<p class="registration-result-note">${esc(note)}</p>` : ""}
+      ${demo ? '<p class="registration-demo-warning">DEMO ONLY · This sample ID is not registered, cannot be used to log in and will not appear in the live directory.</p>' : ""}
+    </section>`;
+  slot.hidden = false;
+  slot.querySelector("[data-copy-registration-code]")?.addEventListener("click", () => copyText(code, demo ? "Demo participant ID" : "Participant ID"));
+  slot.querySelector("[data-download-registration-certificate]")?.addEventListener("click", () => {
+    const safeCode = String(code).replace(/[^A-Za-z0-9-]/g, "");
+    downloadFile(`sawa-certificate-${safeCode}.svg`, svg, "image/svg+xml;charset=utf-8");
+    toast("Certificate downloaded.", "success", 3500);
+  });
+  slot.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "nearest" });
+}
+
 async function copyText(text, label) {
   try { await navigator.clipboard.writeText(text); toast(`${label} copied.`, "success", 2200); }
   catch { toast("Couldn't copy automatically — please select and copy it manually.", "error", 4000); }
@@ -938,7 +1035,7 @@ function formHelpers(root) {
     });
   }
   function busy(btn, labelEl, b, text, idle) {
-    btn.disabled = b || !configured;
+    btn.disabled = b;
     labelEl.textContent = b ? text : idle;
     const spin = btn.querySelector(".spinner");
     if (b && !spin) {
@@ -1181,9 +1278,10 @@ function renderStudentRegister(root) {
           <div class="section-head"><span class="section-num">06</span><h2 class="section-title">Review your details</h2></div>
           <p class="section-hint">Make sure everything looks right before you make this memory official.</p>
           <div id="reviewSummary"></div>
+          <div id="registrationResult" class="registration-result-slot" hidden></div>
           <div class="submit-bar" style="margin-top:20px">
             <p class="form-error" id="formError" role="alert"></p>
-            <button class="btn-submit" type="submit" id="submitBtn" ${configured ? "" : "disabled"}><span id="submitLabel">Make this memory official</span></button>
+            <button class="btn-submit" type="submit" id="submitBtn"><span id="submitLabel">${configured ? "Make this memory official" : "Generate demo preview"}</span></button>
             <p class="submit-note">By joining you confirm the details above are yours and accurate.</p>
             <button type="button" class="btn btn--ghost" id="backBtn6" style="margin-top:10px">← Back</button>
           </div>
@@ -1303,7 +1401,6 @@ function renderStudentRegister(root) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     h.clearErrors();
-    if (!configured) { h.formError.textContent = OFFLINE_MSG; return; }
 
     const d = new FormData(form);
     const under = d.get("under_18") === "on";
@@ -1344,6 +1441,18 @@ function renderStudentRegister(root) {
       return;
     }
 
+    if (!configured) {
+      const code = makeDemoCode();
+      showRegistrationResult(root, {
+        participantType: "Student", name: p.name, campus: p.campus,
+        detail: [p.level, p.stream, p.cohort].filter(Boolean).join(" · "),
+        code, demo: true
+      });
+      submitBtn.hidden = true;
+      toast("Demo preview created — nothing was saved to a server.", "info", 5000);
+      return;
+    }
+
     h.busy(submitBtn, submitLabel, true, "Sealing your registration…", "Make this memory official");
     let result;
     try { result = await api.register(p); }
@@ -1364,8 +1473,14 @@ function renderStudentRegister(root) {
       picker.setBusy(false);
     }
     picker.destroy();
+    submitBtn.hidden = true;
+    root.querySelector("#backBtn6").hidden = true;
+    showRegistrationResult(root, {
+      participantType: "Student", name: p.name, campus: p.campus,
+      detail: [p.level, p.stream, p.cohort].filter(Boolean).join(" · "),
+      code: result.participant_code, demo: false
+    });
     toast("You're in. Welcome to the club.", "success", 4000);
-    navigate("/student/success");
   });
 
   initReveals(root);
@@ -1583,9 +1698,10 @@ function renderFacultyRegister(root) {
           <div class="section-head"><span class="section-num">VI</span><h2 class="section-title">Review your record</h2></div>
           <p class="section-hint">Make sure everything looks right before your place is recorded.</p>
           <div id="reviewSummary"></div>
+          <div id="registrationResult" class="registration-result-slot" hidden></div>
           <div class="submit-bar" style="margin-top:20px">
             <p class="form-error" id="formError" role="alert"></p>
-            <button class="btn-submit" type="submit" id="submitBtn" ${configured ? "" : "disabled"}><span id="submitLabel">Record my place in the club</span></button>
+            <button class="btn-submit" type="submit" id="submitBtn"><span id="submitLabel">${configured ? "Record my place in the club" : "Generate demo preview"}</span></button>
             <p class="submit-note">Thank you for the part you played in all of this.</p>
             <button type="button" class="btn btn--ghost" id="backBtn6" style="margin-top:10px">← Back</button>
           </div>
@@ -1677,7 +1793,6 @@ function renderFacultyRegister(root) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     h.clearErrors();
-    if (!configured) { h.formError.textContent = OFFLINE_MSG; return; }
 
     const d = new FormData(form);
     const p = {
@@ -1709,6 +1824,18 @@ function renderFacultyRegister(root) {
       return;
     }
 
+    if (!configured) {
+      const code = makeDemoCode();
+      showRegistrationResult(root, {
+        participantType: "Staff", name: p.name, campus: p.campus,
+        detail: [p.role, p.department].filter(Boolean).join(" · "),
+        code, demo: true
+      });
+      submitBtn.hidden = true;
+      toast("Demo preview created — nothing was saved to a server.", "info", 5000);
+      return;
+    }
+
     h.busy(submitBtn, submitLabel, true, "Recording…", "Record my place in the club");
     let result;
     try { result = await api.register(p); }
@@ -1729,8 +1856,14 @@ function renderFacultyRegister(root) {
       picker.setBusy(false);
     }
     picker.destroy();
+    submitBtn.hidden = true;
+    root.querySelector("#backBtn6").hidden = true;
+    showRegistrationResult(root, {
+      participantType: "Staff", name: p.name, campus: p.campus,
+      detail: [p.role, p.department].filter(Boolean).join(" · "),
+      code: result.participant_code, demo: false
+    });
     toast("Thank you. Your place in the club is recorded.", "success", 4500);
-    navigate("/faculty/success");
   });
 
   initReveals(root);
