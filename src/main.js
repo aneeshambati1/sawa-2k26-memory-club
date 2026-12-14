@@ -89,7 +89,7 @@ function campusChoices(id) {
 function journeyRail(sections) {
   return `<nav class="step-rail step-rail--cards" aria-label="Registration steps">
     ${sections.map((section, index) => `
-      <button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled=\\"true\\"" : ""}>
+      <button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled='true'" : ""}>
         <b>0${index + 1}</b><span>${esc(section.label)}</span>
       </button>`).join("")}
   </nav>`;
@@ -2227,7 +2227,7 @@ function renderGallery(root) {
     }
   });
 
-  root.querySelector("#tabs").addEventListener("click", (event) => {
+  root.addEventListener("click", (event) => {
     const btn = event.target.closest("[data-tab]");
     if (!btn || loading) return;
     root.querySelectorAll("[data-tab]").forEach((el) => el.classList.remove("is-selected"));
