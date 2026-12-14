@@ -2141,6 +2141,7 @@ function renderGallery(root) {
   let campus = "";
   let batch = "";
   let offset = 0;
+  let shownCount = 0;
   let loading = false;
   let alive = true;
 
@@ -2254,6 +2255,7 @@ ${item.instagram && item.instagram_url ? `<a class="tile-ig" href="${esc(item.in
     stateSlot.innerHTML = "";
     if (reset) {
       offset = 0;
+      shownCount = 0;
       grid.className = isPeople() ? "scrapbook" : "media-grid";
       grid.innerHTML = Array.from({ length: 6 }, (_, i) =>
         isPeople()
@@ -2275,12 +2277,21 @@ ${item.instagram && item.instagram_url ? `<a class="tile-ig" href="${esc(item.in
         wrap.innerHTML = items.map(isPeople() ? personTile : mediaTile).join("");
         Array.from(wrap.children).forEach((n) => grid.appendChild(n));
         wireImages(grid);
-        offset += items.length;
+        shownCount += items.length;
       }
-      const exhausted = items.length < 24;
-      countEl.textContent = offset > 0 ? `${offset} ${offset === 1 ? "entry" : "entries"} shown` : "";
 
-      if (offset === 0) {
+      const nextOffset = Number(data.next_offset);
+      offset = Number.isFinite(nextOffset) && nextOffset >= 0
+        ? nextOffset
+        : offset + items.length;
+      const exhausted = typeof data.has_more === "boolean"
+        ? !data.has_more
+        : items.length < 24;
+      countEl.textContent = shownCount > 0
+        ? `${shownCount} ${shownCount === 1 ? "entry" : "entries"} shown`
+        : "";
+
+      if (shownCount === 0 && exhausted) {
         const label = GALLERY_TABS.find((t) => t.key === tab)?.label || "gallery";
         grid.innerHTML = "";
         stateSlot.innerHTML = `<div class="empty-state empty-state--inline">
@@ -2289,8 +2300,11 @@ ${item.instagram && item.instagram_url ? `<a class="tile-ig" href="${esc(item.in
           <a class="btn btn--primary" href="#/student">Join the club</a>
         </div>`;
       } else if (!exhausted) {
+        if (shownCount === 0) {
+          stateSlot.innerHTML = '<p class="field-help">Checking further approved uploads. Some private submissions are hidden until their owners opt in.</p>';
+        }
         moreBtn.hidden = false;
-        moreBtn.textContent = "Load more";
+        moreBtn.textContent = shownCount === 0 ? "Check more" : "Load more";
       }
     } catch (err) {
       if (!alive || !root.isConnected) return;
