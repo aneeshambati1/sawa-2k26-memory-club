@@ -245,6 +245,21 @@ export function createAdminPage(deps) {
         </div>
         <div id="rows"></div>
         <div class="load-more"><button class="btn btn--sm" id="more" hidden>Load more</button></div>
+        <section class="panel" id="passRecoveryPanel">
+          <h3>Reissue a lost participant pass</h3>
+          <p>Use this only after verifying the participant in person or through the institution's official records. Reissuing immediately invalidates the previous secret token.</p>
+          <div class="field">
+            <label class="field-label" for="recoveryCode">Participant ID</label>
+            <input class="input" id="recoveryCode" maxlength="20" placeholder="SAWA-260001" autocapitalize="characters" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="recoveryNote">How was the participant's identity verified?</label>
+            <textarea class="input" id="recoveryNote" maxlength="300" rows="2" placeholder="Example: Institution ID checked in person; details match the registration record."></textarea>
+          </div>
+          <p class="form-error" id="recoveryError" role="alert"></p>
+          <button class="btn btn--soft" type="button" id="recoveryBtn">Verify and issue a new pass</button>
+          <div id="recoveryOut" aria-live="polite"></div>
+        </section>
         <section class="panel">
           <h3>Consent history</h3>
           <p>Every grant and withdrawal for one participant, newest first.</p>
@@ -365,6 +380,161 @@ export function createAdminPage(deps) {
         } catch (err) {
           if (!alive || !out.isConnected) return;
           out.innerHTML = `<p class="error-text">${esc(err.message)}</p>`;
+        }
+      });
+
+      const recoveryBtn = w.querySelector("#recoveryBtn");
+      const recoveryError = w.querySelector("#recoveryError");
+      const recoveryOut = w.querySelector("#recoveryOut");
+
+      recoveryBtn.addEventListener("click", async () => {
+        recoveryError.textContent = "";
+        recoveryOut.replaceChildren();
+        const participantCode = w.querySelector("#recoveryCode").value.trim().toUpperCase();
+        const verificationNote = w.querySelector("#recoveryNote").value.trim();
+
+        if (!/^SAWA-(?:[A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/.test(participantCode)) {
+          recoveryError.textContent = "Enter a valid ID such as SAWA-260001.";
+          return;
+        }
+        if (verificationNote.length < 12) {
+          recoveryError.textContent = "Please record how the participant's identity was verified.";
+          return;
+        }
+        if (!window.confirm("Issue a new pass for " + participantCode + "? The old secret token will stop working immediately.")) return;
+
+        recoveryBtn.disabled = true;
+        recoveryBtn.textContent = "Verifying and issuing…";
+        try {
+          const result = await call("reissue_access", {
+            participant_code: participantCode,
+            verification_note: verificationNote
+          });
+          if (!result?.success || !result.secret_token || !result.participant_code) {
+            throw new Error("The server did not return a complete replacement pass.");
+          }
+
+          const card = document.createElement("section");
+          card.className = "panel";
+          card.style.marginTop = "16px";
+
+          const heading = document.createElement("h3");
+          heading.textContent = "New pass issued for " + result.participant_name;
+          card.appendChild(heading);
+
+          const warning = document.createElement("p");
+          warning.className = "field-help";
+          warning.textContent = "This is the only time the new secret token will be shown. Give this pass directly to the verified participant through a secure, private handover.";
+          card.appendChild(warning);
+
+          const codeLabel = document.createElement("label");
+          codeLabel.className = "field-label";
+          codeLabel.textContent = "Participant ID";
+          const codeField = document.createElement("input");
+          codeField.className = "input";
+          codeField.readOnly = true;
+          codeField.value = result.participant_code;
+          codeLabel.appendChild(codeField);
+          card.appendChild(codeLabel);
+
+          const tokenLabel = document.createElement("label");
+          tokenLabel.className = "field-label";
+          tokenLabel.style.marginTop = "12px";
+          tokenLabel.textContent = "NEW SECRET TOKEN · PRIVATE";
+          const tokenField = document.createElement("input");
+          tokenField.className = "input";
+          tokenField.readOnly = true;
+          tokenField.autocomplete = "off";
+          tokenField.value = result.secret_token;
+          tokenField.setAttribute("aria-label", "New private secret token");
+          tokenLabel.appendChild(tokenField);
+          card.appendChild(tokenLabel);
+
+          const profileText = [
+            "SAWA 2K26 — THE MEMORY CLUB",
+            "Replacement memory pass",
+            "Participant: " + result.participant_name,
+            "Participant ID: " + result.participant_code,
+            "Secret token: " + result.secret_token,
+            "",
+            "Keep this token private. It unlocks the participant's memories and permissions.",
+            "The previous secret token has been invalidated."
+          ].join("\n");
+
+          const actions = document.createElement("div");
+          actions.className = "pass-actions";
+          actions.style.marginTop = "14px";
+
+          const copyToken = document.createElement("button");
+          copyToken.type = "button";
+          copyToken.className = "btn btn--soft btn--sm";
+          copyToken.textContent = "Copy secret token";
+          copyToken.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(result.secret_token);
+              toast("New secret token copied.", "success", 2500);
+            } catch {
+              tokenField.focus();
+              tokenField.select();
+              toast("Select and copy the highlighted token manually.", "info", 3500);
+            }
+          });
+          actions.appendChild(copyToken);
+
+          const copyPass = document.createElement("button");
+          copyPass.type = "button";
+          copyPass.className = "btn btn--soft btn--sm";
+          copyPass.textContent = "Copy complete pass";
+          copyPass.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(profileText);
+              toast("Replacement pass copied.", "success", 2500);
+            } catch {
+              tokenField.focus();
+              tokenField.select();
+              toast("Clipboard unavailable. Copy the token field manually.", "info", 3500);
+            }
+          });
+          actions.appendChild(copyPass);
+
+          const download = document.createElement("button");
+          download.type = "button";
+          download.className = "btn btn--soft btn--sm";
+          download.textContent = "Download pass";
+          download.addEventListener("click", () => {
+            const url = URL.createObjectURL(new Blob([profileText], { type: "text/plain;charset=utf-8" }));
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "sawa-" + result.participant_code.toLowerCase() + "-replacement-pass.txt";
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+            toast("Replacement pass downloaded. Keep it private.", "success", 3500);
+          });
+          actions.appendChild(download);
+
+          const clear = document.createElement("button");
+          clear.type = "button";
+          clear.className = "btn btn--sm";
+          clear.textContent = "Clear secret from screen";
+          clear.addEventListener("click", () => {
+            tokenField.value = "";
+            recoveryOut.replaceChildren();
+            toast("The replacement token was cleared from this screen.", "info", 2500);
+          });
+          actions.appendChild(clear);
+
+          card.appendChild(actions);
+          recoveryOut.replaceChildren(card);
+          w.querySelector("#recoveryCode").value = result.participant_code;
+          w.querySelector("#recoveryNote").value = "";
+          toast("A replacement pass was issued and audited.", "success", 4000);
+        } catch (err) {
+          recoveryError.textContent = err.message || "Couldn't issue the replacement pass.";
+        } finally {
+          recoveryBtn.disabled = false;
+          recoveryBtn.textContent = "Verify and issue a new pass";
         }
       });
 
