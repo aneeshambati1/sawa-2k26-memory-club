@@ -1,5 +1,5 @@
 /* ==========================================================================
-   SAWA 2K26 — THE MEMORY CLUB
+   UNVI 2K26 — THE MEMORY CLUB
    Complete application. Files needed: this, src/admin.js, src/style.css.
    ========================================================================== */
 
@@ -27,7 +27,7 @@ const sb = configured
   : null;
 
 if (!configured) {
-  console.warn("[SAWA] Supabase keys missing. Create a .env file with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY, then restart.");
+  console.warn("[UNVI] Supabase keys missing. Create a .env file with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY, then restart.");
 }
 
 /* ---------- CONSTANTS ---------- */
@@ -41,7 +41,7 @@ const COHORTS = {
   "Long Term": { MPC: ["MPC Long Term"], BiPC: ["Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"] }
 };
 const ALL_BATCHES = ["NRG", "Mains", "Advanced", "MPC Long Term", "Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"];
-const CODE_RE = /^SAWA-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
+const CODE_RE = /^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
 const TOKEN_RE = /^sawa_mt_[A-Za-z0-9_-]{32}$/;
 const STUDENT_SECTIONS = [
   { id: "sec-you", label: "Your details" },
@@ -124,21 +124,21 @@ function downloadText(filename, text) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 function makeDemoCode() {
-  return `DEMO-SAWA-${Math.floor(100000 + Math.random() * 900000)}`;
+  return `DEMO-UNVI-${Math.floor(100000 + Math.random() * 900000)}`;
 }
 
 function registrationCertificateSvg({ participantType, name, campus, detail, code, demo }) {
   const isStaff = participantType === "Staff";
   const title = isStaff ? "Certificate of Appreciation" : "Certificate of Participation";
   const message = isStaff
-    ? "With gratitude for the care, patience and work you bring to the SAWA community."
-    : "For being part of the SAWA 2K26 story and making the Memory Club a little more yours.";
+    ? "With gratitude for the care, patience and work you bring to the UNVI community."
+    : "For being part of the UNVI 2K26 story and making the Memory Club a little more yours.";
   const stamp = demo
     ? `<g transform="rotate(-16 600 430)" opacity=".20"><text x="600" y="445" text-anchor="middle" font-family="Arial,sans-serif" font-size="88" font-weight="700" letter-spacing="8" fill="#A34A45">DEMO PREVIEW</text></g>`
     : "";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="840" viewBox="0 0 1200 840" role="img" aria-labelledby="title desc">
-  <title id="title">${title} — SAWA 2K26</title>
+  <title id="title">${title} — UNVI 2K26</title>
   <desc id="desc">A ${demo ? "demo preview" : "club keepsake"} for ${esc(name)}.</desc>
   <defs>
     <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fffdf7"/><stop offset="1" stop-color="#f5eadb"/></linearGradient>
@@ -151,7 +151,7 @@ function registrationCertificateSvg({ participantType, name, campus, detail, cod
   <path d="M95 95h70M95 95v70M1105 95h-70M1105 95v70M95 745h70M95 745v-70M1105 745h-70M1105 745v-70" fill="none" stroke="url(#foil)" stroke-width="5" stroke-linecap="round"/>
   <circle cx="600" cy="112" r="28" fill="none" stroke="#b7835c" stroke-width="2"/>
   <path d="M600 91l6 14 15 2-11 10 3 15-13-7-13 7 3-15-11-10 15-2z" fill="#b7835c"/>
-  <text x="600" y="205" text-anchor="middle" font-family="Georgia,serif" font-size="24" letter-spacing="7" fill="#8e6253">SAWA 2K26 · THE MEMORY CLUB</text>
+  <text x="600" y="205" text-anchor="middle" font-family="Georgia,serif" font-size="24" letter-spacing="7" fill="#8e6253">UNVI 2K26 · THE MEMORY CLUB</text>
   <text x="600" y="302" text-anchor="middle" font-family="Georgia,serif" font-size="58" fill="#342c28">${title}</text>
   <text x="600" y="370" text-anchor="middle" font-family="Arial,sans-serif" font-size="23" fill="#72645b">This keepsake is presented to</text>
   <text x="600" y="462" text-anchor="middle" font-family="Georgia,serif" font-size="64" font-weight="700" fill="#a96672">${esc(name)}</text>
@@ -214,7 +214,7 @@ function showRegistrationResult(root, registration) {
   slot.querySelector("[data-copy-registration-code]")?.addEventListener("click", () => copyText(code, demo ? "Demo participant ID" : "Participant ID"));
   slot.querySelector("[data-download-registration-certificate]")?.addEventListener("click", () => {
     const safeCode = String(code).replace(/[^A-Za-z0-9-]/g, "");
-    downloadFile(`sawa-certificate-${safeCode}.svg`, svg, "image/svg+xml;charset=utf-8");
+    downloadFile(`unvi-certificate-${safeCode}.svg`, svg, "image/svg+xml;charset=utf-8");
     toast("Certificate downloaded.", "success", 3500);
   });
   slot.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "nearest" });
@@ -546,7 +546,7 @@ function brandMark() {
   wrap.innerHTML = `
     <img class="brand-symbol" alt="Official institutional logo" />
     <div class="brand-fallback" hidden>
-      <span class="brand-word">SAWA <em>2K26</em></span>
+      <span class="brand-word">UNVI <em>2K26</em></span>
       <span class="brand-club">THE MEMORY CLUB</span>
     </div>
     <span class="brand-years">${BRAND.years}</span>`;
@@ -600,7 +600,7 @@ function buildNav() {
   const nav = document.createElement("header");
   nav.className = "site-nav";
   nav.innerHTML = `
-    <a class="nav-brand" href="#/">SAWA <em>2K26</em></a>
+    <a class="nav-brand" href="#/">UNVI <em>2K26</em></a>
     <nav class="nav-links" aria-label="Primary">
       ${NAV_LINKS.map((l) => `<a href="#${l.path}" data-nav="${l.path}">${l.label}</a>`).join("")}
     </nav>
@@ -629,7 +629,7 @@ async function renderRoute() {
   if (!r.handler || !outlet) return;
 
   document.documentElement.dataset.theme = r.meta.theme || "student";
-  document.title = r.meta.title ? `${r.meta.title} — SAWA 2K26` : "SAWA 2K26 — The Memory Club";
+  document.title = r.meta.title ? `${r.meta.title} — UNVI 2K26` : "UNVI 2K26 — The Memory Club";
   syncNav(path);
 
   if (typeof pageCleanup === "function") { try { pageCleanup(); } catch { /* ignore */ } pageCleanup = null; }
@@ -786,7 +786,7 @@ function createIdentityCard({ title, message, name, campus, batch, code, photoUr
   const place = [campus, batch].filter(Boolean).map(esc).join(" · ");
   card.innerHTML = `
     <div class="identity-foil" aria-hidden="true"></div>
-    <header class="identity-head"><span>THE MEMORY CLUB</span><span>SAWA 2K26</span></header>
+    <header class="identity-head"><span>THE MEMORY CLUB</span><span>UNVI 2K26</span></header>
     <div class="identity-photo">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" />` : ART.star}</div>
     <p class="identity-title">${esc(title || "THE MEMORY MAKER")}</p>
     <h2 class="identity-name">${esc(name || "You")}</h2>
@@ -826,7 +826,7 @@ function createRecognition({ name, role, department, campus, code, photoUrl }) {
     <h2 class="recognition-name">${esc(name)}</h2>
     <p class="recognition-role">${esc([role, department].filter(Boolean).join(" · "))}</p>
     <div class="recognition-rule" aria-hidden="true"></div>
-    <p class="recognition-copy">For the patience, the extra hours and the quiet belief in students that never appears on a timetable. SAWA 2K26 remembers the people who made it possible.</p>
+    <p class="recognition-copy">For the patience, the extra hours and the quiet belief in students that never appears on a timetable. UNVI 2K26 remembers the people who made it possible.</p>
     <footer class="recognition-foot">
       <span>${esc(campus)}</span>
       <span>${esc(code)}</span>
@@ -929,7 +929,7 @@ function wirePassPanel(root, { code, token, profileLines, filename }) {
   });
   root.querySelector("[data-download-pass]")?.addEventListener("click", () => {
     downloadText(filename, [
-      "SAWA 2K26 — THE MEMORY CLUB", "Your memory pass", "================================",
+      "UNVI 2K26 — THE MEMORY CLUB", "Your memory pass", "================================",
       ...profileLines, "",
       `Secret token:    ${token}`, "",
       "Keep this file private. The participant ID is public and can be shared",
@@ -953,7 +953,7 @@ function renderGate(root, returnPath) {
     <form class="panel gate reveal" id="gate">
       <div class="field" data-field="code">
         <label class="field-label" for="g-code">Participant ID</label>
-        <input class="input" id="g-code" name="code" placeholder="SAWA-7K29P" maxlength="20" autocapitalize="characters" />
+        <input class="input" id="g-code" name="code" placeholder="UNVI-260001" maxlength="20" autocapitalize="characters" />
         <p class="error-text" data-error="code"></p>
       </div>
       <div class="field" data-field="token">
@@ -982,7 +982,7 @@ function renderGate(root, returnPath) {
     const token = root.querySelector("#g-token").value.trim();
     let bad = false;
     if (!CODE_RE.test(code)) {
-      root.querySelector('[data-error="code"]').textContent = "Format looks like SAWA-7K29P or SAWA-260001.";
+      root.querySelector('[data-error="code"]').textContent = "Format looks like UNVI-260001.";
       root.querySelector('[data-field="code"]').classList.add("has-error");
       bad = true;
     }
@@ -1076,7 +1076,7 @@ function renderWelcome(root) {
       <span class="keepsake keepsake--plane" data-depth="18">${ART.plane}</span>
       <p class="eyebrow reveal">FOUR CAMPUSES · ONE THOUSAND STORIES</p>
       <h1 class="hero-title">
-        <span class="hero-line" id="hl1">SAWA 2K26</span>
+        <span class="hero-line" id="hl1">UNVI 2K26</span>
         <span class="hero-line hero-line--italic" id="hl2">The Memory Club.</span>
       </h1>
       <p class="hero-tagline reveal">Four campuses. A thousand stories.<br/>Zero chance we're forgetting this.</p>
@@ -1547,7 +1547,7 @@ function renderStudentSuccess(root) {
       <p class="status-note reveal">${statusHTML}</p>
       <div class="next-grid reveal">
         <a class="next-link" href="#/gallery"><strong>The Common Gallery</strong><span>See who else has joined across all four campuses.</span></a>
-        <a class="next-link" href="#/groups"><strong>Group photos</strong><span>Link friends by their SAWA IDs and approve your place.</span></a>
+        <a class="next-link" href="#/groups"><strong>Group photos</strong><span>Link friends by their UNVI IDs and approve your place.</span></a>
         <a class="next-link" href="#/memories"><strong>My Memories</strong><span>Your photo, permissions and deletion controls.</span></a>
       </div>
       <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Forget my pass on this device</button></div>
@@ -1573,7 +1573,7 @@ function renderStudentSuccess(root) {
 
     wirePassPanel(root, {
       code: profile.participant_code, token: session.token,
-      filename: `sawa-memory-pass-${profile.participant_code}.txt`,
+      filename: `unvi-memory-pass-${profile.participant_code}.txt`,
       profileLines: [
         `Name:            ${profile.name}`,
         `Participant ID:  ${profile.participant_code}`,
@@ -1940,7 +1940,7 @@ function renderFacultySuccess(root) {
 
     wirePassPanel(root, {
       code: p.participant_code, token: session.token,
-      filename: `sawa-staff-pass-${p.participant_code}.txt`,
+      filename: `unvi-staff-pass-${p.participant_code}.txt`,
       profileLines: [
         `Name:            ${p.name}`,
         `Participant ID:  ${p.participant_code}`,
@@ -2418,7 +2418,7 @@ function renderGroups(root) {
     <div class="page-head">
       <p class="eyebrow reveal">GROUP MEMORIES</p>
       <h1 class="page-title reveal">One photo, <em>many stories.</em></h1>
-      <p class="page-sub reveal">Link the people in a photograph by their SAWA IDs. Each person approves their own place before it enters their collection.</p>
+      <p class="page-sub reveal">Link the people in a photograph by their UNVI IDs. Each person approves their own place before it enters their collection.</p>
     </div>
 
     <div class="mem-grid" style="grid-template-columns:1fr;max-width:820px">
@@ -2433,8 +2433,8 @@ function renderGroups(root) {
         <div class="field">
           <label class="field-label" for="g-code">Link people by participant ID</label>
           <div class="chips" id="chips"></div>
-          <input class="input" id="g-code" placeholder="SAWA-7K29P or SAWA-260001 — press Enter to add" autocapitalize="characters" />
-          <p class="field-help">Ask your friends for their SAWA ID. You can also add more people later.</p>
+          <input class="input" id="g-code" placeholder="UNVI-260001 — press Enter to add" autocapitalize="characters" />
+          <p class="field-help">Ask your friends for their UNVI ID. Older SAWA IDs remain valid during the transition.</p>
           <p class="error-text" id="codeError"></p>
         </div>
         <p class="form-error" id="groupError" role="alert"></p>
@@ -2484,7 +2484,7 @@ function renderGroups(root) {
     const c = String(raw || "").trim().toUpperCase();
     codeError.textContent = "";
     if (!c) return;
-    if (!CODE_RE.test(c)) { codeError.textContent = "IDs look like SAWA-7K29P or SAWA-260001."; return; }
+    if (!CODE_RE.test(c)) { codeError.textContent = "IDs look like UNVI-260001."; return; }
     if (c === session.code) { codeError.textContent = "That's your own ID — you're already in the photo."; return; }
     if (codes.includes(c)) { codeError.textContent = "That ID is already added."; return; }
     codes.push(c);
@@ -2596,7 +2596,7 @@ function renderGroups(root) {
             ${photo.is_owner ? `
               <div class="field" style="margin-top:16px">
                 <label class="field-label" for="inviteCode">Invite someone else</label>
-                <input class="input" id="inviteCode" placeholder="SAWA-7K29P or SAWA-260001" autocapitalize="characters" />
+                <input class="input" id="inviteCode" placeholder="UNVI-260001" autocapitalize="characters" />
                 <p class="error-text" id="inviteError"></p>
               </div>
               <button class="btn btn--soft btn--sm" id="inviteBtn">Send invitation</button>
@@ -2622,7 +2622,7 @@ function renderGroups(root) {
         const errEl = detailSlot.querySelector("#inviteError");
         const value = input.value.trim().toUpperCase();
         errEl.textContent = "";
-        if (!CODE_RE.test(value)) { errEl.textContent = "IDs look like SAWA-7K29P or SAWA-260001."; return; }
+        if (!CODE_RE.test(value)) { errEl.textContent = "IDs look like UNVI-260001."; return; }
         btn.disabled = true;
         btn.textContent = "Sending…";
         try {
