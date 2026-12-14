@@ -411,7 +411,7 @@
 }
 .gallery-cards-grid .tile:hover,
 .gallery-cards-grid .media-tile:hover { transform: translateY(-3px); }
-.gallery-cards-grid .tile:nth-child(n) { transform: none; }
+
 .gallery-cards-grid .tile-photo,
 .gallery-cards-grid .media-frame {
   aspect-ratio: 1 / 1;
@@ -491,4 +491,18 @@
   .gallery-cards-grid .gallery-card-caption { font-size: 9px; }
   .gallery-cards-grid .like-btn,
   .gallery-cards-grid .report-btn { padding: 2px 4px; font-size: 9px; }
+}
+
+
+.gallery-card-skeleton {
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(100deg, var(--cream) 30%, var(--surface) 50%, var(--cream) 70%);
+  background-size: 220% 100%;
+  animation: shimmer 1.5s linear infinite;
+}
+@media (max-width: 520px) {
+  .gallery-card-skeleton { border-radius: 10px; }
 }
