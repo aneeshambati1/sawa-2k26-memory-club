@@ -40,12 +40,19 @@ jobs:
         uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Check Edge Functions
-        run: |
-          deno check --no-lock supabase/functions/register-participant/index.ts
-          deno check --no-lock supabase/functions/manage-participant/index.ts
-          deno check --no-lock supabase/functions/upload-photo/index.ts
-          deno check --no-lock supabase/functions/public-gallery/index.ts
-          deno check --no-lock supabase/functions/group-photos/index.ts
-          deno check --no-lock supabase/functions/staff-wall/index.ts
-          deno check --no-lock supabase/functions/admin/index.ts
+      - name: Confirm Deno installation
+        run: deno --version
+      - name: Check registration function
+        run: deno check supabase/functions/register-participant/index.ts
+      - name: Check account and consent function
+        run: deno check supabase/functions/manage-participant/index.ts
+      - name: Check uploads function
+        run: deno check supabase/functions/upload-photo/index.ts
+      - name: Check gallery function
+        run: deno check supabase/functions/public-gallery/index.ts
+      - name: Check group photo function
+        run: deno check supabase/functions/group-photos/index.ts
+      - name: Check staff wall function
+        run: deno check supabase/functions/staff-wall/index.ts
+      - name: Check admin function
+        run: deno check supabase/functions/admin/index.ts
