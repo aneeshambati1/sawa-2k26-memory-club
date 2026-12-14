@@ -1,240 +1,280 @@
--- ============================================================
--- SAWA 2K26 — THE MEMORY CLUB
--- Migration 008: completion core
--- Run AFTER 007_remove_contact_data.sql. Additive only.
--- Verified against 001, 003, 004, 005, 006, 007.
--- ============================================================
+import { createClient } from "npm:@supabase/supabase-js@2";
 
-begin;
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
 
--- ---------- 1. Sequential registration numbers ----------
-create sequence if not exists public.registration_number_seq
-  start with 260001
-  increment by 1
-  no cycle;
+const campuses = ["Benz Circle", "HT Line", "Novotel", "Edupugallu"];
 
-grant usage, select on sequence public.registration_number_seq to service_role;
+const cohorts: Record<string, Record<string, string[]>> = {
+  Junior: { MPC: ["NRG", "Mains", "Advanced"], BiPC: ["NRG", "Mains", "Advanced"] },
+  Senior: { MPC: ["NRG", "Mains", "Advanced"], BiPC: ["NRG", "Mains", "Advanced"] },
+  "Long Term": {
+    MPC: ["MPC Long Term"],
+    BiPC: ["Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"],
+  },
+};
 
-create or replace function public.next_registration_code()
-returns text
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  return 'SAWA-' || nextval('public.registration_number_seq')::text;
-end;
-$$;
+const staffRoles = ["Teaching Faculty", "Management", "Administration", "Support Staff", "Other"];
 
-revoke all on function public.next_registration_code() from public, anon, authenticated;
-grant execute on function public.next_registration_code() to service_role;
+const identityCards: Array<[string, string]> = [
+  ["THE MAIN CHARACTER", "Your story was never meant to be ordinary."],
+  ["THE CHAOS CREATOR", "Somehow, you made every normal day unforgettable."],
+  ["THE MEMORY MAKER", "You turned random moments into core memories."],
+  ["THE PLOT TWIST", "Nobody saw you coming. That's the point."],
+  ["THE DAY ONE", "The people around you are lucky to have you."],
+  ["THE LEGEND", "No explanation needed. Your presence says enough."],
+  ["THE QUIET STORM", "Soft voice. Unforgettable impact."],
+  ["THE SUNSHINE", "Rooms get brighter when you walk in."],
+  ["THE BACKBENCH POET", "Half the memories start with your one-liners."],
+  ["THE SCENE STEALER", "You never asked for the spotlight. It found you."],
+  ["THE KEEPER", "You're the reason these moments get remembered."],
+  ["THE ORIGINAL", "There was never a template for you."],
+];
 
--- Accept legacy random codes AND new sequential codes.
-alter table public.participants
-  drop constraint if exists participants_code_format_check;
+function response(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
 
-alter table public.participants
-  add constraint participants_code_format_check
-  check (participant_code ~ '^SAWA-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$');
+function cleanText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value.trim();
+  if (!cleaned || cleaned.length > maxLength) return null;
+  return cleaned;
+}
 
--- ---------- 2. Group-photo and social-attribution consents ----------
-alter table public.participants
-  add column if not exists consent_group boolean not null default false,
-  add column if not exists consent_group_at timestamptz,
-  add column if not exists consent_social boolean not null default false,
-  add column if not exists consent_social_at timestamptz;
+function randomIndex(length: number): number {
+  const buffer = new Uint32Array(1);
+  crypto.getRandomValues(buffer);
+  return buffer[0] % length;
+}
 
-alter table public.participants
-  drop constraint if exists participants_social_instagram_check;
+// 192-bit secret, returned exactly once. This is the credential — the
+// registration number is a public identifier and is never used as a password.
+function randomManageToken(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  const base64 = btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `sawa_mt_${base64}`;
+}
 
-alter table public.participants
-  add constraint participants_social_instagram_check
-  check (consent_social = false or instagram is not null);
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
--- Common Gallery no longer forces an Instagram username:
--- a participant may share a photo without social attribution.
-alter table public.participants
-  drop constraint if exists participants_common_gallery_instagram_check;
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
 
-alter table public.consent_events
-  drop constraint if exists consent_events_type_check;
+  const contentLength = Number(request.headers.get("content-length") || "0");
+  if (contentLength > 16_000) return response({ error: "Request is too large." }, 413);
 
-alter table public.consent_events
-  add constraint consent_events_type_check
-  check (consent_type in (
-    'gallery', 'contact', 'directory', 'common_gallery',
-    'guardian', 'minor_permission', 'group', 'social'
-  ));
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) {
+    return response({ error: "Server configuration is incomplete." }, 500);
+  }
 
-create index if not exists participants_group_consent_idx
-  on public.participants(campus)
-  where consent_group = true and status = 'active';
+  const supabase = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 
--- ---------- 3. Media: video, batches, size, removal ----------
-alter table public.media
-  add column if not exists size_bytes bigint not null default 0,
-  add column if not exists batch_id uuid,
-  add column if not exists mime_type text,
-  add column if not exists duration_seconds integer,
-  add column if not exists removed_at timestamptz,
-  add column if not exists removed_by uuid,
-  add column if not exists removal_reason text;
+  let body: Record<string, unknown>;
+  try {
+    body = await request.json();
+  } catch {
+    return response({ error: "Invalid JSON request." }, 400);
+  }
 
-alter table public.media
-  drop constraint if exists media_purpose_check;
+  if (body.website != null && String(body.website).trim() !== "") {
+    return response({ error: "Invalid submission." }, 400);
+  }
 
-alter table public.media
-  add constraint media_purpose_check
-  check (purpose in (
-    'portrait', 'staff_portrait', 'group',
-    'gallery_photo', 'gallery_video',
-    'fest_photo', 'fest_video', 'staff_team'
-  ));
+  const formSeconds = Number(body.form_seconds);
+  if (!Number.isFinite(formSeconds) || formSeconds < 3 || formSeconds > 86400) {
+    return response({ error: "Please take a moment to fill the form, then try again." }, 400);
+  }
 
-create index if not exists media_batch_idx
-  on public.media(batch_id);
+  const name = cleanText(body.name, 80);
+  const participantType = body.participant_type;
+  const campus = body.campus;
 
-create index if not exists media_gallery_live_idx
-  on public.media(purpose, created_at desc)
-  where moderation_status = 'approved' and removed_at is null;
+  if (!name || !["Student", "Staff"].includes(String(participantType))) {
+    return response({ error: "Please provide a valid name and participant type." }, 400);
+  }
+  if (typeof campus !== "string" || !campuses.includes(campus)) {
+    return response({ error: "Please choose a valid campus." }, 400);
+  }
 
--- ---------- 4. Per-participant storage accounting ----------
-create table if not exists public.storage_usage (
-  participant_id uuid primary key
-    references public.participants(id) on delete cascade,
-  bytes_used bigint not null default 0,
-  file_count integer not null default 0,
-  updated_at timestamptz not null default now(),
-  constraint storage_usage_non_negative
-    check (bytes_used >= 0 and file_count >= 0)
-);
+  const instagramRaw = body.instagram == null ? null : cleanText(body.instagram, 30);
+  if (body.instagram != null && instagramRaw === null) {
+    return response({ error: "Please check your Instagram username." }, 400);
+  }
+  const instagram = instagramRaw?.replace(/^@/, "") || null;
+  if (instagram && !/^[A-Za-z0-9._]+$/.test(instagram)) {
+    return response({ error: "Please enter a valid Instagram username." }, 400);
+  }
 
-alter table public.storage_usage enable row level security;
+  // Four separate, explicit permissions.
+  const consentGallery = body.consent_gallery === true;
+  const consentCommonGallery = body.consent_common_gallery === true;
+  const consentGroup = body.consent_group === true;
+  const consentSocial = body.consent_social === true;
+  const consentDirectory = body.consent_directory === true;
 
--- ---------- 5. Gallery likes ----------
-create table if not exists public.media_likes (
-  id uuid primary key default gen_random_uuid(),
-  media_id uuid not null references public.media(id) on delete cascade,
-  visitor_key text not null,
-  created_at timestamptz not null default now(),
-  constraint media_likes_visitor_key_len check (char_length(visitor_key) between 8 and 128),
-  constraint media_likes_unique_visitor unique (media_id, visitor_key)
-);
+  if (consentSocial && !instagram) {
+    return response({
+      error: "Social attribution needs your Instagram username. Add it, or turn that option off.",
+    }, 400);
+  }
 
-create index if not exists media_likes_media_idx
-  on public.media_likes(media_id);
+  let level: string | null = null;
+  let stream: string | null = null;
+  let cohort: string | null = null;
+  let role: string | null = null;
+  let department: string | null = null;
+  let under18 = false;
+  let minorPermissionConfirmed = false;
 
-alter table public.media_likes enable row level security;
+  if (participantType === "Student") {
+    level = cleanText(body.level, 30);
+    stream = cleanText(body.stream, 10);
+    cohort = cleanText(body.cohort, 50);
+    const allowed = level && stream ? cohorts[level]?.[stream] || [] : [];
+    if (!level || !stream || !cohort || !allowed.includes(cohort)) {
+      return response({ error: "Please choose a valid student category, stream and batch." }, 400);
+    }
+    under18 = body.under_18 === true;
+    if (under18) {
+      minorPermissionConfirmed = body.minor_permission_confirmed === true;
+      if (!minorPermissionConfirmed) {
+        return response({
+          error: "Participants under 18 must confirm that the required permission to participate has been arranged.",
+        }, 400);
+      }
+    }
+  } else {
+    role = cleanText(body.role, 50);
+    department = body.department == null ? null : cleanText(body.department, 80);
+    if (!role || !staffRoles.includes(role)) {
+      return response({ error: "Please choose a valid staff role." }, 400);
+    }
+    if (body.department != null && department === null) {
+      return response({ error: "Please check the department field." }, 400);
+    }
+  }
 
-create or replace function public.media_like_counts(p_media_ids uuid[])
-returns table (media_id uuid, like_count integer)
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select m.media_id, count(*)::integer
-  from public.media_likes m
-  where m.media_id = any(p_media_ids)
-  group by m.media_id;
-$$;
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  const connectingIP = request.headers.get("cf-connecting-ip");
+  const ip = forwardedFor?.split(",")[0]?.trim() || connectingIP || "unknown";
+  const rateKey = await sha256Hex(ip);
 
-revoke all on function public.media_like_counts(uuid[]) from public, anon, authenticated;
-grant execute on function public.media_like_counts(uuid[]) to service_role;
+  const { data: allowed, error: rateError } = await supabase.rpc(
+    "allow_registration_attempt",
+    { p_rate_key: rateKey },
+  );
+  if (rateError) {
+    console.error("Rate-limit check failed:", rateError.message);
+    return response({ error: "Registration is temporarily unavailable." }, 503);
+  }
+  if (allowed !== true) {
+    return response({ error: "Too many registration attempts. Please try again later." }, 429);
+  }
 
--- ---------- 6. Reports ----------
-create table if not exists public.media_reports (
-  id uuid primary key default gen_random_uuid(),
-  media_id uuid not null references public.media(id) on delete cascade,
-  reporter_key text not null,
-  reason text not null,
-  details text,
-  status text not null default 'open',
-  created_at timestamptz not null default now(),
-  reviewed_by uuid,
-  reviewed_at timestamptz,
-  resolution text,
-  constraint media_reports_reason_check
-    check (reason in ('inappropriate', 'not_me', 'no_consent', 'spam', 'other')),
-  constraint media_reports_status_check
-    check (status in ('open', 'reviewing', 'resolved', 'dismissed')),
-  constraint media_reports_details_len
-    check (details is null or char_length(details) <= 500),
-  constraint media_reports_unique_reporter unique (media_id, reporter_key)
-);
+  const nowIso = new Date().toISOString();
+  const identity = identityCards[randomIndex(identityCards.length)];
 
-create index if not exists media_reports_status_idx
-  on public.media_reports(status, created_at);
+  const participant = {
+    participant_type: participantType,
+    full_name: name,
+    campus,
+    level,
+    stream,
+    cohort,
+    role,
+    department,
+    instagram,
+    consent_gallery: consentGallery,
+    consent_common_gallery: consentCommonGallery,
+    consent_group: consentGroup,
+    consent_social: consentSocial,
+    consent_directory: consentDirectory,
+    consent_gallery_at: consentGallery ? nowIso : null,
+    consent_common_gallery_at: consentCommonGallery ? nowIso : null,
+    consent_group_at: consentGroup ? nowIso : null,
+    consent_social_at: consentSocial ? nowIso : null,
+    consent_directory_at: consentDirectory ? nowIso : null,
+    identity_title: identity[0],
+    identity_message: identity[1],
+    under_18: under18,
+    minor_permission_confirmed: minorPermissionConfirmed,
+  };
 
-create index if not exists media_reports_media_idx
-  on public.media_reports(media_id);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    // Sequential, human-readable registration number issued by the database.
+    const { data: codeData, error: codeError } = await supabase.rpc("next_registration_code");
+    if (codeError || typeof codeData !== "string") {
+      console.error("Registration number generation failed:", codeError?.message);
+      return response({ error: "We couldn't issue your registration number. Please try again." }, 503);
+    }
 
-alter table public.media_reports enable row level security;
+    const manageToken = randomManageToken();
+    const manageTokenHash = await sha256Hex(manageToken);
 
--- ---------- 7. Configurable upload limits ----------
-create table if not exists public.upload_settings (
-  id smallint primary key default 1,
-  max_photo_bytes bigint not null default 52428800,
-  max_video_bytes bigint not null default 209715200,
-  max_files_per_batch integer not null default 5,
-  max_video_seconds integer not null default 180,
-  participant_quota_bytes bigint not null default 1073741824,
-  allowed_photo_types text[] not null
-    default array['image/jpeg','image/png','image/webp'],
-  allowed_video_types text[] not null
-    default array['video/mp4','video/webm','video/quicktime'],
-  updated_at timestamptz not null default now(),
-  constraint upload_settings_singleton check (id = 1),
-  constraint upload_settings_photo_batch check (max_files_per_batch between 1 and 10)
-);
+    const { data: inserted, error } = await supabase
+      .from("participants")
+      .insert({
+        ...participant,
+        participant_code: codeData,
+        manage_token_hash: manageTokenHash,
+      })
+      .select("id")
+      .single();
 
-insert into public.upload_settings (id) values (1)
-on conflict (id) do nothing;
+    if (!error && inserted) {
+      const events: Array<Record<string, unknown>> = [];
+      const push = (type: string) =>
+        events.push({ participant_id: inserted.id, consent_type: type, granted: true });
+      if (consentGallery) push("gallery");
+      if (consentCommonGallery) push("common_gallery");
+      if (consentGroup) push("group");
+      if (consentSocial) push("social");
+      if (consentDirectory) push("directory");
+      if (minorPermissionConfirmed) push("minor_permission");
 
-alter table public.upload_settings enable row level security;
+      if (events.length > 0) {
+        const { error: eventError } = await supabase.from("consent_events").insert(events);
+        if (eventError) console.error("Consent event logging failed:", eventError.message);
+      }
 
--- ---------- 8. Admin policies for the new tables ----------
-drop policy if exists storage_usage_admin_select on public.storage_usage;
-create policy storage_usage_admin_select on public.storage_usage
-  for select to authenticated
-  using (public.has_admin_role(array['super_admin','registration_admin','gallery_manager']));
+      await supabase.from("storage_usage").upsert(
+        { participant_id: inserted.id, bytes_used: 0, file_count: 0 },
+        { onConflict: "participant_id" },
+      );
 
-drop policy if exists likes_admin_select on public.media_likes;
-create policy likes_admin_select on public.media_likes
-  for select to authenticated
-  using (public.has_admin_role(array['super_admin','gallery_manager','photo_moderator']));
+      return response({
+        success: true,
+        participant_code: codeData,
+        manage_token: manageToken,
+        identity: { title: identity[0], message: identity[1] },
+        message: "Your registration was received.",
+      }, 201);
+    }
 
-drop policy if exists reports_admin_select on public.media_reports;
-create policy reports_admin_select on public.media_reports
-  for select to authenticated
-  using (public.has_admin_role(array['super_admin','photo_moderator','gallery_manager']));
+    if (error && error.code !== "23505") {
+      console.error("Registration insert failed:", error.message);
+      return response({ error: "We couldn't save your registration. Please try again." }, 500);
+    }
+  }
 
-drop policy if exists reports_admin_update on public.media_reports;
-create policy reports_admin_update on public.media_reports
-  for update to authenticated
-  using (public.has_admin_role(array['super_admin','photo_moderator','gallery_manager']))
-  with check (public.has_admin_role(array['super_admin','photo_moderator','gallery_manager']));
-
-drop policy if exists upload_settings_admin_select on public.upload_settings;
-create policy upload_settings_admin_select on public.upload_settings
-  for select to authenticated
-  using (public.is_admin());
-
-drop policy if exists upload_settings_super_update on public.upload_settings;
-create policy upload_settings_super_update on public.upload_settings
-  for update to authenticated
-  using (public.has_admin_role(array['super_admin']))
-  with check (public.has_admin_role(array['super_admin']));
-
--- ---------- 9. Bucket ceiling for video ----------
--- Per-file and per-type limits are enforced in the upload Edge Function
--- using upload_settings. The bucket stays PRIVATE.
-update storage.buckets
-set file_size_limit = 209715200,
-    allowed_mime_types = array[
-      'image/jpeg','image/png','image/webp',
-      'video/mp4','video/webm','video/quicktime'
-    ]
-where id = 'memory-media';
-
-commit;
+  return response({ error: "We couldn't complete your registration. Please try again." }, 503);
+});
