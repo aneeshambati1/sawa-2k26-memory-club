@@ -616,7 +616,7 @@ async function renderRoute() {
 }
 
 /* ---------- PHOTO PICKER ---------- */
-function createPhotoPicker({ variant = "student", multiple = false } = {}) {
+function createPhotoPicker({ variant = "student", multiple = false, credit = "" } = {}) {
   const ACCEPT = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime"];
   const formal = variant === "faculty";
   let files = [];
@@ -649,6 +649,7 @@ function createPhotoPicker({ variant = "student", multiple = false } = {}) {
             <button type="button" class="link-btn link-btn--danger" data-act="remove">Remove</button>
           </div>
         </div>
+        <p class="photo-credit-line" data-p="credit" hidden></p>
       </div>
       <div class="envelope-busy" data-p="busy" hidden>
         <span class="spinner spinner--dark" aria-hidden="true"></span><span>Sending your photo…</span>
@@ -665,9 +666,18 @@ function createPhotoPicker({ variant = "student", multiple = false } = {}) {
     previewContainer: root.querySelector('[data-p="previewContainer"]'),
     name: root.querySelector('[data-p="name"]'),
     err: root.querySelector('[data-p="err"]'),
+    credit: root.querySelector('[data-p="credit"]'),
     device: root.querySelector('[data-r="device"]'),
     camera: root.querySelector('[data-r="camera"]')
   };
+
+  let creditLabel = String(credit || "").trim();
+  function updateCredit() {
+    if (!p.credit) return;
+    p.credit.textContent = creditLabel ? "— " + creditLabel : "";
+    p.credit.hidden = !creditLabel;
+  }
+  updateCredit();
 
   const size = (b) => b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`;
   
@@ -696,6 +706,7 @@ function createPhotoPicker({ variant = "student", multiple = false } = {}) {
     p.name.textContent = files.length === 1 ? `${files[0].name} · ${size(files[0].size)}` : `${files.length} files · ${size(files.reduce((n, f) => n + f.size, 0))}`;
     state("preview");
     p.err.textContent = "";
+    updateCredit();
   }
 
   function pick(selected) {
@@ -738,6 +749,7 @@ function createPhotoPicker({ variant = "student", multiple = false } = {}) {
     getFiles: () => files,
     clear: reset,
     setBusy: (b) => state(b ? "busy" : (files.length > 0 ? "preview" : "empty")),
+    setCredit: (value) => { creditLabel = String(value || "").trim(); updateCredit(); },
     destroy: revoke
   };
 }
@@ -1258,6 +1270,14 @@ function renderStudentRegister(root) {
   const socialNote = root.querySelector("#socialNote");
 
   const picker = createPhotoPicker();
+  const syncPhotoCredit = () => {
+    const handle = igInput.value.trim().replace(/^@/, "");
+    const name = root.querySelector("#f-name").value.trim();
+    picker.setCredit(handle ? "@" + handle : name);
+  };
+  igInput.addEventListener("input", syncPhotoCredit);
+  root.querySelector("#f-name").addEventListener("input", syncPhotoCredit);
+  syncPhotoCredit();
   root.querySelector("#pickerSlot").appendChild(picker.element);
 
   const sections = ["sec-you", "sec-batch", "sec-social", "sec-photo", "sec-consent", "sec-review"];
@@ -1700,6 +1720,14 @@ function renderFacultyRegister(root) {
   const socialNote = root.querySelector("#socialNote");
 
   const picker = createPhotoPicker({ variant: "faculty" });
+  const syncPhotoCredit = () => {
+    const handle = igInput.value.trim().replace(/^@/, "");
+    const name = root.querySelector("#s-name").value.trim();
+    picker.setCredit(handle ? "@" + handle : name);
+  };
+  igInput.addEventListener("input", syncPhotoCredit);
+  root.querySelector("#s-name").addEventListener("input", syncPhotoCredit);
+  syncPhotoCredit();
   root.querySelector("#pickerSlot").appendChild(picker.element);
 
   const sections = ["sec-campus", "sec-details", "sec-details-social", "sec-portrait", "sec-visibility", "sec-review"];
