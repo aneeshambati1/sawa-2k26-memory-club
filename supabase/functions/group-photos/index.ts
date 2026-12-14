@@ -2,14 +2,14 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
 const BUCKET = "memory-media";
-const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
-const CODE_PATTERN = /^SAWA-[A-HJ-NP-Z2-9]{6}$/;
+const CODE_PATTERN = /^SAWA-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
+const TOKEN_PATTERN = /^sawa_mt_[A-Za-z0-9_-]{32}$/;
+const DEFAULT_MAX_PHOTO_BYTES = 52428800;
 
 const photoTypes: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -31,6 +31,10 @@ function cleanText(value: unknown, maxLength: number): string | null {
   return cleaned;
 }
 
+function mb(bytes: number): string {
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
 async function sha256Hex(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -48,7 +52,7 @@ function clientIp(request: Request): string {
 // deno-lint-ignore no-explicit-any
 async function findParticipant(supabase: any, code: unknown, token: unknown) {
   if (typeof code !== "string" || !CODE_PATTERN.test(code)) return null;
-  if (typeof token !== "string" || !/^sawa_mt_[A-Za-z0-9_-]{32}$/.test(token)) return null;
+  if (typeof token !== "string" || !TOKEN_PATTERN.test(token)) return null;
   const hash = await sha256Hex(token);
   const { data } = await supabase
     .from("participants")
@@ -61,56 +65,100 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
 
 // deno-lint-ignore no-explicit-any
 async function resolveCodes(supabase: any, codes: string[], excludeId: string) {
-  const unique = [...new Set(codes)];
+  const unique = [...new Set(codes.filter(Boolean))];
   for (const code of unique) {
     if (!CODE_PATTERN.test(code)) {
-      return { error: `Invalid participant ID format: ${code}` };
+      return { error: `Invalid participant ID format: ${code}`, unknown_codes: [], people: [], unavailable: [] };
     }
   }
-  if (unique.length === 0) return { people: [] };
+  if (unique.length === 0) return { people: [], unavailable: [], unknown_codes: [] };
 
   const { data, error } = await supabase
     .from("participants")
-    .select("id, participant_code, full_name")
+    .select("id, participant_code, full_name, consent_group")
     .in("participant_code", unique)
     .eq("status", "active");
 
   if (error) {
     console.error("Code lookup failed:", error.message);
-    return { error: "Couldn't look up those participant IDs." };
+    return { error: "Couldn't look up those participant IDs.", unknown_codes: [], people: [], unavailable: [] };
   }
 
   // deno-lint-ignore no-explicit-any
-  const people = (data || []).filter((person: any) => person.id !== excludeId);
-  const found = new Set(people.map((person: { participant_code: string }) => person.participant_code));
-  const unknown = unique.filter((code) => !found.has(code) && code !== undefined);
-  const selfRemoved = people.length + (unique.includes("") ? 1 : 0);
-  const missing = unknown.filter((code) => {
-    return !people.some((person: { participant_code: string }) => person.participant_code === code);
-  });
-
-  // Codes that exist but belong to the uploader are simply skipped.
-  const { data: selfRow } = await supabase
-    .from("participants")
-    .select("participant_code")
-    .eq("id", excludeId)
-    .maybeSingle();
-  const trulyUnknown = missing.filter((code) => code !== selfRow?.participant_code);
-
-  if (trulyUnknown.length > 0) {
-    return { error: "Some participant IDs were not found.", unknown_codes: trulyUnknown };
+  const byCode = new Map<string, any>((data || []).map((r: any) => [r.participant_code, r]));
+  const unknown = unique.filter((code) => !byCode.has(code));
+  if (unknown.length > 0) {
+    return {
+      error: "Some participant IDs were not found.",
+      unknown_codes: unknown,
+      people: [],
+      unavailable: [],
+    };
   }
-  void selfRemoved;
-  return { people };
+
+  // deno-lint-ignore no-explicit-any
+  const people: any[] = [];
+  const unavailable: string[] = [];
+  for (const code of unique) {
+    const row = byCode.get(code);
+    if (row.id === excludeId) continue;
+    if (row.consent_group !== true) {
+      unavailable.push(code);
+      continue;
+    }
+    people.push(row);
+  }
+  return { people, unavailable, unknown_codes: [] };
+}
+
+// deno-lint-ignore no-explicit-any
+async function maxPhotoBytes(supabase: any) {
+  const { data } = await supabase
+    .from("upload_settings")
+    .select("max_photo_bytes, participant_quota_bytes")
+    .eq("id", 1)
+    .maybeSingle();
+  return {
+    max: Number(data?.max_photo_bytes || DEFAULT_MAX_PHOTO_BYTES),
+    quota: Number(data?.participant_quota_bytes || 1073741824),
+  };
+}
+
+// deno-lint-ignore no-explicit-any
+async function addUsage(supabase: any, participantId: string, bytes: number) {
+  const { data } = await supabase
+    .from("storage_usage")
+    .select("bytes_used, file_count")
+    .eq("participant_id", participantId)
+    .maybeSingle();
+  const { error } = await supabase.from("storage_usage").upsert({
+    participant_id: participantId,
+    bytes_used: Number(data?.bytes_used || 0) + bytes,
+    file_count: Number(data?.file_count || 0) + 1,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "participant_id" });
+  if (error) console.error("Storage usage update failed:", error.message);
+}
+
+// deno-lint-ignore no-explicit-any
+async function subtractUsage(supabase: any, participantId: string, bytes: number) {
+  const { data } = await supabase
+    .from("storage_usage")
+    .select("bytes_used, file_count")
+    .eq("participant_id", participantId)
+    .maybeSingle();
+  const { error } = await supabase.from("storage_usage").upsert({
+    participant_id: participantId,
+    bytes_used: Math.max(0, Number(data?.bytes_used || 0) - bytes),
+    file_count: Math.max(0, Number(data?.file_count || 0) - 1),
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "participant_id" });
+  if (error) console.error("Storage usage update failed:", error.message);
 }
 
 Deno.serve(async (request) => {
-  if (request.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
-  if (request.method !== "POST") {
-    return response({ error: "Method not allowed." }, 405);
-  }
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -123,10 +171,10 @@ Deno.serve(async (request) => {
   });
 
   const rateKey = `group:${await sha256Hex(clientIp(request))}`;
-  const { data: allowed, error: rateError } = await supabase.rpc(
-    "allow_action_attempt",
-    { p_rate_key: rateKey, p_max: 120 },
-  );
+  const { data: allowed, error: rateError } = await supabase.rpc("allow_action_attempt", {
+    p_rate_key: rateKey,
+    p_max: 120,
+  });
   if (rateError) {
     console.error("Rate-limit check failed:", rateError.message);
     return response({ error: "Group photos are temporarily unavailable." }, 503);
@@ -138,7 +186,7 @@ Deno.serve(async (request) => {
   const contentType = request.headers.get("content-type") || "";
   const nowIso = new Date().toISOString();
 
-  // ---------- CREATE (multipart: photo + codes) ----------
+  /* ---------- CREATE (multipart) ---------- */
   if (contentType.includes("multipart/form-data")) {
     let form: FormData;
     try {
@@ -148,22 +196,34 @@ Deno.serve(async (request) => {
     }
 
     const me = await findParticipant(supabase, form.get("participant_code"), form.get("manage_token"));
-    if (!me) {
-      return response({ error: "We couldn't verify your participant code and token." }, 401);
-    }
+    if (!me) return response({ error: "We couldn't verify your participant code and token." }, 401);
     if (me.status !== "active") {
       return response({ error: "This registration can't create group photos right now." }, 409);
     }
+    if (me.consent_group !== true) {
+      return response({
+        error: "Turn on group-photo participation in My Memories before uploading a group photo.",
+      }, 403);
+    }
 
     const photo = form.get("photo");
-    if (!(photo instanceof File)) {
-      return response({ error: "Please attach a group photo." }, 400);
-    }
+    if (!(photo instanceof File)) return response({ error: "Please attach a group photo." }, 400);
     if (!photoTypes[photo.type]) {
       return response({ error: "Please choose a JPG, PNG, or WebP image." }, 400);
     }
-    if (photo.size === 0 || photo.size > MAX_PHOTO_BYTES) {
-      return response({ error: "Please choose an image smaller than 5 MB." }, 400);
+
+    const limits = await maxPhotoBytes(supabase);
+    if (photo.size === 0 || photo.size > limits.max) {
+      return response({ error: `Please choose an image smaller than ${mb(limits.max)}.` }, 400);
+    }
+
+    const { data: usage } = await supabase
+      .from("storage_usage")
+      .select("bytes_used")
+      .eq("participant_id", me.id)
+      .maybeSingle();
+    if (Number(usage?.bytes_used || 0) + photo.size > limits.quota) {
+      return response({ error: "You've reached your storage limit. Remove an older upload first." }, 413);
     }
 
     const caption = form.get("caption") == null || form.get("caption") === ""
@@ -183,12 +243,9 @@ Deno.serve(async (request) => {
 
     const resolved = await resolveCodes(supabase, codes, me.id);
     if (resolved.error) {
-      return response(
-        { error: resolved.error, unknown_codes: resolved.unknown_codes || [] },
-        400,
-      );
+      return response({ error: resolved.error, unknown_codes: resolved.unknown_codes }, 400);
     }
-    const people = resolved.people || [];
+    const people = resolved.people;
 
     const mediaId = crypto.randomUUID();
     const storagePath = `groups/${mediaId}.${photoTypes[photo.type]}`;
@@ -211,6 +268,10 @@ Deno.serve(async (request) => {
       purpose: "group",
       moderation_status: "pending",
       caption,
+      size_bytes: photo.size,
+      mime_type: photo.type,
+      campus: me.campus,
+      cohort: me.cohort,
     });
     if (mediaError) {
       console.error("Group media insert failed:", mediaError.message);
@@ -243,15 +304,18 @@ Deno.serve(async (request) => {
       return response({ error: "Couldn't link participants. Please try again." }, 500);
     }
 
+    await addUsage(supabase, me.id, photo.size);
+
     return response({
       success: true,
       media_id: mediaId,
       invited: people.length,
+      unavailable_codes: resolved.unavailable,
       message: "Group photo saved. Everyone you linked will be asked to approve it.",
     }, 201);
   }
 
-  // ---------- JSON ACTIONS ----------
+  /* ---------- JSON ACTIONS ---------- */
   let body: Record<string, unknown>;
   try {
     body = await request.json();
@@ -260,24 +324,21 @@ Deno.serve(async (request) => {
   }
 
   const me = await findParticipant(supabase, body.participant_code, body.manage_token);
-  if (!me) {
-    return response({ error: "We couldn't verify your participant code and token." }, 401);
-  }
-  if (me.status === "deleted") {
-    return response({ error: "This registration has been deleted." }, 410);
-  }
+  if (!me) return response({ error: "We couldn't verify your participant code and token." }, 401);
+  if (me.status === "deleted") return response({ error: "This registration has been deleted." }, 410);
 
   const action = String(body.action || "");
 
-  // ---------- LIST: my invites + my approved group memories ----------
+  /* ---------- LIST ---------- */
   if (action === "list") {
     const { data, error } = await supabase
       .from("group_photo_members")
       .select(
-        "approval_status, media!inner(id, storage_path, bucket, caption, created_at, moderation_status, participant_id, participants(full_name))",
+        "approval_status, media!inner(id, storage_path, bucket, caption, created_at, moderation_status, participant_id, removed_at, participants(full_name))",
       )
       .eq("participant_id", me.id)
       .neq("media.moderation_status", "rejected")
+      .is("media.removed_at", null)
       .order("created_at", { ascending: false });
 
     if (error) {
@@ -313,7 +374,7 @@ Deno.serve(async (request) => {
     return response({ success: true, invites, memories });
   }
 
-  // ---------- RESPOND: approve / reject my association ----------
+  /* ---------- RESPOND ---------- */
   if (action === "respond") {
     const mediaId = cleanText(body.media_id, 40);
     const decision = body.decision;
@@ -328,9 +389,7 @@ Deno.serve(async (request) => {
       .eq("participant_id", me.id)
       .maybeSingle();
 
-    if (!membership) {
-      return response({ error: "You are not linked to this photo." }, 404);
-    }
+    if (!membership) return response({ error: "You are not linked to this photo." }, 404);
     // deno-lint-ignore no-explicit-any
     if ((membership as any).media?.participant_id === me.id) {
       return response({ error: "You uploaded this photo — you're already part of it." }, 400);
@@ -355,7 +414,7 @@ Deno.serve(async (request) => {
     });
   }
 
-  // ---------- GET: one photo + its member approvals ----------
+  /* ---------- GET ---------- */
   if (action === "get") {
     const mediaId = cleanText(body.media_id, 40);
     if (!mediaId) return response({ error: "Please provide a photo." }, 400);
@@ -366,17 +425,15 @@ Deno.serve(async (request) => {
       .eq("media_id", mediaId)
       .eq("participant_id", me.id)
       .maybeSingle();
-    if (!membership) {
-      return response({ error: "You are not linked to this photo." }, 404);
-    }
+    if (!membership) return response({ error: "You are not linked to this photo." }, 404);
 
     const { data: media } = await supabase
       .from("media")
-      .select("id, storage_path, caption, created_at, moderation_status, participant_id")
+      .select("id, storage_path, caption, created_at, moderation_status, participant_id, removed_at")
       .eq("id", mediaId)
       .eq("purpose", "group")
       .maybeSingle();
-    if (!media) return response({ error: "Photo not found." }, 404);
+    if (!media || media.removed_at) return response({ error: "Photo not found." }, 404);
     if (media.moderation_status === "rejected") {
       return response({ error: "This photo was removed by the moderation team." }, 410);
     }
@@ -409,7 +466,7 @@ Deno.serve(async (request) => {
     });
   }
 
-  // ---------- INVITE: owner links more people (no size limit) ----------
+  /* ---------- INVITE ---------- */
   if (action === "invite") {
     if (me.status !== "active") {
       return response({ error: "This registration can't invite people right now." }, 409);
@@ -419,22 +476,24 @@ Deno.serve(async (request) => {
 
     const { data: media } = await supabase
       .from("media")
-      .select("id, participant_id")
+      .select("id, participant_id, removed_at")
       .eq("id", mediaId)
       .eq("purpose", "group")
       .maybeSingle();
-    if (!media) return response({ error: "Photo not found." }, 404);
+    if (!media || media.removed_at) return response({ error: "Photo not found." }, 404);
     if (media.participant_id !== me.id) {
       return response({ error: "Only the uploader can invite people to this photo." }, 403);
     }
 
     let codes: string[] = [];
-    if (Array.isArray(body.codes)) codes = body.codes.map((code) => String(code).trim().toUpperCase());
+    if (Array.isArray(body.codes)) {
+      codes = body.codes.map((code) => String(code).trim().toUpperCase());
+    }
     const resolved = await resolveCodes(supabase, codes, me.id);
     if (resolved.error) {
-      return response({ error: resolved.error, unknown_codes: resolved.unknown_codes || [] }, 400);
+      return response({ error: resolved.error, unknown_codes: resolved.unknown_codes }, 400);
     }
-    const people = resolved.people || [];
+    const people = resolved.people;
 
     const { data: existing } = await supabase
       .from("group_photo_members")
@@ -463,10 +522,14 @@ Deno.serve(async (request) => {
       }
     }
 
-    return response({ success: true, invited: newPeople.length });
+    return response({
+      success: true,
+      invited: newPeople.length,
+      unavailable_codes: resolved.unavailable,
+    });
   }
 
-  // ---------- REMOVE ME ----------
+  /* ---------- REMOVE ME ---------- */
   if (action === "remove_me") {
     const mediaId = cleanText(body.media_id, 40);
     if (!mediaId) return response({ error: "Please provide a photo." }, 400);
@@ -493,14 +556,14 @@ Deno.serve(async (request) => {
     return response({ success: true });
   }
 
-  // ---------- DELETE PHOTO (owner only) ----------
+  /* ---------- DELETE PHOTO ---------- */
   if (action === "delete_photo") {
     const mediaId = cleanText(body.media_id, 40);
     if (!mediaId) return response({ error: "Please provide a photo." }, 400);
 
     const { data: media } = await supabase
       .from("media")
-      .select("id, storage_path, participant_id")
+      .select("id, storage_path, participant_id, size_bytes")
       .eq("id", mediaId)
       .eq("purpose", "group")
       .maybeSingle();
@@ -517,6 +580,8 @@ Deno.serve(async (request) => {
       console.error("Group media delete failed:", deleteError.message);
       return response({ error: "Couldn't delete this photo." }, 500);
     }
+
+    await subtractUsage(supabase, me.id, Number(media.size_bytes || 0));
     return response({ success: true });
   }
 
