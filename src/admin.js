@@ -793,7 +793,6 @@ export function createAdminPage(deps) {
             </div>
             <div class="field-row">
               <div class="field"><label class="field-label" for="storageBatch">Files per batch</label><input class="input" id="storageBatch" type="number" min="1" max="10" step="1" value="${Number(settings.max_files_per_batch || 5)}" ${editable ? "" : "disabled"} /></div>
-              <div class="field"><label class="field-label" for="storageDuration">Maximum video duration (seconds)</label><input class="input" id="storageDuration" type="number" min="5" max="3600" step="1" value="${Number(settings.max_video_seconds || 180)}" ${editable ? "" : "disabled"} /></div>
             </div>
             <div class="field"><label class="field-label" for="storageQuota">Storage quota per participant (GB)</label><input class="input" id="storageQuota" type="number" min="1" max="20" step="0.5" value="${(Number(settings.participant_quota_bytes || 1073741824) / 1073741824).toFixed(1)}" ${editable ? "" : "disabled"} /></div>
             <div class="field-row">
@@ -822,13 +821,11 @@ export function createAdminPage(deps) {
             const videoMb = number("storageVideoMb");
             const quotaGb = number("storageQuota");
             const maxFiles = number("storageBatch");
-            const duration = number("storageDuration");
             const chosenPhotos = Array.from(w.querySelectorAll('input[name="photoTypes"]:checked')).map((input) => input.value);
             const chosenVideos = Array.from(w.querySelectorAll('input[name="videoTypes"]:checked')).map((input) => input.value);
-            if (![photoMb, videoMb, quotaGb, maxFiles, duration].every(Number.isFinite) ||
+            if (![photoMb, videoMb, quotaGb, maxFiles].every(Number.isFinite) ||
                 photoMb < 1 || photoMb > 200 || videoMb < 1 || videoMb > 200 ||
-                quotaGb < 1 || quotaGb > 20 || maxFiles < 1 || maxFiles > 10 ||
-                duration < 5 || duration > 3600) {
+                quotaGb < 1 || quotaGb > 20 || maxFiles < 1 || maxFiles > 10) {
               errorEl.textContent = "Check the size, quota, file-count and duration values.";
               return;
             }
@@ -843,7 +840,6 @@ export function createAdminPage(deps) {
                 max_photo_bytes: Math.round(photoMb * 1048576),
                 max_video_bytes: Math.round(videoMb * 1048576),
                 max_files_per_batch: Math.round(maxFiles),
-                max_video_seconds: Math.round(duration),
                 participant_quota_bytes: Math.round(quotaGb * 1073741824),
                 allowed_photo_types: chosenPhotos,
                 allowed_video_types: chosenVideos
