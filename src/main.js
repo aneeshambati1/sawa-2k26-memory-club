@@ -356,9 +356,10 @@ const api = {
   },
   manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
   staffWall: (payload) => invoke("staff-wall", payload),
-  createGroup: async ({ code, token, file, caption, codes }) => {
+  createGroup: async ({ code, token, file, caption, codes, photoPeople }) => {
     const prepared = await presignAndUpload("group", [file], {
-      participant_code: code, manage_token: token, caption: caption || "", codes: codes || []
+      participant_code: code, manage_token: token, caption: caption || "",
+      codes: codes || [], photo_people: photoPeople || []
     });
     return invoke("group-photos", {
       action: "confirm_create", participant_code: code, manage_token: token,
