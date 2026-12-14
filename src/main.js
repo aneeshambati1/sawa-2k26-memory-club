@@ -136,8 +136,9 @@ function updateJourneyRail(root, step) {
   const angle = Math.atan2(point.y - before.y, point.x - before.x) * 180 / Math.PI;
   progress.style.strokeDasharray = String(length);
   progress.style.strokeDashoffset = String(length - distance);
-  rocket.style.left = `${point.x}px`;
-  rocket.style.top = `${point.y}px`;
+  const active = items[Math.max(0, Math.min(step, items.length - 1))].getBoundingClientRect();
+  rocket.style.left = `${active.right - bounds.left - 16}px`;
+  rocket.style.top = `${active.top - bounds.top + 16}px`;
   rocket.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
 }
 
