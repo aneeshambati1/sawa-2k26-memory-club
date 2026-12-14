@@ -591,6 +591,96 @@ function createRecognition({ name, role, department, campus, code, photoUrl }) {
   return el;
 }
 
+
+function certificateSvg(cert) {
+  const safe = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;"
+  })[char]);
+  const isStaff = cert.participant_type === "Staff";
+  const title = isStaff ? "CERTIFICATE OF APPRECIATION" : "CERTIFICATE OF MEMBERSHIP";
+  const descriptor = isStaff
+    ? "With gratitude for the role you played in the SAWA 2K26 community."
+    : "This keepsake recognises your place in the SAWA 2K26 Memory Club.";
+  const category = cert.category || (isStaff ? "Faculty / Staff" : "The Memory Club");
+  const date = fmtDate(cert.registered_on) || "SAWA 2K26";
+  const primary = isStaff ? "#52634F" : "#A66F78";
+  const paperA = isStaff ? "#F5F7F0" : "#FFF9F4";
+  const paperB = isStaff ? "#E5EBDD" : "#F2E4E1";
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="850" viewBox="0 0 1200 850" role="img" aria-label="' + title + '">',
+    '<defs><linearGradient id="paper" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + paperA + '"/><stop offset="1" stop-color="' + paperB + '"/></linearGradient><linearGradient id="foil" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + primary + '"/><stop offset="1" stop-color="#B99A67"/></linearGradient></defs>',
+    '<rect width="1200" height="850" fill="#F4EFE5"/>',
+    '<rect x="34" y="34" width="1132" height="782" rx="8" fill="url(#paper)" stroke="url(#foil)" stroke-width="4"/>',
+    '<rect x="55" y="55" width="1090" height="740" rx="4" fill="none" stroke="' + primary + '" stroke-opacity=".45" stroke-width="1.5"/>',
+    '<circle cx="600" cy="155" r="48" fill="none" stroke="url(#foil)" stroke-width="3"/>',
+    '<path d="M600 118 C605 142 614 151 638 155 C614 159 605 168 600 192 C595 168 586 159 562 155 C586 151 595 142 600 118Z" fill="url(#foil)"/>',
+    '<text x="600" y="245" text-anchor="middle" font-family="Georgia,serif" font-size="25" letter-spacing="8" fill="#77766A">SAWA 2K26 · THE MEMORY CLUB</text>',
+    '<text x="600" y="315" text-anchor="middle" font-family="Georgia,serif" font-size="39" letter-spacing="5" fill="' + primary + '">' + title + '</text>',
+    '<text x="600" y="378" text-anchor="middle" font-family="Georgia,serif" font-size="22" fill="#706D62">Presented to</text>',
+    '<text x="600" y="455" text-anchor="middle" font-family="Georgia,serif" font-size="58" fill="#2F3831">' + safe(cert.name) + '</text>',
+    '<path d="M270 485 H930" stroke="url(#foil)" stroke-width="2"/>',
+    '<text x="600" y="535" text-anchor="middle" font-family="Arial,sans-serif" font-size="22" fill="#5E6258">' + safe(descriptor) + '</text>',
+    '<text x="600" y="592" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" fill="#5E6258">' + safe(category) + '</text>',
+    '<text x="600" y="635" text-anchor="middle" font-family="Arial,sans-serif" font-size="19" fill="#77766A">' + safe(cert.campus) + ' · ' + safe(date) + '</text>',
+    '<text x="600" y="700" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="700" letter-spacing="2" fill="' + primary + '">' + safe(cert.registration_id) + '</text>',
+    '<text x="600" y="755" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" letter-spacing="3" fill="#878477">' + safe(cert.years || BRAND.years) + ' · A MEMORY CLUB KEEPSAKE — NOT AN ACADEMIC QUALIFICATION</text>',
+    '</svg>'
+  ].join("");
+}
+
+function createCertificatePanel(cert) {
+  const isStaff = cert.participant_type === "Staff";
+  const wrapper = document.createElement("section");
+  wrapper.className = "certificate-panel";
+  const card = document.createElement("article");
+  card.className = "membership-certificate " + (isStaff ? "membership-certificate--faculty" : "membership-certificate--student");
+  card.setAttribute("aria-label", isStaff ? "Certificate of appreciation" : "Certificate of membership");
+  const label = isStaff ? "CERTIFICATE OF APPRECIATION" : "CERTIFICATE OF MEMBERSHIP";
+  const description = isStaff
+    ? "A keepsake recognising your place in the people behind SAWA 2K26."
+    : "A little proof that your story has a place in The Memory Club.";
+  const category = cert.category || (isStaff ? "Faculty / Staff" : "The Memory Club member");
+  card.innerHTML = [
+    '<span class="certificate-ornament" aria-hidden="true">✦</span>',
+    '<p class="certificate-brand">SAWA 2K26 · THE MEMORY CLUB</p>',
+    '<p class="certificate-kicker">' + label + '</p>',
+    '<p class="certificate-presented">Presented to</p>',
+    '<h2 class="certificate-recipient">' + esc(cert.name) + '</h2>',
+    '<p class="certificate-description">' + esc(description) + '</p>',
+    '<p class="certificate-category">' + esc(category) + '</p>',
+    '<p class="certificate-campus">' + esc(cert.campus) + ' · ' + esc(fmtDate(cert.registered_on)) + '</p>',
+    '<div class="certificate-rule"></div>',
+    '<p class="certificate-id">' + esc(cert.registration_id) + '</p>',
+    '<p class="certificate-years">' + esc(cert.years || BRAND.years) + ' · A KEEPSAKE, NOT AN ACADEMIC QUALIFICATION</p>'
+  ].join("");
+  wrapper.appendChild(card);
+
+  const actions = document.createElement("div");
+  actions.className = "certificate-actions";
+  const download = document.createElement("button");
+  download.type = "button";
+  download.className = "btn btn--soft";
+  download.textContent = "Download certificate";
+  download.addEventListener("click", () => {
+    const blob = new Blob([certificateSvg(cert)], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "sawa-" + String(cert.registration_id || "memory").toLowerCase() + "-certificate.svg";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    toast("Your certificate has been downloaded.", "success", 3000);
+  });
+  actions.appendChild(download);
+  const note = document.createElement("span");
+  note.textContent = "Created from your confirmed registration.";
+  actions.appendChild(note);
+  wrapper.appendChild(actions);
+  return wrapper;
+}
+
 /* ---------- POUCH ---------- */
 function createPouch() {
   const wrap = document.createElement("div");
