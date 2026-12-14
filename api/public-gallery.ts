@@ -318,7 +318,7 @@ async function handle(request: Request) {
 
   let mediaQuery = supabase
     .from("media")
-    .select("id, storage_path, bucket, caption, campus, cohort, created_at, media_type, mime_type, participant_id")
+    .select("id, storage_path, bucket, caption, campus, cohort, created_at, media_type, mime_type, participant_id, photo_credits")
     .eq("moderation_status", "approved")
     .is("removed_at", null)
     .in("purpose", mediaPurposes[type])
@@ -373,7 +373,7 @@ async function handle(request: Request) {
       media_type: row.media_type,
       mime_type: row.mime_type,
       caption: row.caption,
-      contributor_name: row.participant_id ? (ownerById.get(row.participant_id)?.full_name || "UNVI team") : "UNVI team",
+      contributor_name: row.participant_id ? (ownerById.get(row.participant_id)?.full_name || "UNVI team") : (row.photo_credits?.[0]?.name || "Community member"),
       campus: row.campus || (row.participant_id ? ownerById.get(row.participant_id)?.campus : null) || null,
       batch: row.cohort || (row.participant_id ? ownerById.get(row.participant_id)?.cohort : null) || null,
       created_at: row.created_at,
