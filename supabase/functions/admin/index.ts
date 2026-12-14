@@ -24,6 +24,7 @@ const staffPurposes = ["staff_portrait", "staff_team"];
 const ACTION_ROLES: Record<string, string[]> = {
   overview: ["super_admin", "registration_admin", "photo_moderator", "staff_coordinator", "gallery_manager"],
   registrations: ["super_admin", "registration_admin"],
+  reissue_access: ["super_admin", "registration_admin"],
   pending_media: ["super_admin", "photo_moderator", "gallery_manager", "staff_coordinator"],
   moderate_media: ["super_admin", "photo_moderator", "gallery_manager", "staff_coordinator"],
   remove_media: ["super_admin", "photo_moderator", "gallery_manager", "staff_coordinator"],
@@ -90,6 +91,24 @@ function cleanText(value: unknown, maxLength: number): string | null {
   const cleaned = value.trim();
   if (!cleaned || cleaned.length > maxLength) return null;
   return cleaned;
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function randomManageToken(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  const base64 = btoa(String.fromCharCode(...bytes))
+    .replace(/\\+/g, "-")
+    .replace(/\\//g, "_")
+    .replace(/=+$/, "");
+  return "sawa_mt_" + base64;
 }
 
 function mb(bytes: number): string {
@@ -1001,6 +1020,87 @@ Deno.serve(async (request) => {
     }
 
     return response({ success: true, media_files_removed: paths.length });
+  }
+
+  // ---------- REISSUE A LOST PARTICIPANT PASS ----------
+  if (action === "reissue_access") {
+    const code = cleanText(body.participant_code, 20)?.toUpperCase() || "";
+    const verificationNote = cleanText(body.verification_note, 300);
+    if (!/^SAWA-(?:[A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/.test(code)) {
+      return response({ error: "Enter a valid participant ID." }, 400);
+    }
+    if (!verificationNote || verificationNote.length < 12) {
+      return response({ error: "Record how the participant's identity was verified (at least 12 characters)." }, 400);
+    }
+
+    const { data: participant, error: participantError } = await supabase
+      .from("participants")
+      .select("id, participant_code, full_name, participant_type, status, manage_token_hash")
+      .eq("participant_code", code)
+      .maybeSingle();
+
+    if (participantError) {
+      console.error("Pass recovery lookup failed:", participantError.message);
+      return response({ error: "Couldn't look up this participant right now." }, 503);
+    }
+    if (!participant) return response({ error: "No participant was found with that ID." }, 404);
+    if (participant.status !== "active") {
+      return response({ error: "A new pass can't be issued while this record is not active." }, 409);
+    }
+    if (!participant.manage_token_hash) {
+      return response({ error: "This record has no active pass credential to replace. Please escalate to the super admin." }, 409);
+    }
+
+    const previousHash = participant.manage_token_hash;
+    const newToken = randomManageToken();
+    const newHash = await sha256Hex(newToken);
+
+    const { data: updated, error: updateError } = await supabase
+      .from("participants")
+      .update({ manage_token_hash: newHash, updated_at: nowIso })
+      .eq("id", participant.id)
+      .eq("manage_token_hash", previousHash)
+      .eq("status", "active")
+      .select("id")
+      .maybeSingle();
+
+    if (updateError || !updated) {
+      if (updateError) console.error("Pass reissue update failed:", updateError.message);
+      return response({ error: "The participant pass changed while this request was being processed. Reload and try again." }, 409);
+    }
+
+    // The recovery action is audited before the one-time secret is revealed.
+    // Never put the replacement token or its hash in the audit log.
+    const { error: auditError } = await supabase.from("admin_audit_log").insert({
+      admin_user_id: user.id,
+      action: "reissue_participant_access",
+      target_id: participant.id,
+      details: {
+        participant_code: participant.participant_code,
+        verification_note: verificationNote,
+        previous_credential_replaced: true,
+      },
+    });
+
+    if (auditError) {
+      console.error("Pass reissue audit failed:", auditError.message);
+      const { error: rollbackError } = await supabase
+        .from("participants")
+        .update({ manage_token_hash: previousHash, updated_at: nowIso })
+        .eq("id", participant.id)
+        .eq("manage_token_hash", newHash);
+      if (rollbackError) console.error("Pass reissue rollback failed:", rollbackError.message);
+      return response({ error: "The recovery action couldn't be audited, so the new pass was not released. Please retry or contact the super admin." }, 503);
+    }
+
+    return response({
+      success: true,
+      participant_code: participant.participant_code,
+      participant_name: participant.full_name,
+      participant_type: participant.participant_type,
+      secret_token: newToken,
+      message: "The previous secret token is now invalid. Save or hand over this new pass securely.",
+    });
   }
 
   // ---------- CONSENT HISTORY ----------
