@@ -321,6 +321,61 @@ async function handle(request: Request) {
 
   const action = String(body.action || "");
 
+  // Complete a private upload after its presigned object PUT succeeds.
+  if (action === "confirm_create") {
+    if (me.status !== "active" || me.consent_group !== true) {
+      return response({ error: "Turn on group-photo participation in My Memories before uploading a group photo." }, 403);
+    }
+    const intentId = typeof body.intent_id === "string" ? body.intent_id : "";
+    if (!intentId) return response({ error: "The upload session is missing." }, 400);
+    const { data: intent } = await supabase.from("upload_intents").select("*")
+      .eq("id", intentId).eq("participant_id", me.id).maybeSingle();
+    if (!intent || intent.consumed_at || new Date(intent.expires_at).getTime() <= Date.now() ||
+        intent.extra?.kind !== "group" || intent.purpose !== "group" || intent.media_type !== "photo") {
+      return response({ error: "The upload session expired. Please upload the group photo again." }, 409);
+    }
+    const { data: object, error: headError } = await supabase.storage.from(BUCKET).headObject(intent.storage_path);
+    if (headError || !object || Number(object.sizeBytes) !== Number(intent.size_bytes) ||
+        (object.contentType && object.contentType.toLowerCase() !== String(intent.mime_type).toLowerCase())) {
+      return response({ error: "The photo did not finish uploading. Please try again." }, 409);
+    }
+    const resolved = await resolveCodes(supabase, Array.isArray(intent.extra?.codes) ? intent.extra.codes : [], me.id);
+    if (resolved.error) return response({ error: resolved.error, unknown_codes: resolved.unknown_codes }, 400);
+    const limits = await maxPhotoBytes(supabase);
+    const { data: usage } = await supabase.from("storage_usage").select("bytes_used").eq("participant_id", me.id).maybeSingle();
+    if (Number(usage?.bytes_used || 0) + Number(intent.size_bytes) > limits.quota) {
+      return response({ error: "You've reached your storage limit. Remove an older upload first." }, 413);
+    }
+    const nowIso = new Date().toISOString();
+    const { error: mediaError } = await supabase.from("media").insert({
+      id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
+      bucket: BUCKET, media_type: "photo", purpose: "group", moderation_status: "pending",
+      caption: intent.caption, size_bytes: intent.size_bytes, mime_type: intent.mime_type,
+      campus: me.campus, cohort: me.cohort,
+    });
+    if (mediaError) {
+      await supabase.storage.from(BUCKET).remove([intent.storage_path]);
+      return response({ error: "Couldn't save the group photo. Please try again." }, 500);
+    }
+    const members = [
+      { media_id: intent.media_id, participant_id: me.id, approval_status: "approved", approved_at: nowIso, invited_by: me.id },
+      ...resolved.people.map((person: any) => ({ media_id: intent.media_id, participant_id: person.id, approval_status: "pending", invited_by: me.id })),
+    ];
+    const { error: membersError } = await supabase.from("group_photo_members").insert(members);
+    if (membersError) {
+      await supabase.from("media").delete().eq("id", intent.media_id);
+      await supabase.storage.from(BUCKET).remove([intent.storage_path]);
+      return response({ error: "Couldn't link participants to the group photo." }, 500);
+    }
+    await addUsage(supabase, me.id, Number(intent.size_bytes));
+    await supabase.from("upload_intents").update({ consumed_at: nowIso }).eq("id", intent.id);
+    return response({
+      success: true, media_id: intent.media_id, invited: resolved.people.length,
+      unavailable_codes: resolved.unavailable,
+      message: "Group photo saved. Everyone you linked will be asked to approve it."
+    }, 201);
+  }
+
   /* ---------- LIST ---------- */
   if (action === "list") {
     const { data, error } = await supabase
