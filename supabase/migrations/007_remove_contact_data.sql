@@ -21,7 +21,7 @@ alter table public.participants
     participant_type <> 'Student'
     or under_18 = false
     or minor_permission_confirmed = true
-  );
+  ) not valid;
 
 -- Keep legacy event labels valid for previously recorded history.
 alter table public.consent_events
