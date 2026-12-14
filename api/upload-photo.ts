@@ -11,6 +11,8 @@ const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
 // Keep each file tied to the bucket saved with its upload intent/media row.
 // Preview and production deployments may use different private buckets.
 function storageBucket(value: unknown): string {
+  // Older media rows may not have a bucket column value; keep them on the
+  // deployment's configured default while newer rows stay explicitly scoped.
   const name = typeof value === "string" ? value.trim() : "";
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}$/.test(name) ? name : BUCKET;
 }
