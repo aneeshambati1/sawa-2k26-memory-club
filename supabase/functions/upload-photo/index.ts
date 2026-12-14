@@ -360,47 +360,44 @@ Deno.serve(async (request) => {
     }
 
     const usage = await usageOf(supabase, me.id);
-    if (usage.bytes_used + photo.size > settings.participant_quota_bytes) {
-      return response({ error: "You've reached your storage limit. Remove an older upload first." }, 413);
-    }
-
-    const { data: existing } = await supabase
+    const { data: existing, error: existingError } = await supabase
       .from("media")
       .select("id, storage_path, size_bytes")
       .eq("participant_id", me.id)
       .in("purpose", ["portrait", "staff_portrait"]);
-    const oldRows = existing || [];
-    const oldPaths = oldRows.map((r: { storage_path: string }) => r.storage_path);
-    if (oldPaths.length > 0) {
-      const { error: oldStorageError } = await supabase.storage.from(BUCKET).remove(oldPaths);
-      if (oldStorageError) {
-        console.error("Previous portrait cleanup failed:", oldStorageError.message);
-        return response({ error: "We couldn't replace your previous photo safely. Please try again." }, 500);
-      }
-      const { error: oldMediaError } = await supabase.from("media").delete().eq("participant_id", me.id)
-        .in("purpose", ["portrait", "staff_portrait"]);
-      if (oldMediaError) {
-        console.error("Previous portrait record cleanup failed:", oldMediaError.message);
-        return response({ error: "We couldn't replace your previous photo safely. Please try again." }, 500);
-      }
+    if (existingError) {
+      console.error("Existing portrait lookup failed:", existingError.message);
+      return response({ error: "Couldn't check your current photo. Please try again." }, 503);
     }
-    const freed = oldRows.reduce((n: number, r: { size_bytes: number }) => n + Number(r.size_bytes || 0), 0);
 
-    const mediaId = crypto.randomUUID();
+    const oldRows = existing || [];
+    if (oldRows.length > 1) {
+      console.error("Multiple current portrait rows found for participant:", me.id);
+      return response({ error: "More than one portrait is linked to this record. Please contact the fest team before replacing it." }, 409);
+    }
+    const previous = oldRows[0] || null;
+    const freedBytes = Number(previous?.size_bytes || 0);
+    const bytesAfterReplacement = Math.max(0, usage.bytes_used - freedBytes);
+    if (bytesAfterReplacement + photo.size > settings.participant_quota_bytes) {
+      return response({ error: "You've reached your storage limit. Remove an older upload first." }, 413);
+    }
+
+    const mediaId = previous?.id || crypto.randomUUID();
+    const purpose = me.participant_type === "Student" ? "portrait" : "staff_portrait";
     const storagePath = `portraits/${me.id}/${mediaId}.${photoExt[photo.type]}`;
     const bytes = new Uint8Array(await photo.arrayBuffer());
 
+    // Store the new object first. The currently approved portrait remains in
+    // place if this upload or the following database write fails.
     const { error: uploadError } = await supabase.storage
       .from(BUCKET)
       .upload(storagePath, bytes, { contentType: photo.type, upsert: false });
     if (uploadError) {
       console.error("Storage upload failed:", uploadError.message);
-      return response({ error: "Couldn't store your photo. Please try again." }, 500);
+      return response({ error: "Couldn't store your photo. Your previous photo is still safe; please try again." }, 500);
     }
 
-    const purpose = me.participant_type === "Student" ? "portrait" : "staff_portrait";
-    const { error: insertError } = await supabase.from("media").insert({
-      participant_id: me.id,
+    const portraitRecord = {
       storage_path: storagePath,
       bucket: BUCKET,
       media_type: "photo",
@@ -409,25 +406,55 @@ Deno.serve(async (request) => {
       size_bytes: photo.size,
       mime_type: photo.type,
       caption,
-    });
-    if (insertError) {
-      console.error("Media insert failed:", insertError.message);
-      await supabase.storage.from(BUCKET).remove([storagePath]);
-      return response({ error: "Couldn't save your photo. Please try again." }, 500);
+      campus: me.campus,
+      cohort: me.cohort,
+      created_at: new Date().toISOString(),
+      reviewed_by: null,
+      reviewed_at: null,
+      rejection_reason: null,
+      removed_at: null,
+      removed_by: null,
+      removal_reason: null,
+    };
+
+    const saveResult = previous
+      ? await supabase.from("media").update(portraitRecord)
+        .eq("id", previous.id).eq("participant_id", me.id)
+      : await supabase.from("media").insert({
+        ...portraitRecord,
+        participant_id: me.id,
+      });
+
+    if (saveResult.error) {
+      console.error("Portrait record save failed:", saveResult.error.message);
+      const { error: cleanupError } = await supabase.storage.from(BUCKET).remove([storagePath]);
+      if (cleanupError) console.error("New portrait rollback failed:", cleanupError.message);
+      return response({ error: "Couldn't save your photo. Your previous photo is still safe; please try again." }, 500);
+    }
+
+    // The database now points to the new object. A cleanup failure can only
+    // leave an inaccessible private orphan; it cannot break the current portrait.
+    if (previous?.storage_path && previous.storage_path !== storagePath) {
+      const { error: oldStorageError } = await supabase.storage.from(BUCKET).remove([previous.storage_path]);
+      if (oldStorageError) {
+        console.error("Previous portrait cleanup failed after replacement:", oldStorageError.message);
+      }
     }
 
     await writeUsage(
       supabase,
       me.id,
-      Math.max(0, usage.bytes_used - freed) + photo.size,
-      Math.max(0, usage.file_count - oldRows.length) + 1,
+      bytesAfterReplacement + photo.size,
+      Math.max(0, usage.file_count - (previous ? 1 : 0)) + 1,
     );
 
     return response({
       success: true,
       media_id: mediaId,
       moderation_status: "pending",
-      message: "Photo received. It will appear publicly only after review.",
+      message: previous
+        ? "Your new photo is saved and waiting for review."
+        : "Photo received. It will appear publicly only after review.",
     }, 201);
   }
 
