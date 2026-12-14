@@ -287,7 +287,10 @@ Deno.serve(async (request) => {
         return response({ error: "That upload isn't yours." }, 403);
       }
       const { error: storageError } = await supabase.storage.from(BUCKET).remove([row.storage_path]);
-      if (storageError) console.error("Storage removal failed:", storageError.message);
+      if (storageError) {
+        console.error("Storage removal failed:", storageError.message);
+        return response({ error: "Couldn't remove that file from storage. Nothing was marked as deleted; please try again." }, 500);
+      }
       const { error: deleteError } = await supabase.from("media").delete().eq("id", mediaId);
       if (deleteError) {
         console.error("Media delete failed:", deleteError.message);
@@ -364,9 +367,17 @@ Deno.serve(async (request) => {
     const oldRows = existing || [];
     const oldPaths = oldRows.map((r: { storage_path: string }) => r.storage_path);
     if (oldPaths.length > 0) {
-      await supabase.storage.from(BUCKET).remove(oldPaths);
-      await supabase.from("media").delete().eq("participant_id", me.id)
+      const { error: oldStorageError } = await supabase.storage.from(BUCKET).remove(oldPaths);
+      if (oldStorageError) {
+        console.error("Previous portrait cleanup failed:", oldStorageError.message);
+        return response({ error: "We couldn't replace your previous photo safely. Please try again." }, 500);
+      }
+      const { error: oldMediaError } = await supabase.from("media").delete().eq("participant_id", me.id)
         .in("purpose", ["portrait", "staff_portrait"]);
+      if (oldMediaError) {
+        console.error("Previous portrait record cleanup failed:", oldMediaError.message);
+        return response({ error: "We couldn't replace your previous photo safely. Please try again." }, 500);
+      }
     }
     const freed = oldRows.reduce((n: number, r: { size_bytes: number }) => n + Number(r.size_bytes || 0), 0);
 
