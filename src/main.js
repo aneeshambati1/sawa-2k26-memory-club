@@ -874,6 +874,17 @@ function renderGate(root, returnPath) {
 }
 
 /* ---------- SHARED: FORM HELPERS ---------- */
+function wireCampusCards(root) {
+  const inputs = root.querySelectorAll('.campus-choice-card input[name="campus"]');
+  const sync = () => {
+    root.querySelectorAll(".campus-choice-card").forEach((card) => {
+      card.classList.toggle("is-selected", Boolean(card.querySelector('input[name="campus"]')?.checked));
+    });
+  };
+  inputs.forEach((input) => input.addEventListener("change", sync));
+  sync();
+}
+
 function formHelpers(root) {
   const formError = root.querySelector("#formError");
   function clearErrors() {
@@ -1033,11 +1044,32 @@ function renderStudentRegister(root) {
             <input class="input" id="f-name" name="name" maxlength="80" autocomplete="name" placeholder="What should the club call you?" />
             <p class="error-text" data-error="name"></p>
           </div>
-          <div class="field" data-field="campus">
-            <label class="field-label" for="f-campus">Your campus</label>
-            <select class="select" id="f-campus" name="campus">${opts(CAMPUSES, "Choose your campus")}</select>
-            <p class="error-text" data-error="campus"></p>
-          </div>
+<div class="field campus-field" data-field="campus">
+              <span class="field-label">Choose your campus</span>
+              <div class="campus-choice-grid" role="radiogroup" aria-label="Choose your campus">
+                <label class="campus-choice-card campus-choice-card--1">
+                  <input class="campus-choice-input" type="radio" name="campus" value="Benz Circle" />
+                  <span class="campus-card-index">01 / CAMPUS</span><span class="campus-card-symbol" aria-hidden="true">B</span>
+                  <span class="campus-card-name">Benz Circle</span><span class="campus-card-note">Your chapter starts here</span><span class="campus-card-check" aria-hidden="true">✓</span>
+                </label>
+                <label class="campus-choice-card campus-choice-card--2">
+                  <input class="campus-choice-input" type="radio" name="campus" value="HT Line" />
+                  <span class="campus-card-index">02 / CAMPUS</span><span class="campus-card-symbol" aria-hidden="true">H</span>
+                  <span class="campus-card-name">HT Line</span><span class="campus-card-note">Your chapter starts here</span><span class="campus-card-check" aria-hidden="true">✓</span>
+                </label>
+                <label class="campus-choice-card campus-choice-card--3">
+                  <input class="campus-choice-input" type="radio" name="campus" value="Novotel" />
+                  <span class="campus-card-index">03 / CAMPUS</span><span class="campus-card-symbol" aria-hidden="true">N</span>
+                  <span class="campus-card-name">Novotel</span><span class="campus-card-note">Your chapter starts here</span><span class="campus-card-check" aria-hidden="true">✓</span>
+                </label>
+                <label class="campus-choice-card campus-choice-card--4">
+                  <input class="campus-choice-input" type="radio" name="campus" value="Edupugallu" />
+                  <span class="campus-card-index">04 / CAMPUS</span><span class="campus-card-symbol" aria-hidden="true">E</span>
+                  <span class="campus-card-name">Edupugallu</span><span class="campus-card-note">Your chapter starts here</span><span class="campus-card-check" aria-hidden="true">✓</span>
+                </label>
+              </div>
+              <p class="error-text" data-error="campus"></p>
+            </div>
           <div class="field" data-field="under_18">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="under_18" id="f-under18" /><span class="switch-track"></span></span>
@@ -1143,6 +1175,7 @@ function renderStudentRegister(root) {
 
   const form = root.querySelector("#form");
   const h = formHelpers(root);
+  wireCampusCards(root);
   const submitBtn = root.querySelector("#submitBtn");
   const submitLabel = root.querySelector("#submitLabel");
   const levelSel = root.querySelector("#f-level");
@@ -1443,9 +1476,30 @@ function renderFacultyRegister(root) {
             <p class="error-text" data-error="name"></p>
           </div>
           <div class="field-row">
-            <div class="field" data-field="campus">
-              <label class="field-label" for="s-campus">Campus</label>
-              <select class="select" id="s-campus" name="campus">${opts(CAMPUSES, "Select campus")}</select>
+<div class="field campus-field" data-field="campus">
+              <span class="field-label">Choose your campus</span>
+              <div class="campus-choice-grid" role="radiogroup" aria-label="Choose your campus">
+                <label class="campus-choice-card campus-choice-card--1">
+                  <input class="campus-choice-input" type="radio" name="campus" value="Benz Circle" />
+                  <span class="campus-card-index">01 / CAMPUS</span><span class="campus-card-symbol" aria-hidden="true">B</span>
+                  <span class="campus-card-name">Benz Circle</span><span class="campus-card-note">Your chapter starts here</span><span class="campus-card-check" aria-hidden="true">✓</span>
+                </label>
+                <label class="campus-choice-card campus-choice-card--2">
+                  <input class="campus-choice-input" type="radio" name="campus" value="HT Line" />
+                  <span class="campus-card-index">02 / CAMPUS</span><span class="campus-card-symbol" aria-hidden="true">H</span>
+                  <span class="campus-card-name">HT Line</span><span class="campus-card-note">Your chapter starts here</span><span class="campus-card-check" aria-hidden="true">✓</span>
+                </label>
+                <label class="campus-choice-card campus-choice-card--3">
+                  <input class="campus-choice-input" type="radio" name="campus" value="Novotel" />
+                  <span class="campus-card-index">03 / CAMPUS</span><span class="campus-card-symbol" aria-hidden="true">N</span>
+                  <span class="campus-card-name">Novotel</span><span class="campus-card-note">Your chapter starts here</span><span class="campus-card-check" aria-hidden="true">✓</span>
+                </label>
+                <label class="campus-choice-card campus-choice-card--4">
+                  <input class="campus-choice-input" type="radio" name="campus" value="Edupugallu" />
+                  <span class="campus-card-index">04 / CAMPUS</span><span class="campus-card-symbol" aria-hidden="true">E</span>
+                  <span class="campus-card-name">Edupugallu</span><span class="campus-card-note">Your chapter starts here</span><span class="campus-card-check" aria-hidden="true">✓</span>
+                </label>
+              </div>
               <p class="error-text" data-error="campus"></p>
             </div>
             <div class="field" data-field="role">
@@ -1524,6 +1578,7 @@ function renderFacultyRegister(root) {
 
   const form = root.querySelector("#form");
   const h = formHelpers(root);
+  wireCampusCards(root);
   const submitBtn = root.querySelector("#submitBtn");
   const submitLabel = root.querySelector("#submitLabel");
   const igInput = root.querySelector("#s-ig");

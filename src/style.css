@@ -1127,3 +1127,37 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 20px); }
 .certificate-actions { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .certificate-actions > span { color: var(--ink-soft); font-size: 11px; }
 @media (max-width: 560px) { .review-summary { padding-inline: 12px; } .review-summary-row { gap: 12px; font-size: 12px; } .membership-certificate { padding: 32px 20px 26px; } .certificate-brand, .certificate-kicker { letter-spacing: 2px; } }
+
+/* Four-campus choice cards */
+.campus-choice-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:5px 0 4px; }
+.campus-choice-card {
+  position:relative; display:grid; grid-template-columns:42px minmax(0,1fr) 22px;
+  grid-template-rows:auto auto; align-items:center; gap:4px 12px; min-height:92px;
+  padding:15px 14px; overflow:hidden; border:1px solid var(--line); border-radius:14px;
+  background:linear-gradient(140deg,rgba(255,255,255,.94),rgba(247,240,234,.86));
+  cursor:pointer; transition:border-color .22s ease,box-shadow .22s ease,transform .22s ease,background .22s ease;
+}
+.campus-choice-card:hover { transform:translateY(-2px); border-color:rgba(160,130,110,.55); box-shadow:0 10px 24px rgba(75,61,51,.08); }
+.campus-choice-input { position:absolute; width:1px; height:1px; opacity:0; }
+.campus-choice-input:focus-visible ~ .campus-card-check { outline:2px solid var(--accent); outline-offset:3px; }
+.campus-card-index { grid-column:1; grid-row:1; align-self:start; color:var(--ink-soft); font-size:8px; letter-spacing:.8px; }
+.campus-card-symbol { grid-column:1; grid-row:2; display:grid; place-items:center; width:38px; height:38px; border-radius:50% 50% 45% 45%; color:#825F5E; background:linear-gradient(145deg,#F3E5DF,#E9D7D0); font-family:var(--font-display); font-size:19px; }
+.campus-choice-card--2 .campus-card-symbol { color:#64745D; background:linear-gradient(145deg,#E6EBDF,#D4DEC9); }
+.campus-choice-card--3 .campus-card-symbol { color:#88704F; background:linear-gradient(145deg,#F1E8D8,#E6D9C1); }
+.campus-choice-card--4 .campus-card-symbol { color:#6C7276; background:linear-gradient(145deg,#E5E9E8,#D6DEDC); }
+.campus-card-name { grid-column:2; grid-row:1; align-self:end; color:var(--ink); font-family:var(--font-display); font-size:17px; line-height:1.15; }
+.campus-card-note { grid-column:2; grid-row:2; align-self:start; color:var(--ink-soft); font-size:10px; line-height:1.35; }
+.campus-card-check { grid-column:3; grid-row:1 / span 2; display:grid; place-items:center; width:22px; height:22px; border:1px solid var(--line); border-radius:50%; color:transparent; font-size:12px; transition:.2s ease; }
+.campus-choice-card.is-selected { border-color:var(--accent); background:linear-gradient(140deg,rgba(255,255,255,.98),rgba(241,228,222,.9)); box-shadow:0 0 0 3px rgba(160,130,110,.13),0 12px 25px rgba(75,61,51,.08); }
+.campus-choice-card.is-selected .campus-card-check { color:white; background:var(--accent); border-color:var(--accent); transform:scale(1.06); }
+html[data-theme="faculty"] .campus-choice-card.is-selected { background:linear-gradient(140deg,#FBFCF7,#E8EEE3); box-shadow:0 0 0 3px rgba(92,119,88,.13),0 12px 25px rgba(55,70,52,.08); }
+html[data-theme="faculty"] .campus-choice-card.is-selected .campus-card-check { background:#647B5D; border-color:#647B5D; }
+.campus-field.has-error .campus-choice-card { border-color:var(--danger); }
+@media(max-width:520px) {
+  .campus-choice-grid { gap:9px; }
+  .campus-choice-card { grid-template-columns:34px minmax(0,1fr) 18px; gap:3px 9px; min-height:84px; padding:12px 10px; }
+  .campus-card-symbol { width:32px; height:32px; font-size:16px; }
+  .campus-card-name { font-size:15px; }
+  .campus-card-note { font-size:9px; }
+}
+@media(max-width:340px) { .campus-choice-grid { grid-template-columns:1fr; } }
