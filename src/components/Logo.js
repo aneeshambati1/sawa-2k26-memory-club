@@ -9,7 +9,7 @@ export function BrandMark() {
   wrap.innerHTML = `
     <img class="brand-symbol" src="${LOGO_PATH}" alt="Unacademy symbol" />
     <div class="brand-fallback" hidden>
-      <span class="brand-word">SAWA <em>2K26</em></span>
+      <span class="brand-word">UNVI <em>2K26</em></span>
       <span class="brand-club">THE MEMORY CLUB</span>
     </div>
     <span class="brand-years">${BRAND.years}</span>`;
@@ -39,7 +39,7 @@ export function SiteFooter() {
 
   const note = document.createElement("p");
   note.className = "footer-note";
-  note.textContent = "Phone numbers and private details never appear publicly. Photos are stored privately and shown only with consent.";
+  note.textContent = "Phone numbers are not collected. Photos are stored privately and shown only with consent.";
   footer.appendChild(note);
 
   const line = document.createElement("p");

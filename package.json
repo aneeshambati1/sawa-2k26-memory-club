@@ -1,12 +1,13 @@
 {
-  "name": "sawa-2k26-memory-club",
+  "name": "unvi-2k26-memory-club",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "deploy:supabase": "bash scripts/deploy-supabase.sh"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0"

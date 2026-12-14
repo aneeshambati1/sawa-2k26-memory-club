@@ -335,7 +335,7 @@ Deno.serve(async (request) => {
       headers: {
         ...corsHeaders,
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": 'attachment; filename="sawa-registrations.csv"',
+        "Content-Disposition": 'attachment; filename="unvi-registrations.csv"',
       },
     });
   }
