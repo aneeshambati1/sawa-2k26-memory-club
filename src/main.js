@@ -88,7 +88,14 @@ function campusChoices(id) {
 }
 function journeyRail(sections) {
   return `<nav class="step-rail step-rail--cards" data-journey aria-label="Registration steps">
-    <div class="journey-flight-orbit" aria-hidden="true"><span class="journey-flight-rocket" data-journey-flight>↗</span></div>
+    <div class="journey-flight-orbit" aria-hidden="true">
+      <span class="journey-flight-rocket" data-journey-flight>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M3 11.4 21 3l-7.7 18-2.2-7.2L3 11.4Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="m11.1 13.8 4.2-4.2M8.2 15.1l-2.5 2.5M9 18.1l-1.1 2.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </span>
+    </div>
     <div class="journey-steps">
       ${sections.map((section, index) => `
         <button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled='true'" : ""}>
