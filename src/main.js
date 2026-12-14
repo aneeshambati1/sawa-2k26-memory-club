@@ -395,9 +395,10 @@ const api = {
   like: (media_id, visitor_key) => invoke("public-gallery", { action: "like", media_id, visitor_key }),
   unlike: (media_id, visitor_key) => invoke("public-gallery", { action: "unlike", media_id, visitor_key }),
   report: ({ media_id, reason, details, visitor_key }) => invoke("public-gallery", { action: "report", media_id, reason, details, visitor_key }),
-  communityUpload: async ({ files, caption, name }) => {
+  communityUpload: async ({ files, caption, name, consentToPublish }) => {
     const prepared = await invoke("community-upload", {
       action: "prepare", name: name || "", caption: caption || "",
+      consent_to_publish: consentToPublish === true,
       files: files.map((file) => ({ name: file.name, type: file.type, size: file.size }))
     });
     const uploads = prepared.uploads || [];
@@ -2095,6 +2096,10 @@ function renderGallery(root) {
             <label class="field-label" for="communityUploadCaption">Caption <span>(optional)</span></label>
             <input class="input" id="communityUploadCaption" maxlength="200" placeholder="Add a little context to this memory…" />
           </div>
+          <label class="community-upload-consent" for="communityUploadConsent">
+            <input type="checkbox" id="communityUploadConsent" required />
+            <span>I have permission from everyone shown to share these files publicly in the UNVI gallery.</span>
+          </label>
           <p class="community-upload-note">Photos up to 50 MB · Videos up to 200 MB · Up to 10 files per batch. Unlimited repeat batches. Every upload is checked by the team before it appears publicly.</p>
           <p class="form-error" id="communityUploadError" role="alert"></p>
           <button class="btn btn--primary community-upload-submit" type="submit" id="communityUploadSubmit">Send to the memory club ↗</button>
@@ -2135,8 +2140,13 @@ function renderGallery(root) {
     const errorEl = root.querySelector("#communityUploadError");
     const submit = root.querySelector("#communityUploadSubmit");
     const files = communityPicker.getFiles();
+    const consentToPublish = root.querySelector("#communityUploadConsent").checked;
     errorEl.textContent = "";
     if (!files.length) { errorEl.textContent = "Choose at least one photo or video first."; return; }
+    if (!consentToPublish) {
+      errorEl.textContent = "Please confirm that you have permission to share these files publicly.";
+      return;
+    }
     submit.disabled = true;
     submit.textContent = "Sending your memories…";
     communityPicker.setBusy(true);
@@ -2144,11 +2154,13 @@ function renderGallery(root) {
       const result = await api.communityUpload({
         files,
         name: root.querySelector("#communityUploaderName").value.trim(),
-        caption: root.querySelector("#communityUploadCaption").value.trim()
+        caption: root.querySelector("#communityUploadCaption").value.trim(),
+        consentToPublish
       });
       communityPicker.clear();
       root.querySelector("#communityUploaderName").value = "";
       root.querySelector("#communityUploadCaption").value = "";
+      root.querySelector("#communityUploadConsent").checked = false;
       closeCommunityUpload();
       toast(result.message || "Your memories were received for review.", "success", 5500);
     } catch (error) {

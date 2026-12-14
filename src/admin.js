@@ -426,13 +426,13 @@ export function createAdminPage(deps) {
             <article class="review-card" data-id="${esc(m.media_id)}">
               <div class="review-photo">${m.preview_url ? mediaPreview(m) : ""}</div>
               <div class="review-side">
-                <strong>${esc(m.participant_name || "Institution upload")}</strong>
-                <span>${esc(m.participant_code || "")} ${esc(m.participant_type || "")}</span>
+                <strong>${esc(m.participant_name || (m.is_guest_upload ? "Community upload" : "Institution upload"))}</strong>
+                <span>${m.is_guest_upload ? "Guest upload · no registration required" : esc((m.participant_code || "") + " " + (m.participant_type || ""))}</span>
                 <span class="badge badge--pending">${esc(m.purpose)} · ${esc(m.media_type)}</span>
                 ${m.caption ? `<p class="review-caption">${esc(m.caption)}</p>` : ""}
                 <span class="review-date">${esc(fmtDate(m.created_at))} · ${Math.round((m.size_bytes || 0) / 1048576 * 10) / 10} MB</span>
                 ${["gallery_photo", "gallery_video"].includes(m.purpose) ? `
-                  <span class="review-date">${m.has_gallery_consent ? "✓ gallery consent on file" : "⚠ no gallery consent yet"}</span>` : ""}
+                  <span class="review-date">${m.has_gallery_consent ? "✓ permission to publish confirmed" : "⚠ no publication permission on file"}</span>` : ""}
                 <input class="input review-reason" placeholder="Reason (only if rejecting)" maxlength="300" />
                 <div class="pass-actions">
                   <button class="btn btn--soft btn--sm" data-decision="approve">Approve</button>

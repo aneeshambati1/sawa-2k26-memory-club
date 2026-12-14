@@ -53,6 +53,9 @@ async function handle(request) {
   try { body = await request.json(); } catch { return response({ error: "Invalid upload request." }, 400); }
   const action = String(body.action || "");
   if (!["prepare", "confirm"].includes(action)) return response({ error: "Unknown upload action." }, 400);
+  if (action === "prepare" && body.consent_to_publish !== true) {
+    return response({ error: "Please confirm that you have permission to share these files in the public UNVI gallery." }, 400);
+  }
   if (!(await allow(db, request, "community-upload-" + action))) {
     return response({ error: "Too many upload requests from this connection. Please try again shortly." }, 429);
   }
@@ -97,7 +100,7 @@ async function handle(request) {
         mime_type: type,
         caption: caption || null,
         batch_id: batchId,
-        extra: { kind: "community_guest", uploader_name: uploaderName },
+        extra: { kind: "community_guest", uploader_name: uploaderName, consent_to_publish: true },
       };
       const saved = await db.from("upload_intents").insert(intent).select("id").single();
       if (saved.error || !saved.data) {
@@ -134,7 +137,7 @@ async function handle(request) {
   const now = Date.now();
   for (const intent of intents) {
     if (intent.consumed_at || new Date(intent.expires_at).getTime() <= now ||
-        intent.extra?.kind !== "community_guest" ||
+        intent.extra?.kind !== "community_guest" || intent.extra?.consent_to_publish !== true ||
         !["gallery_photo", "gallery_video"].includes(intent.purpose)) {
       return response({ error: "An upload session expired or was already used. Please select the files again." }, 409);
     }
@@ -157,7 +160,11 @@ async function handle(request) {
     mime_type: intent.mime_type,
     caption: intent.caption,
     batch_id: intent.batch_id,
-    photo_credits: intent.extra?.uploader_name ? [{ name: intent.extra.uploader_name }] : [],
+    photo_credits: [{
+      name: intent.extra?.uploader_name || null,
+      source: "community_guest",
+      consent_to_publish: intent.extra?.consent_to_publish === true,
+    }],
   }));
   const inserted = await db.from("media").insert(rows);
   if (inserted.error) {
@@ -181,9 +188,9 @@ export default async function apiHandler(req, res) {
     for (const [key, raw] of Object.entries(req.headers || {})) {
       if (raw !== undefined) headers.set(key, Array.isArray(raw) ? raw.join(", ") : String(raw));
     }
-    const init = { method: req.method || "POST", headers };
+    const init: RequestInit & { duplex?: "half" } = { method: req.method || "POST", headers };
     if (req.method !== "GET" && req.method !== "HEAD") {
-      init.body = Readable.toWeb(req);
+      init.body = Readable.toWeb(req) as unknown as BodyInit;
       init.duplex = "half";
     }
     const request = new Request(new URL(req.url || "/", "https://" + (req.headers.host || "localhost")), init);

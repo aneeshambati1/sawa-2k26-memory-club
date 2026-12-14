@@ -371,7 +371,7 @@ async function handle(request: Request) {
   if (action === "pending_media") {
     let query = supabase
       .from("media")
-      .select("id, storage_path, purpose, media_type, mime_type, size_bytes, duration_seconds, batch_id, caption, campus, cohort, created_at, participant_id, participants(full_name, participant_code, participant_type, consent_common_gallery, consent_social)")
+      .select("id, storage_path, purpose, media_type, mime_type, size_bytes, duration_seconds, batch_id, caption, campus, cohort, created_at, participant_id, photo_credits, participants(full_name, participant_code, participant_type, consent_common_gallery, consent_gallery, consent_social)")
       .eq("moderation_status", "pending")
       .is("removed_at", null)
       .order("created_at", { ascending: true })
@@ -407,10 +407,13 @@ async function handle(request: Request) {
       batch: row.cohort,
       created_at: row.created_at,
       preview_url: urlByPath.get(row.storage_path) || null,
-      participant_name: row.participants?.full_name || null,
+      participant_name: row.participants?.full_name || row.photo_credits?.[0]?.name || null,
       participant_code: row.participants?.participant_code || null,
-      participant_type: row.participants?.participant_type || null,
-      has_gallery_consent: row.participants?.consent_common_gallery === true,
+      participant_type: row.participants?.participant_type || (row.participant_id ? null : "Guest"),
+      is_guest_upload: !row.participant_id && row.photo_credits?.[0]?.source === "community_guest",
+      has_gallery_consent: row.participants
+        ? (row.participants.consent_common_gallery === true || row.participants.consent_gallery === true)
+        : row.photo_credits?.[0]?.consent_to_publish === true,
       has_social_consent: row.participants?.consent_social === true,
     }));
 
@@ -483,7 +486,7 @@ async function handle(request: Request) {
 
     const { data: media } = await supabase
       .from("media")
-      .select("id, purpose, removed_at, participant_id, participants(consent_common_gallery, consent_gallery)")
+      .select("id, purpose, removed_at, participant_id, photo_credits, participants(consent_common_gallery, consent_gallery)")
       .eq("id", mediaId)
       .maybeSingle();
     if (!media) return response({ error: "Media not found." }, 404);
@@ -496,11 +499,20 @@ async function handle(request: Request) {
     // Community gallery items need the owner's publication consent on record.
     if (decision === "approve" && ["gallery_photo", "gallery_video"].includes(media.purpose)) {
       // deno-lint-ignore no-explicit-any
-      const owner = (media as any).participants;
-      const consented = owner?.consent_common_gallery === true || owner?.consent_gallery === true;
+      const mediaRecord = media as any;
+      const owner = mediaRecord.participants;
+      const guestCredits = Array.isArray(mediaRecord.photo_credits) ? mediaRecord.photo_credits : [];
+      const guestConsent = guestCredits.some((credit: any) =>
+        credit?.source === "community_guest" && credit?.consent_to_publish === true
+      );
+      const consented = mediaRecord.participant_id
+        ? (owner?.consent_common_gallery === true || owner?.consent_gallery === true)
+        : guestConsent;
       if (!consented) {
         return response({
-          error: "This person hasn't given gallery publication consent. Ask them to enable it in My Memories first.",
+          error: mediaRecord.participant_id
+            ? "This person hasn't given gallery publication consent. Ask them to enable it in My Memories first."
+            : "This community upload is missing its public-sharing permission confirmation.",
         }, 409);
       }
     }
