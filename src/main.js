@@ -617,7 +617,9 @@ async function renderRoute() {
 
 /* ---------- PHOTO PICKER ---------- */
 function createPhotoPicker({ variant = "student", multiple = false, credit = "" } = {}) {
-  const ACCEPT = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime"];
+  const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+  const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
+  const ACCEPT = multiple ? [...PHOTO_TYPES, ...VIDEO_TYPES] : PHOTO_TYPES;
   const formal = variant === "faculty";
   let files = [];
   let urls = [];
@@ -656,7 +658,7 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "" 
       </div>
       <p class="envelope-error" data-p="err" role="alert"></p>
     </div></div>
-    <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" data-r="device" ${multiple ? "multiple" : ""} hidden />
+    <input type="file" accept="${ACCEPT.join(",")}" data-r="device" ${multiple ? "multiple" : ""} hidden />
     ${!multiple ? `<input type="file" accept="image/*" capture="environment" data-r="camera" hidden />` : ""}`;
 
   const p = {
@@ -712,12 +714,22 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "" 
   function pick(selected) {
     if (!selected || selected.length === 0) return;
     files = Array.from(selected);
-    if (files.length > 5) { p.err.textContent = "Maximum 5 files per batch."; return; }
+    const reject = (message) => {
+      files = [];
+      revoke();
+      p.previewContainer.innerHTML = "";
+      p.name.textContent = "";
+      p.device.value = "";
+      if (p.camera) p.camera.value = "";
+      state("empty");
+      p.err.textContent = message;
+    };
+    if (files.length > 5) { reject("Maximum 5 files per batch."); return; }
     for (const f of files) {
-      if (!ACCEPT.includes(f.type)) { p.err.textContent = `${f.name}: unsupported file type.`; files = []; return; }
-      if (f.size === 0) { p.err.textContent = `${f.name}: that file is empty.`; files = []; return; }
-      if (f.type.startsWith("image/") && f.size > 52428800) { p.err.textContent = `${f.name}: photos must be under 50 MB.`; files = []; return; }
-      if (f.type.startsWith("video/") && f.size > 209715200) { p.err.textContent = `${f.name}: videos must be under 200 MB.`; files = []; return; }
+      if (!ACCEPT.includes(f.type)) { reject(`${f.name}: unsupported file type.`); return; }
+      if (f.size === 0) { reject(`${f.name}: that file is empty.`); return; }
+      if (f.type.startsWith("image/") && f.size > 52428800) { reject(`${f.name}: photos must be under 50 MB.`); return; }
+      if (f.type.startsWith("video/") && f.size > 209715200) { reject(`${f.name}: videos must be under 200 MB.`); return; }
     }
     showPreview();
   }
