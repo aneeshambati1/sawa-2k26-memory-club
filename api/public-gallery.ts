@@ -264,7 +264,10 @@ async function handle(request: Request) {
     }
 
     // deno-lint-ignore no-explicit-any
-    const rows = (data || []) as any[];
+    const sourceRows = (data || []) as any[];
+    const pageRows = sourceRows.slice(0, limit);
+    const hasMore = sourceRows.length > limit;
+    const rows = pageRows;
     const urls = await signPaths(supabase, rows.map((r) => {
       const m = Array.isArray(r.media) ? r.media[0] : r.media;
       return m?.storage_path;
