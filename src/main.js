@@ -1135,25 +1135,6 @@ function renderStudentRegister(root) {
             <p class="error-text" data-error="name"></p>
           </div>
           ${campusChoices("student")}
-          <div class="field">
-            <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="under_18" id="f-under18" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>I'm under 18</strong>
-              <p>If this is you, we need confirmation that a parent or guardian has given permission for you to participate. It's a legal requirement, and it protects you.</p></span>
-            </label>
-          </div>
-          <div class="guardian-box" id="guardianBox" hidden>
-            <h4>Parent / guardian permission</h4>
-            <p>Confirm that you have discussed this with a parent or guardian and they agree to your participation.</p>
-            <div class="field" data-field="minor_permission_confirmed">
-              <label class="consent-item">
-                <span class="switch"><input type="checkbox" name="minor_permission_confirmed" /><span class="switch-track"></span></span>
-                <span class="consent-copy"><strong>Permission confirmed</strong>
-                <p>I confirm that a parent or guardian has given permission for me to participate in The Memory Club.</p></span>
-              </label>
-              <p class="error-text" data-error="minor_permission_confirmed"></p>
-            </div>
-          </div>
           <div class="pass-actions" style="margin-top:20px">
             <button type="button" class="btn btn--soft" id="nextBtn1">Next →</button>
           </div>
@@ -1273,8 +1254,6 @@ function renderStudentRegister(root) {
   const cohortSel = root.querySelector("#f-cohort");
   const streamField = root.querySelector("#streamField");
   const cohortField = root.querySelector("#cohortField");
-  const under18 = root.querySelector("#f-under18");
-  const guardianBox = root.querySelector("#guardianBox");
   const igInput = root.querySelector("#f-instagram");
   const commonSwitch = root.querySelector("#f-common");
   const commonNote = root.querySelector("#commonNote");
@@ -1315,8 +1294,6 @@ function renderStudentRegister(root) {
     const summary = {
       name: d.get("name"),
       campus: d.get("campus"),
-      under_18: d.get("under_18") === "on",
-      minor_permission_confirmed: d.get("minor_permission_confirmed") === "on",
       level: d.get("level"),
       stream: d.get("stream"),
       cohort: d.get("cohort"),
@@ -1334,7 +1311,6 @@ function renderStudentRegister(root) {
       <div class="panel" style="margin-top:0">
         <p><strong>Name:</strong> ${esc(summary.name)}</p>
         <p><strong>Campus:</strong> ${esc(summary.campus)}</p>
-        ${summary.under_18 ? `<p><strong>Under 18:</strong> Yes (permission ${summary.minor_permission_confirmed ? "confirmed" : "NOT confirmed"})</p>` : ""}
         ${summary.level ? `<p><strong>Category:</strong> ${esc(summary.level)}</p>` : ""}
         ${summary.stream ? `<p><strong>Stream:</strong> ${esc(summary.stream)}</p>` : ""}
         ${summary.cohort ? `<p><strong>Batch:</strong> ${esc(summary.cohort)}</p>` : ""}
@@ -1364,7 +1340,6 @@ function renderStudentRegister(root) {
     cohortField.hidden = list.length === 0;
     if (!list.length) cohortSel.value = "";
   });
-  under18.addEventListener("change", () => { guardianBox.hidden = !under18.checked; h.syncSwitches(); });
 
   function refreshConsentNotes() {
     const has = igInput.value.trim().replace(/^@/, "").length > 0;
@@ -1406,7 +1381,6 @@ function renderStudentRegister(root) {
     h.clearErrors();
 
     const d = new FormData(form);
-    const under = d.get("under_18") === "on";
     const p = {
       name: String(d.get("name") || "").trim(),
       participant_type: "Student",
@@ -1421,8 +1395,6 @@ function renderStudentRegister(root) {
       consent_social: d.get("consent_social") === "on",
       consent_directory: d.get("consent_directory") === "on",
       consent_participation: d.get("consent_participation") === "on",
-      under_18: under,
-      minor_permission_confirmed: under ? d.get("minor_permission_confirmed") === "on" : false,
       website: String(d.get("website") || ""),
       form_seconds: Math.round((Date.now() - mountedAt) / 1000)
     };
@@ -1437,7 +1409,6 @@ function renderStudentRegister(root) {
     if (!p.cohort || !allowed.includes(p.cohort)) errors.push(["cohort", "Choose the batch that matches your category and stream."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
     if (p.consent_social && !p.instagram) errors.push(["instagram", "Social attribution needs your Instagram username."]);
-    if (under && !p.minor_permission_confirmed) errors.push(["minor_permission_confirmed", "Please confirm that permission has been given."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "A few things need fixing before we can seal this.";
