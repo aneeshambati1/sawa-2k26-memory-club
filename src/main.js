@@ -3016,6 +3016,12 @@ function renderMemories(root) {
             </div>
           </section>
 
+          <section class="panel" id="memoryCertificatePanel">
+            <h3>Your keepsake certificate</h3>
+            <p>Your SAWA memory certificate is saved with your registration. You can return here any time to view or download it again.</p>
+            <div id="memoryCertificateSlot"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Preparing your certificate…</p></div></div>
+          </section>
+
           <section class="panel private-gallery-panel">
             <h3>Your private gallery</h3>
             <p>Upload a small batch of your own photographs or videos. They stay private while the team reviews them. After approval, they appear publicly only when you've separately opted in to the relevant gallery permission.</p>
@@ -3054,6 +3060,22 @@ function renderMemories(root) {
     root.querySelector("#memPicker").appendChild(picker.element);
 
     root.querySelector("#copyId").addEventListener("click", () => copyText(p.participant_code, "Participant ID"));
+
+    const memoryCertificateSlot = root.querySelector("#memoryCertificateSlot");
+    async function loadMemoryCertificate() {
+      memoryCertificateSlot.innerHTML = '<div class="loading-state"><span class="spinner spinner--dark"></span><p>Preparing your certificate…</p></div>';
+      try {
+        const result = await api.manage({ ...session, action: "certificate" });
+        if (!alive || !root.isConnected) return;
+        if (!result?.certificate) throw new Error("The certificate isn't available yet.");
+        memoryCertificateSlot.replaceChildren(createCertificatePanel(result.certificate));
+      } catch (err) {
+        if (!alive || !root.isConnected) return;
+        memoryCertificateSlot.innerHTML = `<p class="field-help" role="alert">${esc(err.message)}</p><button class="btn btn--soft btn--sm" id="retryMemoryCertificate" type="button">Try again</button>`;
+        memoryCertificateSlot.querySelector("#retryMemoryCertificate")?.addEventListener("click", loadMemoryCertificate);
+      }
+    }
+    loadMemoryCertificate();
 
     root.querySelector("#consents").addEventListener("change", async (e) => {
       const input = e.target.closest("[data-consent]");
