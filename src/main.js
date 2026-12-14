@@ -941,6 +941,7 @@ function railObserver(root, sections, validateSection, helpers) {
   const sectionEls = sections.map((step) => root.querySelector("#" + step.id)).filter(Boolean);
   const reducedMotion = reduced();
   let progressIndex = 0;
+  let inFlight = false;
   let path = null;
   let trail = null;
   let plane = null;
@@ -1024,7 +1025,7 @@ function railObserver(root, sections, validateSection, helpers) {
       if (!el) return { x: 0, y: 0 };
       const rect = el.getBoundingClientRect();
       return horizontal
-        ? { x: rect.left - railRect.left + rect.width / 2, y: 9 }
+        ? { x: rect.left - railRect.left + rail.scrollLeft + rect.width / 2, y: 9 }
         : { x: 18, y: rect.top - railRect.top + rect.height / 2 };
     });
     svg.setAttribute("width", String(width));
@@ -1096,7 +1097,7 @@ function railObserver(root, sections, validateSection, helpers) {
       button.textContent = "Continue to " + sections[index + 1].label;
       button.setAttribute("aria-label", "Complete " + step.label + " and continue to " + sections[index + 1].label);
       button.addEventListener("click", async () => {
-        if (destroyed) return;
+        if (destroyed || inFlight) return;
         const targetIndex = index + 1;
         if (targetIndex <= progressIndex) {
           root.querySelector("#" + sections[targetIndex].id)?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
@@ -1112,9 +1113,11 @@ function railObserver(root, sections, validateSection, helpers) {
           }
         }
         helpers.formError.textContent = "";
+        inFlight = true;
         button.disabled = true;
         button.classList.add("is-flying");
         await animateTo(targetIndex);
+        inFlight = false;
         button.disabled = false;
         button.classList.remove("is-flying");
         root.querySelector("#" + sections[targetIndex].id)?.scrollIntoView({
