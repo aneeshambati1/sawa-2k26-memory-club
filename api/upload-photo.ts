@@ -6,7 +6,7 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const BUCKET = "memory-media";
+const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
 const CODE_RE = /^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
 const TOKEN_RE = /^(?:unvi|sawa)_mt_[A-Za-z0-9_-]{32}$/;
 
