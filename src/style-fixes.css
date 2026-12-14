@@ -983,3 +983,19 @@ body.modal-open { overflow: hidden; }
   .gallery-more-collections { align-self: flex-start; }
   .gallery-extra-tabs { left: 0; right: auto; }
 }
+
+
+/* The step rail belongs above both forms, not in a narrow side column. */
+.form-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  max-width: 990px;
+  margin: 0 auto;
+}
+.step-rail--cards {
+  position: relative;
+  top: auto;
+  width: 100%;
+  max-width: none;
+}
