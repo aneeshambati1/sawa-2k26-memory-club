@@ -887,17 +887,17 @@ function createIdentityCard({ title, message, name, campus, batch, photoUrl, med
   const place = [campus, batch].filter(Boolean).map(esc).join(" · ");
   const media = photoUrl
     ? (mediaType === "video"
-      ? \`<video src="\${esc(photoUrl)}" controls playsinline muted preload="metadata" aria-label="Your memory video"></video>\`
-      : \`<img src="\${esc(photoUrl)}" alt="Your memory portrait" />\`)
+      ? `<video src="${esc(photoUrl)}" controls playsinline muted preload="metadata" aria-label="Your memory video"></video>`
+      : `<img src="${esc(photoUrl)}" alt="Your memory portrait" />`)
     : ART.star;
-  card.innerHTML = \`
+  card.innerHTML = `
     <div class="identity-foil" aria-hidden="true"></div>
     <header class="identity-head"><span>THE MEMORY CLUB</span><span>UNVI 2K26</span></header>
-    <div class="identity-photo">\${media}</div>
-    <p class="identity-title">\${esc(title || "THE MEMORY MAKER")}</p>
-    <h2 class="identity-name">\${esc(name || "You")}</h2>
-    <p class="identity-message">\${esc(message || "You turned random moments into core memories.")}</p>
-    <footer class="identity-foot"><span>\${place}</span><span>YOUR MEMORY</span></footer>\`;
+    <div class="identity-photo">${media}</div>
+    <p class="identity-title">${esc(title || "THE MEMORY MAKER")}</p>
+    <h2 class="identity-name">${esc(name || "You")}</h2>
+    <p class="identity-message">${esc(message || "You turned random moments into core memories.")}</p>
+    <footer class="identity-foot"><span>${place}</span><span>YOUR MEMORY</span></footer>`;
   if (!reduced() && matchMedia("(pointer: fine)").matches) {
     let frame = null;
     card.addEventListener("pointermove", (e) => {
@@ -907,7 +907,7 @@ function createIdentityCard({ title, message, name, campus, batch, photoUrl, med
         const r = card.getBoundingClientRect();
         const px = (e.clientX - r.left) / r.width - 0.5;
         const py = (e.clientY - r.top) / r.height - 0.5;
-        card.style.transform = \`rotateY(\${px * 9}deg) rotateX(\${-py * 9}deg) translateY(-4px)\`;
+        card.style.transform = `rotateY(${px * 9}deg) rotateX(${-py * 9}deg) translateY(-4px)`;
       });
     });
     card.addEventListener("pointerleave", () => {
@@ -925,23 +925,23 @@ function createRecognition({ name, role, department, campus, code, photoUrl, med
   el.setAttribute("aria-label", "Certificate of recognition");
   const media = photoUrl
     ? (mediaType === "video"
-      ? \`<video src="\${esc(photoUrl)}" controls playsinline muted preload="metadata" aria-label="Staff memory video"></video>\`
-      : \`<img src="\${esc(photoUrl)}" alt="Portrait" />\`)
+      ? `<video src="${esc(photoUrl)}" controls playsinline muted preload="metadata" aria-label="Staff memory video"></video>`
+      : `<img src="${esc(photoUrl)}" alt="Portrait" />`)
     : ART.portrait;
-  el.innerHTML = \`
+  el.innerHTML = `
     <div class="recognition-foil" aria-hidden="true"></div>
-    \${ART.crestSmall}
-    <div class="recognition-photo">\${media}</div>
+    ${ART.crestSmall}
+    <div class="recognition-photo">${media}</div>
     <p class="recognition-eyebrow">IN RECOGNITION OF</p>
-    <h2 class="recognition-name">\${esc(name)}</h2>
-    <p class="recognition-role">\${esc([role, department].filter(Boolean).join(" · "))}</p>
+    <h2 class="recognition-name">${esc(name)}</h2>
+    <p class="recognition-role">${esc([role, department].filter(Boolean).join(" · "))}</p>
     <div class="recognition-rule" aria-hidden="true"></div>
     <p class="recognition-copy">For the patience, the extra hours and the quiet belief in students that never appears on a timetable. UNVI 2K26 remembers the people who made it possible.</p>
     <footer class="recognition-foot">
-      <span>\${esc(campus)}</span>
-      <span>\${esc(code)}</span>
-      <span>\${BRAND.years}</span>
-    </footer>\`;
+      <span>${esc(campus)}</span>
+      <span>${esc(code)}</span>
+      <span>${BRAND.years}</span>
+    </footer>`;
   return el;
 }
 
