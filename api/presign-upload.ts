@@ -93,18 +93,14 @@ async function handle(request) {
   }
 
   let purpose = "";
-  let mediaType = "";
   if (kind === "portrait") {
     purpose = participant.participant_type === "Student" ? "portrait" : "staff_portrait";
-    mediaType = "photo";
   } else if (kind === "group") {
     purpose = "group";
-    mediaType = "photo";
   } else if (kind === "admin") {
     purpose = String(body.purpose || "");
     if (!["fest_photo", "fest_video", "staff_team"].includes(purpose)) return response({ error: "Unknown media purpose." }, 400);
     if (adminRole === "staff_coordinator" && purpose !== "staff_team") return response({ error: "Staff coordinators can only upload staff team media." }, 403);
-    mediaType = purpose === "fest_video" ? "video" : "photo";
   }
 
   if (kind === "admin") {
