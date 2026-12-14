@@ -761,7 +761,7 @@ function createPhotoPicker({ variant = "student", multiple = false } = {}) {
       const isVideo = f.type.startsWith("video/");
       return isVideo 
         ? `<video src="${url}" controls preload="metadata" playsinline style="max-height:280px;width:100%;object-fit:cover;border-radius:2px;margin-bottom:8px"></video>`
-        : `<img src="${url}" alt="Preview ${i + 1}" style="max-height:280px;width:100%;object-fit:cover;border-radius:2px;margin-bottom:8px" />`;
+        : `<img class="is-in" src="${url}" alt="Preview ${i + 1}" style="max-height:280px;width:100%;object-fit:cover;border-radius:2px;margin-bottom:8px" />`;
     }).join("");
     p.name.textContent = files.length === 1 ? `${files[0].name} · ${size(files[0].size)}` : `${files.length} files · ${size(files.reduce((n, f) => n + f.size, 0))}`;
     state("preview");
