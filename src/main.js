@@ -880,20 +880,24 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
 }
 
 /* ---------- IDENTITY CARD ---------- */
-function createIdentityCard({ title, message, name, campus, batch, code, photoUrl }) {
+function createIdentityCard({ title, message, name, campus, batch, photoUrl, mediaType }) {
   const card = document.createElement("article");
   card.className = "identity-card";
   card.setAttribute("aria-label", "Your memory identity card");
   const place = [campus, batch].filter(Boolean).map(esc).join(" · ");
-  card.innerHTML = `
+  const media = photoUrl
+    ? (mediaType === "video"
+      ? \`<video src="\${esc(photoUrl)}" controls playsinline muted preload="metadata" aria-label="Your memory video"></video>\`
+      : \`<img src="\${esc(photoUrl)}" alt="Your memory portrait" />\`)
+    : ART.star;
+  card.innerHTML = \`
     <div class="identity-foil" aria-hidden="true"></div>
     <header class="identity-head"><span>THE MEMORY CLUB</span><span>UNVI 2K26</span></header>
-    <div class="identity-photo">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" />` : ART.star}</div>
-    <p class="identity-title">${esc(title || "THE MEMORY MAKER")}</p>
-    <h2 class="identity-name">${esc(name || "You")}</h2>
-    <p class="identity-message">${esc(message || "You turned random moments into core memories.")}</p>
-    <footer class="identity-foot"><span>${place}</span><span class="identity-code">${esc(code || "")}</span></footer>`;
-
+    <div class="identity-photo">\${media}</div>
+    <p class="identity-title">\${esc(title || "THE MEMORY MAKER")}</p>
+    <h2 class="identity-name">\${esc(name || "You")}</h2>
+    <p class="identity-message">\${esc(message || "You turned random moments into core memories.")}</p>
+    <footer class="identity-foot"><span>\${place}</span><span>YOUR MEMORY</span></footer>\`;
   if (!reduced() && matchMedia("(pointer: fine)").matches) {
     let frame = null;
     card.addEventListener("pointermove", (e) => {
@@ -903,7 +907,7 @@ function createIdentityCard({ title, message, name, campus, batch, code, photoUr
         const r = card.getBoundingClientRect();
         const px = (e.clientX - r.left) / r.width - 0.5;
         const py = (e.clientY - r.top) / r.height - 0.5;
-        card.style.transform = `rotateY(${px * 9}deg) rotateX(${-py * 9}deg) translateY(-4px)`;
+        card.style.transform = \`rotateY(\${px * 9}deg) rotateX(\${-py * 9}deg) translateY(-4px)\`;
       });
     });
     card.addEventListener("pointerleave", () => {
@@ -915,24 +919,29 @@ function createIdentityCard({ title, message, name, campus, batch, code, photoUr
 }
 
 /* ---------- RECOGNITION CERTIFICATE ---------- */
-function createRecognition({ name, role, department, campus, code, photoUrl }) {
+function createRecognition({ name, role, department, campus, code, photoUrl, mediaType }) {
   const el = document.createElement("article");
   el.className = "recognition";
   el.setAttribute("aria-label", "Certificate of recognition");
-  el.innerHTML = `
+  const media = photoUrl
+    ? (mediaType === "video"
+      ? \`<video src="\${esc(photoUrl)}" controls playsinline muted preload="metadata" aria-label="Staff memory video"></video>\`
+      : \`<img src="\${esc(photoUrl)}" alt="Portrait" />\`)
+    : ART.portrait;
+  el.innerHTML = \`
     <div class="recognition-foil" aria-hidden="true"></div>
-    ${ART.crestSmall}
-    <div class="recognition-photo">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" />` : ART.portrait}</div>
+    \${ART.crestSmall}
+    <div class="recognition-photo">\${media}</div>
     <p class="recognition-eyebrow">IN RECOGNITION OF</p>
-    <h2 class="recognition-name">${esc(name)}</h2>
-    <p class="recognition-role">${esc([role, department].filter(Boolean).join(" · "))}</p>
+    <h2 class="recognition-name">\${esc(name)}</h2>
+    <p class="recognition-role">\${esc([role, department].filter(Boolean).join(" · "))}</p>
     <div class="recognition-rule" aria-hidden="true"></div>
     <p class="recognition-copy">For the patience, the extra hours and the quiet belief in students that never appears on a timetable. UNVI 2K26 remembers the people who made it possible.</p>
     <footer class="recognition-foot">
-      <span>${esc(campus)}</span>
-      <span>${esc(code)}</span>
-      <span>${BRAND.years}</span>
-    </footer>`;
+      <span>\${esc(campus)}</span>
+      <span>\${esc(code)}</span>
+      <span>\${BRAND.years}</span>
+    </footer>\`;
   return el;
 }
 
@@ -1287,8 +1296,8 @@ function renderStudentRegister(root) {
           </div>
         </section>
         <section class="form-section" id="sec-photo" hidden>
-          <div class="section-head"><span class="section-num">04</span><h2 class="section-title">Your photo</h2></div>
-          <p class="section-hint">Optional, but it's the part people remember. Photos stay private until the team reviews them.</p>
+          <div class="section-head"><span class="section-num">04</span><h2 class="section-title">Your photo or short video</h2></div>
+          <p class="section-hint">Optional. Add a photo or short video; it stays private until the team reviews it.</p>
           <div id="pickerSlot"></div>
           <div class="pass-actions" style="margin-top:20px">
             <button type="button" class="btn btn--ghost" id="backBtn4">← Back</button>
@@ -1619,7 +1628,7 @@ function renderStudentSuccess(root) {
       </div>
       <div class="card-stage" id="cardStage"></div>
       <div id="pouchSlot"></div>
-      <div class="card-toggle"><button type="button" class="link-btn" id="cardToggle" hidden>Take the card out again</button></div>
+      <div class="memory-card-open-slot"><button type="button" class="memory-card-open-link" id="cardToggle" hidden>Tap here to open your memory card</button><p class="memory-card-hint" data-memory-card-hint aria-live="polite"></p></div>
       ${passPanelHTML({ code: profile.participant_code, heading: "Your memory pass", blurb: "Your participant ID is public — share it so friends can link you in group photos. The secret token is private: it's the only key to your photo, your permissions and your deletion request." })}
       <p class="status-note reveal">${statusHTML}</p>
       <div class="next-grid reveal">
@@ -1633,19 +1642,34 @@ function renderStudentSuccess(root) {
     const card = createIdentityCard({
       title: profile.identity?.title, message: profile.identity?.message,
       name: profile.name, campus: profile.campus, batch: profile.batch,
-      code: profile.participant_code, photoUrl: portrait?.photo_url || null
+      photoUrl: portrait?.photo_url || null, mediaType: portrait?.media_type || "photo"
     });
     root.querySelector("#cardStage").appendChild(card);
     const pouch = createPouch();
     root.querySelector("#pouchSlot").appendChild(pouch.element);
 
     const toggle = root.querySelector("#cardToggle");
+    const cardHint = root.querySelector("[data-memory-card-hint]");
     let stowed = false;
-    playPouch({ card, pouch, onDone: () => { if (root.isConnected) { stowed = true; toggle.hidden = false; } } });
+    playPouch({ card, pouch, onDone: () => {
+      if (root.isConnected) {
+        stowed = true;
+        toggle.hidden = false;
+        toggle.textContent = "Tap here to open your memory card";
+        cardHint.textContent = "Your card is safely tucked away.";
+      }
+    } });
     toggle.addEventListener("click", () => {
       stowed = !stowed;
-      if (stowed) { card.classList.add("is-stowed"); pouch.close(); pouch.seal(); toggle.textContent = "Take the card out again"; }
-      else { pouch.unseal(); pouch.open(); card.classList.remove("is-stowed"); toggle.textContent = "Tuck the card back in"; }
+      if (stowed) {
+        card.classList.add("is-stowed"); pouch.close(); pouch.seal();
+        toggle.textContent = "Tap here to open your memory card";
+        cardHint.textContent = "Your card is safely tucked away.";
+      } else {
+        pouch.unseal(); pouch.open(); card.classList.remove("is-stowed");
+        toggle.textContent = "Tuck your memory card away";
+        cardHint.textContent = "Your memory card is open.";
+      }
     });
 
     wirePassPanel(root, {
@@ -1737,8 +1761,8 @@ function renderFacultyRegister(root) {
         </section>
 
         <section class="form-section" id="sec-portrait" hidden>
-          <div class="section-head"><span class="section-num">IV</span><h2 class="section-title">Portrait</h2></div>
-          <p class="section-hint">Optional. Reviewed by the team before it appears in the staff gallery.</p>
+          <div class="section-head"><span class="section-num">IV</span><h2 class="section-title">Portrait or short video</h2></div>
+          <p class="section-hint">Optional. Add a portrait or short video; the team reviews it before it appears publicly.</p>
           <div id="pickerSlot"></div>
           <div class="pass-actions" style="margin-top:20px">
             <button type="button" class="btn btn--ghost" id="backBtn4">← Back</button>
@@ -2043,7 +2067,7 @@ function renderFacultySuccess(root) {
 
     root.querySelector("#certSlot").appendChild(createRecognition({
       name: p.name, role: p.role, department: p.department,
-      campus: p.campus, code: p.participant_code, photoUrl: portrait?.photo_url || null
+      campus: p.campus, code: p.participant_code, photoUrl: portrait?.photo_url || null, mediaType: portrait?.media_type || "photo"
     }));
 
     wirePassPanel(root, {
@@ -3217,7 +3241,7 @@ function renderMemories(root) {
       <div class="mem-grid">
         <div>
           <figure class="mem-portrait">
-            <div class="mem-portrait-img">${portrait?.photo_url ? `<img src="${esc(portrait.photo_url)}" alt="Your portrait" />` : ART.star}</div>
+            <div class="mem-portrait-img">${portrait?.photo_url ? (portrait.media_type === "video" ? `<video src="${esc(portrait.photo_url)}" controls playsinline muted preload="metadata" aria-label="Your memory video"></video>` : `<img src="${esc(portrait.photo_url)}" alt="Your portrait" />`) : ART.star}</div>
             <strong>${esc(p.participant_code)}</strong>
             <span>Your shareable participant ID</span>
             ${badge}
@@ -3253,11 +3277,11 @@ function renderMemories(root) {
           </section>
 
           <section class="panel">
-            <h3>Your photo</h3>
-            <p>${portrait ? (portrait.moderation_status === "rejected" ? esc(portrait.rejection_reason || "The team asked for a different photo.") : "Replacing your photo sends the new one back for review.") : "No photo on file yet."}</p>
+            <h3>Your photo or video</h3>
+            <p>${portrait ? (portrait.moderation_status === "rejected" ? esc(portrait.rejection_reason || "The team asked for a different photo or video.") : "Replacing your media sends the new file back for review.") : "No photo or video on file yet."}</p>
             <div id="memPicker"></div>
             <div class="pass-actions" style="margin-top:14px">
-              <button class="btn btn--soft" id="uploadBtn" ${pendingDelete ? "disabled" : ""}>Upload this photo</button>
+              <button class="btn btn--soft" id="uploadBtn" ${pendingDelete ? "disabled" : ""}>Upload this photo or video</button>
               ${portrait ? `<button class="btn btn--danger" id="removePhoto">Remove my photo</button>` : ""}
             </div>
           </section>
@@ -3339,7 +3363,7 @@ function renderMemories(root) {
       } catch (err) {
         picker.setBusy(false);
         btn.disabled = false;
-        btn.textContent = "Upload this photo";
+        btn.textContent = "Upload this photo or video";
         toast(err.message, "error", 6000);
       }
     });
