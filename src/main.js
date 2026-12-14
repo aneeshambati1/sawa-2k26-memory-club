@@ -2718,9 +2718,7 @@ function renderGroups(root) {
       renderChips();
     }
   });
-  codeInput.addEventListener("blur", () => {
-    if (codeInput.value.trim()) addCurrentFriend();
-  });
+
 
   async function loadLists() {
     invitesEl.innerHTML = `<div class="loading-state" style="margin:16px auto"><span class="spinner spinner--dark"></span><p>Checking for invitations…</p></div>`;
@@ -2753,6 +2751,11 @@ function renderGroups(root) {
               <div class="memory-info">
                 <p>${esc(m.caption || "Group photo")}</p>
                 <span>${m.is_owner ? "Uploaded by you" : `By ${esc(m.uploaded_by)}`} · ${esc(fmtDate(m.created_at))}</span>
+                ${m.people?.length ? `<p class="photo-credit-line">In this photo · ${m.people.map((person) => {
+                  const value = String(person || "").trim();
+                  const handle = value.match(/^@([A-Za-z0-9._]{1,30})$/);
+                  return handle ? `<a href="https://www.instagram.com/${handle[1]}/" target="_blank" rel="noopener noreferrer">${esc(value)}</a>` : esc(value);
+                }).join(" · ")}</p>` : ""}
               </div>
             </button>`).join("")}</div>`
         : `<div class="empty-state empty-state--inline"><h2>No group memories yet</h2><p>Upload a group photo above, give it a name, and add friends by their participant IDs.</p></div>`;
@@ -2802,7 +2805,14 @@ function renderGroups(root) {
           <button class="link-btn" id="closeDetail">Close</button>
         </div>
         <div class="detail-layout">
-          <div class="detail-photo">${photo.photo_url ? `<img src="${esc(photo.photo_url)}" alt="${esc(photo.caption || "Group photo")}" />` : ""}</div>
+          <div class="detail-photo">
+            ${photo.photo_url ? `<img src="${esc(photo.photo_url)}" alt="${esc(photo.caption || "Group photo")}" />` : ""}
+            ${photo.people?.length ? `<p class="photo-credit-line">In this photo · ${photo.people.map((person) => {
+              const value = String(person || "").trim();
+              const handle = value.match(/^@([A-Za-z0-9._]{1,30})$/);
+              return handle ? `<a href="https://www.instagram.com/${handle[1]}/" target="_blank" rel="noopener noreferrer">${esc(value)}</a>` : esc(value);
+            }).join(" · ")}</p>` : ""}
+          </div>
           <div>
             <span class="pass-label">EVERYONE IN THIS PHOTO</span>
             <div class="member-list">
@@ -2812,7 +2822,7 @@ function renderGroups(root) {
                   <span class="dot dot--${esc(m.approval_status)}" title="${esc(m.approval_status)}"></span>
                 </div>`).join("")}
             </div>
-            ${photo.people?.length ? `<p class="photo-credit-line">Also pictured · ${photo.people.map((person) => { const value = String(person || "").trim(); const handle = value.match(/^@([A-Za-z0-9._]{1,30})$/); return handle ? `<a href="https://www.instagram.com/${handle[1]}/" target="_blank" rel="noopener noreferrer">${esc(value)}</a>` : esc(value); }).join(" · ")}</p>` : ""}
+
             ${photo.is_owner ? `
               <div class="field" style="margin-top:16px">
                 <label class="field-label" for="inviteCode">Invite someone else</label>
