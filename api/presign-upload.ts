@@ -123,7 +123,7 @@ async function handle(request) {
   }
   const replacedBytes = previousPortrait.reduce((total, row) => total + Number(row.size_bytes || 0), 0);
   const totalBytes = files.reduce((total, file) => total + Number(file?.size || 0), 0);
-  if (kind !== "admin" && Number(usage.bytes_used || 0) - replacedBytes + totalBytes > settings.participant_quota_bytes) {
+  if (kind === "portrait" && Number(usage.bytes_used || 0) - replacedBytes + totalBytes > settings.participant_quota_bytes) {
     return response({ error: "This upload would exceed your storage limit. Remove an older upload first." }, 413);
   }
 
