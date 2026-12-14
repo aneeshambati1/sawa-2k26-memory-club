@@ -1196,3 +1196,110 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 20px); }
   .words .word-inner { transform: none; }
   .tile-photo img { opacity: 1; transform: none; }
 }
+
+/* ---------- REGISTRATION REVIEW RESULT + KEEPSAKE CERTIFICATE ---------- */
+.registration-result-slot { margin-top: 22px; }
+.registration-result {
+  padding: clamp(18px, 3vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg, 18px);
+  background: var(--card);
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+}
+.registration-result.is-demo { border-style: dashed; }
+.registration-result-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.registration-result-kicker {
+  margin: 0 0 7px;
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+.registration-result-head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(25px, 4vw, 36px);
+  line-height: 1.1;
+}
+.registration-result-head p:not(.registration-result-kicker) {
+  margin: 9px 0 0;
+  max-width: 560px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.registration-result-mark {
+  display: grid;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 13px;
+}
+.registration-code-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md, 12px);
+  background: var(--surface);
+}
+.registration-code-panel > div { min-width: 0; }
+.registration-code {
+  display: block;
+  margin-top: 5px;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: clamp(18px, 3vw, 25px);
+  letter-spacing: .04em;
+  overflow-wrap: anywhere;
+}
+.registration-certificate-preview {
+  max-width: 760px;
+  margin: 22px auto 0;
+  overflow: hidden;
+  border: 1px solid #d7bd9a;
+  border-radius: 8px;
+  background: #eee3d5;
+  box-shadow: 0 12px 32px rgba(67, 56, 47, .10);
+}
+.registration-certificate-preview img { display: block; width: 100%; height: auto; }
+.registration-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+.registration-result-note,
+.registration-demo-warning {
+  margin: 14px 0 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.registration-demo-warning {
+  padding: 10px 12px;
+  border-left: 3px solid var(--warning, #b7835c);
+  background: var(--surface);
+}
+@media (max-width: 520px) {
+  .registration-code-panel { align-items: flex-start; flex-direction: column; }
+  .registration-result-mark { flex-basis: 38px; width: 38px; height: 38px; }
+  .registration-result-actions { align-items: stretch; flex-direction: column; }
+  .registration-result-actions .btn { width: 100%; justify-content: center; }
+}
