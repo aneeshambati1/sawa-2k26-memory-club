@@ -1967,18 +1967,17 @@ function renderGallery(root) {
   const shareSession = loadSession();
 
   root.innerHTML = `
-  <div class="page">
+  <div class="page gallery-page">
     <div class="page-head">
-      <p class="eyebrow reveal">THE GALLERIES</p>
-      <h1 class="page-title reveal">A thousand faces, <em>one wall.</em></h1>
-      <p class="page-sub reveal">Everyone here chose to be seen. Only approved photographs and explicit permissions appear — no phone numbers, no private details, ever.</p>
+      <p class="eyebrow reveal">THE MEMORY ALBUM</p>
+      <h1 class="page-title reveal">Your people. <em>Your place.</em></h1>
+      <p class="page-sub reveal">Start with your campus and batch, then explore the common album from all four campuses.</p>
     </div>
-    <section class="panel reveal" style="margin-top:0" id="shareMemoryPanel">
-      <h3>Share a memory with the club</h3>
-      <p>Send up to five photos or videos in one batch. Your files stay private until the team approves them. You can send another batch any time.</p>
-      ${shareSession ? `
-        <p class="section-hint">Switch on <strong>Common Gallery</strong> in My Memories before uploading. Instagram is optional. Photos can be up to 50 MB and videos up to 200 MB each.</p>
-        <p><a class="link-btn" href="#/memories">Manage my sharing permissions →</a></p>
+    ${shareSession ? `
+      <details class="panel gallery-share-card">
+        <summary><strong>Share a memory</strong><span> · Add photos or videos for review</span></summary>
+        <p class="section-hint">Up to five files per batch. Your uploads stay private until the team approves them. Common Gallery permission must be enabled in My Memories.</p>
+        <p><a class="link-btn" href="#/memories">Manage sharing permissions →</a></p>
         <form id="shareMemoryForm" novalidate>
           <div id="shareMemoryPicker"></div>
           <div class="field" style="margin-top:14px">
@@ -1988,22 +1987,43 @@ function renderGallery(root) {
           <p class="form-error" id="shareMemoryError" role="alert"></p>
           <button class="btn btn--soft" type="submit" id="shareMemorySubmit">Send to review</button>
         </form>
-      ` : `
-        <p>Community uploads use a participant pass to prevent anonymous spam and keep permissions attached to the uploader.</p>
-        <div class="pass-actions">
-          <a class="btn btn--soft" href="#/memories">Open My Memories</a>
-          <a class="btn btn--ghost" href="#/student">Register</a>
-        </div>
-      `}
+      </details>
+    ` : `
+      <section class="gallery-share-card gallery-share-card--quiet">
+        <div><strong>Have a memory to add?</strong><p>Open your private shelf to share photos and videos with the club.</p></div>
+        <div class="pass-actions"><a class="btn btn--soft" href="#/memories">Open My Memories</a><a class="link-btn" href="#/student">Register</a></div>
+      </section>
+    `}
+    <section class="gallery-explore">
+      <div class="section-head"><span class="section-num">01</span><h2 class="section-title">Find your section</h2></div>
+      <div class="gallery-choice-grid">
+        <button type="button" class="gallery-choice is-selected" data-tab="common">
+          <span class="gallery-choice-kicker">PEOPLE</span><strong>Students</strong><span>People who opted into the directory.</span>
+        </button>
+        <button type="button" class="gallery-choice" data-tab="staff">
+          <span class="gallery-choice-kicker">PEOPLE</span><strong>Faculty &amp; staff</strong><span>Meet the team across campuses.</span>
+        </button>
+        <button type="button" class="gallery-choice" data-tab="campus">
+          <span class="gallery-choice-kicker">PLACES</span><strong>Campus memories</strong><span>Photos from your campus.</span>
+        </button>
+        <button type="button" class="gallery-choice" data-tab="batch">
+          <span class="gallery-choice-kicker">YOUR BATCH</span><strong>Batch memories</strong><span>Find familiar faces and moments.</span>
+        </button>
+      </div>
+      <div class="filter-bar gallery-filters" id="filters"></div>
+      <div class="gallery-quick-links" aria-label="More galleries">
+        <button class="chip" data-tab="gallery">Community uploads</button>
+        <button class="chip" data-tab="fest_photos">Fest photos</button>
+        <button class="chip" data-tab="fest_videos">Fest videos</button>
+        <button class="chip" data-tab="staff_team">Staff teams</button>
+      </div>
     </section>
-    <div class="tab-bar" id="tabs">
-      ${GALLERY_TABS.map((t) => `<button class="chip${t.key === "common" ? " is-active" : ""}" data-tab="${t.key}">${t.label}</button>`).join("")}
-    </div>
-    <div class="filter-bar" id="filters"></div>
-    <p class="gallery-count" id="count"></p>
-    <div id="grid"></div>
-    <div class="load-more"><button class="btn btn--primary" id="more" hidden>Load more</button></div>
-    <div id="stateSlot"></div>
+    <section class="gallery-wall">
+      <div class="gallery-wall-head"><div><p class="eyebrow">02 / OPEN ALBUM</p><h2 id="galleryHeading">The Common Gallery</h2></div><p class="gallery-count" id="count"></p></div>
+      <div id="grid"></div>
+      <div class="load-more"><button class="btn btn--primary" id="more" hidden>Load more</button></div>
+      <div id="stateSlot"></div>
+    </section>
   </div>`;
 
   const grid = root.querySelector("#grid");
@@ -2011,6 +2031,7 @@ function renderGallery(root) {
   const moreBtn = root.querySelector("#more");
   const stateSlot = root.querySelector("#stateSlot");
   const countEl = root.querySelector("#count");
+  const heading = root.querySelector("#galleryHeading");
   let sharePicker = null;
 
   if (shareSession) {
@@ -2022,29 +2043,21 @@ function renderGallery(root) {
       const submit = root.querySelector("#shareMemorySubmit");
       errorEl.textContent = "";
       const files = sharePicker.getFiles();
-      if (!files.length) {
-        errorEl.textContent = "Choose at least one photo or video first.";
-        return;
-      }
+      if (!files.length) { errorEl.textContent = "Choose at least one photo or video first."; return; }
       const activeSession = loadSession();
-      if (!activeSession) {
-        errorEl.textContent = "Your participant pass is unavailable. Open My Memories and enter your pass again.";
-        return;
-      }
+      if (!activeSession) { errorEl.textContent = "Your participant pass is unavailable. Open My Memories and enter your pass again."; return; }
       const count = files.length;
       submit.disabled = true;
       submit.textContent = "Sending to review…";
       sharePicker.setBusy(true);
       try {
         const result = await api.uploadGalleryBatch({
-          code: activeSession.code,
-          token: activeSession.token,
-          files,
+          code: activeSession.code, token: activeSession.token, files,
           caption: root.querySelector("#shareMemoryCaption").value.trim()
         });
         sharePicker.clear();
         root.querySelector("#shareMemoryCaption").value = "";
-        toast(result.message || `${count} ${count === 1 ? "file" : "files"} sent for review. They appear after approval.`, "success", 5000);
+        toast(result.message || `${count} ${count === 1 ? "file" : "files"} sent for review.`, "success", 4500);
       } catch (err) {
         errorEl.textContent = err.message;
         toast(err.message, "error", 5000);
@@ -2057,35 +2070,27 @@ function renderGallery(root) {
   }
 
   const isPeople = () => tab === "common" || tab === "staff";
-
   function renderFilters() {
-    const needsCampus = tab === "campus";
+    const needsCampus = ["campus","common","staff"].includes(tab);
     const needsBatch = tab === "batch";
     filters.innerHTML = `
-      ${needsBatch ? "" : `<select class="select" id="campusSel">${opts(CAMPUSES, needsCampus ? "Choose a campus" : "All campuses")}</select>`}
-      ${needsBatch ? `<select class="select" id="batchSel">${opts(ALL_BATCHES, "Choose a batch")}</select>` : ""}`;
+      ${needsCampus ? `<select class="select" id="campusSel">${opts(CAMPUSES, tab === "campus" ? "Choose your campus" : "All campuses")}</select>` : ""}
+      ${needsBatch ? `<select class="select" id="batchSel">${opts(ALL_BATCHES, "Choose your batch")}</select>` : ""}`;
     const cs = filters.querySelector("#campusSel");
-    if (cs) {
-      cs.value = campus;
-      cs.addEventListener("change", () => { campus = cs.value; load(true); });
-    }
+    if (cs) { cs.value = campus; cs.addEventListener("change", () => { campus = cs.value; load(true); }); }
     const bs = filters.querySelector("#batchSel");
-    if (bs) {
-      bs.value = batch;
-      bs.addEventListener("change", () => { batch = bs.value; load(true); });
-    }
+    if (bs) { bs.value = batch; bs.addEventListener("change", () => { batch = bs.value; load(true); }); }
+    stateSlot.innerHTML = "";
   }
 
   function personTile(item) {
     const meta = [item.campus, item.batch || item.role].filter(Boolean).map(esc).join(" · ");
     return `
       <figure class="tile" data-media-id="${esc(item.media_id || "")}">
-        <span class="tile-tape" aria-hidden="true"></span>
         <div class="tile-photo"><img src="${esc(item.photo_url)}" alt="${esc(item.name)}" loading="lazy" decoding="async" /></div>
         <figcaption>
-          <p class="tile-name">${esc(item.name)}</p>
-          <p class="tile-meta">${meta}</p>
-          ${item.instagram ? `<a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">${ART.ig}@${esc(item.instagram)}</a>` : ""}
+          <p class="tile-name">${esc(item.name)}</p><p class="tile-meta">${meta}</p>
+          ${item.instagram ? `<a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">@${esc(item.instagram)}</a>` : ""}
         </figcaption>
       </figure>`;
   }
@@ -2095,8 +2100,6 @@ function renderGallery(root) {
     const frame = item.media_type === "video"
       ? `<video src="${esc(item.media_url)}" controls preload="metadata" playsinline></video>`
       : `<img src="${esc(item.media_url)}" alt="${esc(item.caption || "Fest photograph")}" loading="lazy" decoding="async" />`;
-    const likeCount = item.like_count || 0;
-    const liked = item.liked || false;
     return `
       <figure class="media-tile" data-media-id="${esc(item.media_id)}">
         <div class="media-frame">${frame}</div>
@@ -2104,12 +2107,8 @@ function renderGallery(root) {
           ${item.caption ? `<p>${esc(item.caption)}</p>` : ""}
           <span>${meta}</span>
           <div class="media-actions">
-            <button class="link-btn like-btn${liked ? " is-liked" : ""}" data-act="like">
-              ${ART.heart} <span class="like-count">${likeCount}</span>
-            </button>
-            <button class="link-btn report-btn" data-act="report">
-              ${ART.flag}
-            </button>
+            <button class="link-btn like-btn${item.liked ? " is-liked" : ""}" data-act="like">${ART.heart}<span class="like-count">${item.like_count || 0}</span></button>
+            <button class="link-btn report-btn" data-act="report">${ART.flag}</button>
           </div>
         </figcaption>
       </figure>`;
@@ -2117,29 +2116,13 @@ function renderGallery(root) {
 
   async function load(reset) {
     if (loading) return;
-    if (tab === "campus" && !campus) {
-      grid.innerHTML = ""; grid.className = ""; countEl.textContent = ""; moreBtn.hidden = true;
-      stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>Choose a campus</h2><p>Pick one of the four campuses above to open its gallery.</p></div>`;
-      return;
-    }
-    if (tab === "batch" && !batch) {
-      grid.innerHTML = ""; grid.className = ""; countEl.textContent = ""; moreBtn.hidden = true;
-      stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>Choose a batch</h2><p>Select a batch above to see photographs tagged to it.</p></div>`;
-      return;
-    }
-
+    if (tab === "campus" && !campus) return showChooseState("Choose a campus","Pick Benz Circle, HT Line, Novotel or Edupugallu.");
+    if (tab === "batch" && !batch) return showChooseState("Choose your batch","Select the batch you belong to to open its memory wall.");
     loading = true;
     moreBtn.hidden = true;
     stateSlot.innerHTML = "";
-    if (reset) {
-      offset = 0;
-      grid.className = isPeople() ? "scrapbook" : "media-grid";
-      grid.innerHTML = Array.from({ length: 6 }, (_, i) =>
-        isPeople()
-          ? `<div class="skeleton" style="height:${[300, 360, 280, 340][i % 4]}px"></div>`
-          : `<div class="skeleton" style="height:260px;margin:0"></div>`).join("");
-    } else moreBtn.textContent = "Loading…";
-
+    if (reset) { offset = 0; grid.className = isPeople() ? "scrapbook" : "media-grid"; grid.innerHTML = `<div class="skeleton" style="height:280px"></div>`.repeat(6); }
+    else moreBtn.textContent = "Loading…";
     try {
       const params = { type: tab, limit: 24, offset, visitor_key: visitorKey };
       if (campus && tab !== "batch") params.campus = campus;
@@ -2148,7 +2131,6 @@ function renderGallery(root) {
       if (!alive || !root.isConnected) return;
       const items = data.items || [];
       if (reset) grid.innerHTML = "";
-
       if (items.length) {
         const wrap = document.createElement("div");
         wrap.innerHTML = items.map(isPeople() ? personTile : mediaTile).join("");
@@ -2157,77 +2139,65 @@ function renderGallery(root) {
         offset += items.length;
       }
       const exhausted = items.length < 24;
-      countEl.textContent = offset > 0 ? `${offset} ${offset === 1 ? "entry" : "entries"} shown` : "";
-
-      if (offset === 0) {
-        const label = GALLERY_TABS.find((t) => t.key === tab)?.label || "gallery";
-        grid.innerHTML = "";
-        stateSlot.innerHTML = `<div class="empty-state empty-state--inline">
-          <h2>Nothing here yet</h2>
-          <p>${esc(label)} fills up as people register, opt in and have their photographs approved. Check back soon.</p>
-          <a class="btn btn--primary" href="#/student">Join the club</a>
-        </div>`;
-      } else if (!exhausted) {
-        moreBtn.hidden = false;
-        moreBtn.textContent = "Load more";
-      }
+      countEl.textContent = offset ? `${offset} ${offset === 1 ? "entry" : "entries"}` : "";
+      if (!offset) {
+        const title = GALLERY_TABS.find((item) => item.key === tab)?.label || "Gallery";
+        stateSlot.innerHTML = `<div class="gallery-empty"><h3>No approved memories yet</h3><p>${esc(title)} will appear here as uploads are approved.</p></div>`;
+      } else if (!exhausted) { moreBtn.hidden = false; moreBtn.textContent = "Load more"; }
     } catch (err) {
       if (!alive || !root.isConnected) return;
       grid.innerHTML = "";
-      stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>This gallery couldn't open</h2><p>${esc(err.message)}</p><button class="btn btn--primary" id="retry">Try again</button></div>`;
+      stateSlot.innerHTML = `<div class="gallery-empty"><h3>Couldn't load this section</h3><p>${esc(err.message)}</p><button class="btn btn--primary" id="retry">Try again</button></div>`;
       stateSlot.querySelector("#retry")?.addEventListener("click", () => load(true));
     } finally { loading = false; }
   }
 
-  grid.addEventListener("click", async (e) => {
-    const likeBtn = e.target.closest(".like-btn");
-    const reportBtn = e.target.closest(".report-btn");
+  function showChooseState(title, message) {
+    grid.innerHTML = ""; grid.className = ""; countEl.textContent = ""; moreBtn.hidden = true;
+    stateSlot.innerHTML = `<div class="gallery-empty"><h3>${esc(title)}</h3><p>${esc(message)}</p></div>`;
+  }
+
+  grid.addEventListener("click", async (event) => {
+    const likeBtn = event.target.closest(".like-btn");
+    const reportBtn = event.target.closest(".report-btn");
     if (likeBtn) {
-      const tile = likeBtn.closest("[data-media-id]");
-      const mediaId = tile.dataset.mediaId;
-      const isLiked = likeBtn.classList.contains("is-liked");
+      const mediaId = likeBtn.closest("[data-media-id]").dataset.mediaId;
+      const wasLiked = likeBtn.classList.contains("is-liked");
       likeBtn.disabled = true;
       try {
-        const res = isLiked ? await api.unlike(mediaId, visitorKey) : await api.like(mediaId, visitorKey);
-        const countEl = likeBtn.querySelector(".like-count");
-        if (countEl) countEl.textContent = String(res.like_count);
-        likeBtn.classList.toggle("is-liked", res.liked);
-      } catch (err) {
-        toast(err.message, "error", 4000);
-      } finally {
-        likeBtn.disabled = false;
-      }
+        const result = wasLiked ? await api.unlike(mediaId, visitorKey) : await api.like(mediaId, visitorKey);
+        likeBtn.querySelector(".like-count").textContent = String(result.like_count);
+        likeBtn.classList.toggle("is-liked", result.liked);
+      } catch (err) { toast(err.message, "error", 4000); }
+      finally { likeBtn.disabled = false; }
     }
     if (reportBtn) {
-      const tile = reportBtn.closest("[data-media-id]");
-      const mediaId = tile.dataset.mediaId;
+      const mediaId = reportBtn.closest("[data-media-id]").dataset.mediaId;
       const reason = prompt("Why are you reporting this? (inappropriate, not_me, no_consent, spam, other)");
       if (!reason) return;
       const details = prompt("Additional details (optional):") || null;
       reportBtn.disabled = true;
-      try {
-        await api.report({ media_id: mediaId, reason, details, visitor_key: visitorKey });
-        toast("Report sent. The team will review this.", "success", 4000);
-      } catch (err) {
-        toast(err.message, "error", 5000);
-      } finally {
-        reportBtn.disabled = false;
-      }
+      try { await api.report({ media_id: mediaId, reason, details, visitor_key: visitorKey }); toast("Report sent for review.", "success", 3500); }
+      catch (err) { toast(err.message, "error", 5000); }
+      finally { reportBtn.disabled = false; }
     }
   });
 
-  root.querySelector("#tabs").addEventListener("click", (e) => {
-    const chip = e.target.closest("[data-tab]");
-    if (!chip || loading) return;
-    root.querySelectorAll("[data-tab]").forEach((c) => c.classList.remove("is-active"));
-    chip.classList.add("is-active");
-    tab = chip.dataset.tab;
+  root.querySelector("#tabs").addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-tab]");
+    if (!btn || loading) return;
+    root.querySelectorAll("[data-tab]").forEach((el) => el.classList.remove("is-selected"));
+    btn.classList.add("is-selected");
+    tab = btn.dataset.tab;
+    campus = "";
+    batch = "";
+    heading.textContent = GALLERY_TABS.find((item) => item.key === tab)?.label || "Memory album";
     renderFilters();
     load(true);
   });
-
   moreBtn.addEventListener("click", () => load(false));
   renderFilters();
+  heading.textContent = "The Common Gallery";
   load(true);
   initReveals(root);
   return () => { alive = false; if (sharePicker) sharePicker.destroy(); };
