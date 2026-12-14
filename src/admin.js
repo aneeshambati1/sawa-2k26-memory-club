@@ -18,9 +18,11 @@ const SECTIONS = [
   { key: "overview", label: "Overview", roles: ALL_ROLES },
   { key: "registrations", label: "Registrations", roles: ["super_admin", "registration_admin"] },
   { key: "photos", label: "Photo desk", roles: ["super_admin", "photo_moderator", "gallery_manager", "staff_coordinator"] },
+  { key: "reports", label: "Reports", roles: ["super_admin", "photo_moderator", "gallery_manager"] },
   { key: "groups", label: "Group photos", roles: ["super_admin", "photo_moderator", "gallery_manager"] },
   { key: "notes", label: "Staff notes", roles: ["super_admin", "staff_coordinator", "gallery_manager"] },
   { key: "deletions", label: "Deletions", roles: ["super_admin", "registration_admin"] },
+  { key: "storage", label: "Storage & limits", roles: ["super_admin", "registration_admin", "gallery_manager"] },
   { key: "publish", label: "Publish", roles: ["super_admin", "gallery_manager", "staff_coordinator"] },
   { key: "team", label: "Team", roles: ["super_admin"] },
   { key: "audit", label: "Audit", roles: ["super_admin"] }
@@ -171,9 +173,11 @@ export function createAdminPage(deps) {
       if (active === "overview") return sectionOverview(w);
       if (active === "registrations") return sectionRegistrations(w);
       if (active === "photos") return sectionPhotos(w);
+      if (active === "reports") return sectionReports(w);
       if (active === "groups") return sectionGroups(w);
       if (active === "notes") return sectionNotes(w);
       if (active === "deletions") return sectionDeletions(w);
+      if (active === "storage") return sectionStorage(w);
       if (active === "publish") return sectionPublish(w);
       if (active === "team") return sectionTeam(w);
       if (active === "audit") return sectionAudit(w);
@@ -344,7 +348,7 @@ export function createAdminPage(deps) {
       w.querySelector("#histBtn").addEventListener("click", async () => {
         const out = w.querySelector("#histOut");
         const code = w.querySelector("#histCode").value.trim().toUpperCase();
-        if (!/^SAWA-[A-HJ-NP-Z2-9]{6}$/.test(code)) { out.innerHTML = `<p class="error-text">IDs look like SAWA-7K29P.</p>`; return; }
+        if (!/^SAWA-(?:[A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/.test(code)) { out.innerHTML = `<p class="error-text">IDs look like SAWA-260001 or SAWA-7K29P.</p>`; return; }
         out.innerHTML = loading("Reading consent history…");
         try {
           const data = await call("consent_history", { participant_code: code });
@@ -648,6 +652,216 @@ export function createAdminPage(deps) {
           btn.textContent = "Publish to the gallery";
         }
       });
+    }
+
+    /* ---------- REPORTS ---------- */
+    async function sectionReports(w) {
+      w.innerHTML = head("Reports", "Review reports submitted against gallery media. Removing an item hides it from every gallery.") + `
+        <div class="admin-filters">
+          <select class="select" id="reportStatus">
+            <option value="open">Open reports</option>
+            <option value="reviewing">Under review</option>
+            <option value="resolved">Resolved</option>
+            <option value="dismissed">Dismissed</option>
+          </select>
+          <button class="btn btn--soft btn--sm" id="refreshReports">Refresh</button>
+        </div>
+        <div id="reportRows"></div>`;
+
+      const out = w.querySelector("#reportRows");
+      const statusSelect = w.querySelector("#reportStatus");
+
+      async function load() {
+        out.innerHTML = loading("Loading reports…");
+        try {
+          const data = await call("reports", { status: statusSelect.value });
+          if (!alive || !out.isConnected) return;
+          const items = data.items || [];
+          if (!items.length) {
+            out.innerHTML = empty("No reports in this queue", "Reported gallery items will appear here.");
+            return;
+          }
+          out.innerHTML = `<div class="queue">${items.map((item) => `
+            <article class="review-card" data-report-id="${esc(item.report_id)}">
+              <div class="review-photo">
+                ${item.preview_url
+                  ? (item.media_type === "video"
+                    ? `<video controls preload="metadata" src="${esc(item.preview_url)}"></video>`
+                    : `<img src="${esc(item.preview_url)}" alt="Reported gallery submission" loading="lazy" />`)
+                  : `<span class="field-help">${item.already_removed ? "Media already removed" : "Preview unavailable"}</span>`}
+              </div>
+              <div class="review-side">
+                <strong>${esc(item.participant_name || "Institution upload")}</strong>
+                <span>${esc(item.participant_code || "No participant ID")} · ${esc(item.purpose || "media")}</span>
+                <span class="badge badge--pending">Reason: ${esc(String(item.reason || "").replace(/_/g, " "))}</span>
+                ${item.caption ? `<p class="review-caption">${esc(item.caption)}</p>` : ""}
+                ${item.details ? `<p class="review-caption">${esc(item.details)}</p>` : ""}
+                <span class="review-date">Reported ${esc(fmtDate(item.created_at))}</span>
+                <input class="input report-resolution" placeholder="Resolution note (optional)" maxlength="300" />
+                <div class="pass-actions">
+                  <button class="btn btn--danger btn--sm" data-report-decision="remove" ${item.already_removed ? "disabled" : ""}>Remove media</button>
+                  <button class="btn btn--soft btn--sm" data-report-decision="dismiss">Dismiss report</button>
+                </div>
+              </div>
+            </article>`).join("")}</div>`;
+        } catch (err) {
+          if (!alive || !out.isConnected) return;
+          out.innerHTML = failure(err.message, "retryReports");
+          out.querySelector("#retryReports")?.addEventListener("click", load);
+        }
+      }
+
+      statusSelect.addEventListener("change", load);
+      w.querySelector("#refreshReports").addEventListener("click", load);
+      out.addEventListener("click", async (event) => {
+        const btn = event.target.closest("[data-report-decision]");
+        if (!btn) return;
+        if (btn.dataset.reportDecision === "remove" && btn.dataset.confirm !== "yes") {
+          btn.dataset.confirm = "yes";
+          btn.textContent = "Tap again to remove";
+          setTimeout(() => {
+            if (btn.isConnected) {
+              btn.dataset.confirm = "";
+              btn.textContent = "Remove media";
+            }
+          }, 4000);
+          return;
+        }
+        const card = btn.closest("[data-report-id]");
+        const resolution = card.querySelector(".report-resolution").value.trim();
+        btn.disabled = true;
+        btn.textContent = "Saving…";
+        try {
+          await call("resolve_report", {
+            report_id: card.dataset.reportId,
+            decision: btn.dataset.reportDecision,
+            resolution: resolution || null
+          });
+          toast(btn.dataset.reportDecision === "remove" ? "Media removed and reports resolved." : "Report dismissed.", "success", 3500);
+          await load();
+        } catch (err) {
+          btn.disabled = false;
+          btn.dataset.confirm = "";
+          btn.textContent = btn.dataset.reportDecision === "remove" ? "Remove media" : "Dismiss report";
+          toast(err.message, "error", 5000);
+        }
+      });
+      await load();
+    }
+
+    /* ---------- STORAGE & UPLOAD LIMITS ---------- */
+    async function sectionStorage(w) {
+      w.innerHTML = head("Storage & limits", "See participant upload usage and the limits applied to new uploads.") + loading("Reading storage usage…");
+      try {
+        const [usageData, settingsData] = await Promise.all([
+          call("storage_overview"),
+          call("upload_settings")
+        ]);
+        if (!alive || !w.isConnected) return;
+        const totals = usageData.totals || {};
+        const settings = settingsData.settings || {};
+        const items = usageData.items || [];
+        const fmtBytes = (value) => {
+          const bytes = Math.max(0, Number(value) || 0);
+          if (bytes < 1024) return bytes + " B";
+          const units = ["KB", "MB", "GB", "TB"];
+          let amount = bytes / 1024;
+          let unit = 0;
+          while (amount >= 1024 && unit < units.length - 1) {
+            amount /= 1024;
+            unit++;
+          }
+          return amount.toFixed(amount >= 10 ? 1 : 2) + " " + units[unit];
+        };
+        const allowedTypes = (name, available, current) =>
+          available.map(([value, label]) => `<label class="consent-item"><input type="checkbox" name="${name}" value="${value}" ${current.includes(value) ? "checked" : ""} /><span class="consent-copy">${label}</span></label>`).join("");
+        const photoTypes = [["image/jpeg", "JPG"], ["image/png", "PNG"], ["image/webp", "WebP"]];
+        const videoTypes = [["video/mp4", "MP4"], ["video/webm", "WebM"], ["video/quicktime", "MOV"]];
+        const editable = role === "super_admin";
+        w.innerHTML = head("Storage & limits", "Participant usage is shown for the 100 highest-usage accounts returned by this view.") + `
+          <div class="stat-grid">
+            <article class="stat"><strong>${fmtBytes(totals.bytes_used)}</strong><span>Combined storage · displayed accounts</span></article>
+            <article class="stat"><strong>${Number(totals.file_count || 0)}</strong><span>Files · displayed accounts</span></article>
+            <article class="stat"><strong>${fmtBytes(usageData.quota_bytes)}</strong><span>Quota per participant</span></article>
+          </div>
+          <section class="panel" style="margin-top:18px">
+            <h3>Upload limits</h3>
+            <p>${editable ? "Only the Super Admin can change these settings." : "These settings are read-only for your role."}</p>
+            <div class="field-row">
+              <div class="field"><label class="field-label" for="storagePhotoMb">Maximum photo size (MB)</label><input class="input" id="storagePhotoMb" type="number" min="1" max="200" step="1" value="${Math.round(Number(settings.max_photo_bytes || 52428800) / 1048576)}" ${editable ? "" : "disabled"} /></div>
+              <div class="field"><label class="field-label" for="storageVideoMb">Maximum video size (MB)</label><input class="input" id="storageVideoMb" type="number" min="1" max="200" step="1" value="${Math.round(Number(settings.max_video_bytes || 209715200) / 1048576)}" ${editable ? "" : "disabled"} /></div>
+            </div>
+            <div class="field-row">
+              <div class="field"><label class="field-label" for="storageBatch">Files per batch</label><input class="input" id="storageBatch" type="number" min="1" max="10" step="1" value="${Number(settings.max_files_per_batch || 5)}" ${editable ? "" : "disabled"} /></div>
+              <div class="field"><label class="field-label" for="storageDuration">Maximum video duration (seconds)</label><input class="input" id="storageDuration" type="number" min="5" max="3600" step="1" value="${Number(settings.max_video_seconds || 180)}" ${editable ? "" : "disabled"} /></div>
+            </div>
+            <div class="field"><label class="field-label" for="storageQuota">Storage quota per participant (GB)</label><input class="input" id="storageQuota" type="number" min="1" max="20" step="0.5" value="${(Number(settings.participant_quota_bytes || 1073741824) / 1073741824).toFixed(1)}" ${editable ? "" : "disabled"} /></div>
+            <div class="field-row">
+              <div class="field"><span class="field-label">Allowed photo formats</span>${allowedTypes("photoTypes", photoTypes, settings.allowed_photo_types || [])}</div>
+              <div class="field"><span class="field-label">Allowed video formats</span>${allowedTypes("videoTypes", videoTypes, settings.allowed_video_types || [])}</div>
+            </div>
+            ${editable ? `<p class="form-error" id="storageError" role="alert"></p><button class="btn btn--soft" id="saveStorage">Save upload limits</button>` : ""}
+          </section>
+          <section class="panel">
+            <h3>Participant usage</h3>
+            <p>Showing up to 100 accounts, highest usage first. Empty accounts are not listed.</p>
+            ${items.length ? `<div class="queue">${items.map((item) => `
+              <article class="admin-row">
+                <div class="admin-row-main"><strong>${esc(item.participant_name || "Participant")}</strong><span class="admin-code">${esc(item.participant_code || "")} · ${esc(item.campus || "")}</span></div>
+                <div class="admin-row-meta"><span>${esc(item.participant_type || "")}</span><span>${fmtBytes(item.bytes_used)} / ${fmtBytes(item.quota_bytes)}</span><span>${Number(item.file_count || 0)} files</span><span>${Number(item.percent || 0)}% used</span></div>
+              </article>`).join("")}</div>` : empty("No participant uploads yet", "Storage usage appears after a participant uploads a photo or gallery file.")}
+          </section>`;
+
+        if (editable) {
+          w.querySelector("#saveStorage").addEventListener("click", async (event) => {
+            const btn = event.currentTarget;
+            const errorEl = w.querySelector("#storageError");
+            errorEl.textContent = "";
+            const number = (id) => Number(w.querySelector("#" + id).value);
+            const photoMb = number("storagePhotoMb");
+            const videoMb = number("storageVideoMb");
+            const quotaGb = number("storageQuota");
+            const maxFiles = number("storageBatch");
+            const duration = number("storageDuration");
+            const chosenPhotos = Array.from(w.querySelectorAll('input[name="photoTypes"]:checked')).map((input) => input.value);
+            const chosenVideos = Array.from(w.querySelectorAll('input[name="videoTypes"]:checked')).map((input) => input.value);
+            if (![photoMb, videoMb, quotaGb, maxFiles, duration].every(Number.isFinite) ||
+                photoMb < 1 || photoMb > 200 || videoMb < 1 || videoMb > 200 ||
+                quotaGb < 1 || quotaGb > 20 || maxFiles < 1 || maxFiles > 10 ||
+                duration < 5 || duration > 3600) {
+              errorEl.textContent = "Check the size, quota, file-count and duration values.";
+              return;
+            }
+            if (!chosenPhotos.length || !chosenVideos.length) {
+              errorEl.textContent = "Keep at least one photo format and one video format enabled.";
+              return;
+            }
+            btn.disabled = true;
+            btn.textContent = "Saving…";
+            try {
+              await call("update_upload_settings", {
+                max_photo_bytes: Math.round(photoMb * 1048576),
+                max_video_bytes: Math.round(videoMb * 1048576),
+                max_files_per_batch: Math.round(maxFiles),
+                max_video_seconds: Math.round(duration),
+                participant_quota_bytes: Math.round(quotaGb * 1073741824),
+                allowed_photo_types: chosenPhotos,
+                allowed_video_types: chosenVideos
+              });
+              toast("Upload limits saved.", "success", 3000);
+              await sectionStorage(w);
+            } catch (err) {
+              errorEl.textContent = err.message;
+              btn.disabled = false;
+              btn.textContent = "Save upload limits";
+            }
+          });
+        }
+      } catch (err) {
+        if (!alive || !w.isConnected) return;
+        w.innerHTML = head("Storage & limits", "") + failure(err.message, "retryStorage");
+        w.querySelector("#retryStorage")?.addEventListener("click", () => sectionStorage(w));
+      }
     }
 
     /* ---------- TEAM ---------- */
