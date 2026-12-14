@@ -1121,7 +1121,7 @@ function renderWelcome(root) {
   api.stats().then((s) => {
     if (!el.isConnected) return;
     if (s && s.total > 0) {
-      el.innerHTML = `<strong id="statsCount">0</strong>&nbsp;memories already inside`;
+      el.innerHTML = `<strong id="statsCount">0</strong>&nbsp;people in the club`;
       countUp(root.querySelector("#statsCount"), s.total);
     } else if (s) el.textContent = "The album is open — be the first memory.";
     else el.textContent = "The album opens soon.";
@@ -1988,7 +1988,7 @@ const GALLERY_TABS = [
 ];
 
 function renderGallery(root) {
-  let tab = "common";
+  let tab = "gallery";
   let campus = "";
   let batch = "";
   let level = "";
@@ -2002,10 +2002,15 @@ function renderGallery(root) {
 
   root.innerHTML = `
   <div class="page gallery-page">
-    <div class="page-head">
-      <p class="eyebrow reveal">THE MEMORY ALBUM</p>
-      <h1 class="page-title reveal">Your people. <em>Your place.</em></h1>
-      <p class="page-sub reveal">Start with your campus and batch, then explore the common album from all four campuses.</p>
+    <div class="gallery-topbar">
+      <div>
+        <p class="eyebrow reveal">THE MEMORY ALBUM</p>
+        <h1 class="page-title reveal">Top <em>Gallery</em></h1>
+        <p class="page-sub reveal">A little window into the moments shared across our campuses.</p>
+      </div>
+      <button type="button" class="gallery-filter-toggle" id="filterToggle" aria-expanded="false" aria-controls="filters">
+        <span aria-hidden="true">☷</span> Filters <span class="gallery-filter-count" id="filterCount" hidden></span>
+      </button>
     </div>
     ${shareSession ? `
       <details class="panel gallery-share-card">
@@ -2029,32 +2034,15 @@ function renderGallery(root) {
         <div class="pass-actions"><a class="btn btn--soft" href="#/memories">Open My Memories</a><a class="link-btn" href="#/student">Register</a></div>
       </section>
     `}
-    <section class="gallery-explore">
-      <div class="section-head"><span class="section-num">01</span><h2 class="section-title">Find your section</h2></div>
-      <div class="gallery-choice-grid">
-        <button type="button" class="gallery-choice is-selected" data-tab="common">
-          <span class="gallery-choice-kicker">PEOPLE</span><strong>Students</strong><span>People who opted into the directory.</span>
-        </button>
-        <button type="button" class="gallery-choice" data-tab="staff">
-          <span class="gallery-choice-kicker">PEOPLE</span><strong>Faculty &amp; staff</strong><span>Meet the team across campuses.</span>
-        </button>
-        <button type="button" class="gallery-choice" data-tab="campus">
-          <span class="gallery-choice-kicker">PLACES</span><strong>Campus memories</strong><span>Photos from your campus.</span>
-        </button>
-        <button type="button" class="gallery-choice" data-tab="batch">
-          <span class="gallery-choice-kicker">YOUR BATCH</span><strong>Batch memories</strong><span>Find familiar faces and moments.</span>
-        </button>
-      </div>
-      <div class="filter-bar gallery-filters" id="filters"></div>
-      <div class="gallery-quick-links" aria-label="More galleries">
-        <button class="chip" data-tab="gallery">Community uploads</button>
-        <button class="chip" data-tab="fest_photos">Fest photos</button>
-        <button class="chip" data-tab="fest_videos">Fest videos</button>
-        <button class="chip" data-tab="staff_team">Staff teams</button>
+    <section class="gallery-filter-panel" id="filters" hidden aria-label="Gallery filters">
+      <div class="gallery-filter-grid" id="galleryFilterGrid"></div>
+      <div class="gallery-filter-footer">
+        <span>Choose a collection, then narrow it by campus or student details.</span>
+        <button type="button" class="link-btn" id="clearFilters">Clear filters</button>
       </div>
     </section>
     <section class="gallery-wall">
-      <div class="gallery-wall-head"><div><p class="eyebrow">02 / OPEN ALBUM</p><h2 id="galleryHeading">The Common Gallery</h2></div><p class="gallery-count" id="count"></p></div>
+      <div class="gallery-wall-head"><div><p class="eyebrow">THE OPEN ALBUM</p><h2 id="galleryHeading">Community uploads</h2></div><p class="gallery-count" id="count"></p></div>
       <div id="grid"></div>
       <div class="load-more"><button class="btn btn--primary" id="more" hidden>Load more</button></div>
       <div id="stateSlot"></div>
@@ -2067,7 +2055,14 @@ function renderGallery(root) {
   const stateSlot = root.querySelector("#stateSlot");
   const countEl = root.querySelector("#count");
   const heading = root.querySelector("#galleryHeading");
+  const filterToggle = root.querySelector("#filterToggle");
   let sharePicker = null;
+  filterToggle?.addEventListener("click", () => {
+    filters.hidden = !filters.hidden;
+    filterToggle.setAttribute("aria-expanded", String(!filters.hidden));
+    filterToggle.classList.toggle("is-open", !filters.hidden);
+  });
+
 
   if (shareSession) {
     sharePicker = createPhotoPicker({ multiple: true });
@@ -2105,24 +2100,86 @@ function renderGallery(root) {
   }
 
   const isPeople = () => tab === "common" || tab === "staff";
+
+  function updateFilterBadge() {
+    const badge = root.querySelector("#filterCount");
+    if (!badge) return;
+    const activeCount = [campus, level, stream, batch].filter(Boolean).length;
+    badge.hidden = activeCount === 0;
+    badge.textContent = activeCount ? String(activeCount) : "";
+  }
+
   function renderFilters() {
-    const needsCampus = ["campus","common","staff"].includes(tab);
-    const needsBatch = tab === "batch";
-    const isStudentDirectory = tab === "common";
-    filters.innerHTML = `
-      ${needsCampus ? `<select class="select" id="campusSel">${opts(CAMPUSES, tab === "campus" ? "Choose a campus" : "All campuses")}</select>` : ""}
-      ${isStudentDirectory ? `<select class="select" id="levelSel">${opts(["Junior","Senior","Long Term"], "All categories")}</select>
-      <select class="select" id="streamSel">${opts(["MPC","BiPC"], "All streams")}</select>
-      <select class="select" id="batchSel">${opts(ALL_BATCHES, "All batches")}</select>` : ""}
-      ${needsBatch ? `<select class="select" id="batchSel">${opts(ALL_BATCHES, "Choose your batch")}</select>` : ""}`;
-    const cs = filters.querySelector("#campusSel");
-    if (cs) { cs.value = campus; cs.addEventListener("change", () => { campus = cs.value; load(true); }); }
-    const ls = filters.querySelector("#levelSel");
-    if (ls) { ls.value = level; ls.addEventListener("change", () => { level = ls.value; load(true); }); }
-    const ss = filters.querySelector("#streamSel");
-    if (ss) { ss.value = stream; ss.addEventListener("change", () => { stream = ss.value; load(true); }); }
-    const bs = filters.querySelector("#batchSel");
-    if (bs) { bs.value = batch; bs.addEventListener("change", () => { batch = bs.value; load(true); }); }
+    const filterGrid = filters.querySelector("#galleryFilterGrid");
+    filterGrid.replaceChildren();
+
+    const addSelect = (labelText, id, choices, selected, placeholder, disabled, onChange) => {
+      const field = document.createElement("label");
+      field.className = "gallery-filter-field";
+
+      const label = document.createElement("span");
+      label.textContent = labelText;
+
+      const select = document.createElement("select");
+      select.className = "select";
+      select.id = id;
+      select.disabled = disabled;
+      if (placeholder !== null) select.add(new Option(placeholder, ""));
+      choices.forEach(([value, title]) => select.add(new Option(title, value)));
+      select.value = selected || "";
+      select.addEventListener("change", () => onChange(select.value));
+
+      field.append(label, select);
+      filterGrid.appendChild(field);
+    };
+
+    addSelect("Collection", "collectionSel",
+      GALLERY_TABS.map((item) => [item.key, item.label]), tab, null, false, (value) => {
+        tab = value;
+        if (tab !== "common") { level = ""; stream = ""; }
+        if (!["common", "batch"].includes(tab)) batch = "";
+        campus = "";
+        heading.textContent = GALLERY_TABS.find((item) => item.key === tab)?.label || "Top Gallery";
+        renderFilters();
+        load(true);
+      });
+
+    addSelect("Campus", "campusSel", CAMPUSES.map((name) => [name, name]), campus,
+      tab === "campus" ? "Choose a campus" : "All campuses", false, (value) => {
+        campus = value;
+        load(true);
+      });
+
+    addSelect("Category", "levelSel",
+      ["Junior", "Senior", "Long Term"].map((name) => [name, name]),
+      level, "All categories", tab !== "common", (value) => {
+        level = value;
+        load(true);
+      });
+
+    addSelect("Stream", "streamSel", ["MPC", "BiPC"].map((name) => [name, name]),
+      stream, "All streams", tab !== "common", (value) => {
+        stream = value;
+        load(true);
+      });
+
+    addSelect("Batch", "batchSel", ALL_BATCHES.map((name) => [name, name]),
+      batch, tab === "batch" ? "Choose a batch" : "All batches",
+      !["common", "batch"].includes(tab), (value) => {
+        batch = value;
+        load(true);
+      });
+
+    root.querySelector("#clearFilters")?.addEventListener("click", () => {
+      campus = "";
+      batch = "";
+      level = "";
+      stream = "";
+      renderFilters();
+      load(true);
+    });
+
+    updateFilterBadge();
     stateSlot.innerHTML = "";
   }
 
@@ -2139,7 +2196,7 @@ function renderGallery(root) {
   }
 
   function mediaTile(item) {
-    const meta = [item.campus, item.batch, fmtDate(item.created_at)].filter(Boolean).map(esc).join(" · ");
+    const meta = [item.campus, item.batch || fmtDate(item.created_at)].filter(Boolean).map(esc).join(" · ");
     const frame = item.media_type === "video"
       ? `<video src="${esc(item.media_url)}" controls preload="metadata" playsinline></video>`
       : `<img src="${esc(item.media_url)}" alt="${esc(item.caption || "Fest photograph")}" loading="lazy" decoding="async" />`;
@@ -2147,7 +2204,8 @@ function renderGallery(root) {
       <figure class="media-tile" data-media-id="${esc(item.media_id)}">
         <div class="media-frame">${frame}</div>
         <figcaption class="media-cap">
-          ${item.caption ? `<p>${esc(item.caption)}</p>` : ""}
+          <p class="gallery-card-name">${esc(item.contributor_name || "UNVI team")}</p>
+          ${item.caption ? `<p class="gallery-card-caption">${esc(item.caption)}</p>` : ""}
           <span>${meta}</span>
           <div class="media-actions">
             <button class="link-btn like-btn${item.liked ? " is-liked" : ""}" data-act="like">${ART.heart}<span class="like-count">${item.like_count || 0}</span></button>
@@ -2164,11 +2222,11 @@ function renderGallery(root) {
     loading = true;
     moreBtn.hidden = true;
     stateSlot.innerHTML = "";
-    if (reset) { offset = 0; visibleCount = 0; grid.className = isPeople() ? "scrapbook" : "media-grid"; grid.innerHTML = `<div class="skeleton" style="height:280px"></div>`.repeat(6); }
+    if (reset) { offset = 0; visibleCount = 0; grid.className = "gallery-cards-grid"; grid.innerHTML = `<div class="skeleton" style="height:280px"></div>`.repeat(6); }
     else moreBtn.textContent = "Loading…";
     try {
-      const params = { type: tab, limit: 24, offset, visitor_key: visitorKey };
-      if (campus && tab !== "batch") params.campus = campus;
+      const params = { type: tab, limit: 6, offset, visitor_key: visitorKey };
+      if (campus) params.campus = campus;
       if (tab === "common") {
         if (level) params.level = level;
         if (stream) params.stream = stream;
@@ -2188,7 +2246,7 @@ function renderGallery(root) {
       visibleCount += items.length;
       const nextOffset = Number(data.next_offset);
       offset = Number.isFinite(nextOffset) && nextOffset >= offset ? nextOffset : offset + items.length;
-      const hasMore = typeof data.has_more === "boolean" ? data.has_more : items.length === 24;
+      const hasMore = typeof data.has_more === "boolean" ? data.has_more : items.length === 6;
       countEl.textContent = visibleCount ? `${visibleCount} ${visibleCount === 1 ? "entry" : "entries"}` : "";
       if (!visibleCount && !hasMore) {
         const title = GALLERY_TABS.find((item) => item.key === tab)?.label || "Gallery";
@@ -2236,23 +2294,9 @@ function renderGallery(root) {
     }
   });
 
-  root.addEventListener("click", (event) => {
-    const btn = event.target.closest("[data-tab]");
-    if (!btn || loading) return;
-    root.querySelectorAll("[data-tab]").forEach((el) => el.classList.remove("is-selected"));
-    btn.classList.add("is-selected");
-    tab = btn.dataset.tab;
-    campus = "";
-    batch = "";
-    level = "";
-    stream = "";
-    heading.textContent = GALLERY_TABS.find((item) => item.key === tab)?.label || "Memory album";
-    renderFilters();
-    load(true);
-  });
   moreBtn.addEventListener("click", () => load(false));
   renderFilters();
-  heading.textContent = "The Common Gallery";
+  heading.textContent = "Community uploads";
   load(true);
   initReveals(root);
   return () => { alive = false; if (sharePicker) sharePicker.destroy(); };
