@@ -41,16 +41,16 @@ const COHORTS = {
   "Long Term": { MPC: ["MPC Long Term"], BiPC: ["Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"] }
 };
 const ALL_BATCHES = ["NRG", "Mains", "Advanced", "MPC Long Term", "Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"];
-const CODE_RE = /^SAWA-[A-HJ-NP-Z2-9]{6}$/;
+const CODE_RE = /^SAWA-(?:[A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
 const TOKEN_RE = /^sawa_mt_[A-Za-z0-9_-]{32}$/;
-const PHONE_RE = /^\+?[0-9\s\-()]{7,20}$/;
 
 const STUDENT_SECTIONS = [
   { id: "sec-you", label: "You" },
   { id: "sec-batch", label: "Your batch" },
   { id: "sec-contact", label: "Optional bits" },
   { id: "sec-photo", label: "Your photo" },
-  { id: "sec-consent", label: "Permissions" }
+  { id: "sec-consent", label: "Permissions" },
+  { id: "sec-review", label: "Review" }
 ];
 
 /* ---------- UTILITIES ---------- */
@@ -511,6 +511,7 @@ function createPhotoPicker({ variant = "student" } = {}) {
     p.camera.value = "";
     state("empty");
     p.err.textContent = "";
+    root.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
   p.device.addEventListener("change", (e) => pick(e.target.files?.[0]));
@@ -929,33 +930,22 @@ function renderStudentRegister(root) {
             <select class="select" id="f-campus" name="campus">${opts(CAMPUSES, "Choose your campus")}</select>
             <p class="error-text" data-error="campus"></p>
           </div>
-          <div class="field">
+          <div class="field" data-field="under_18">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="under_18" id="f-under18" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>I'm under 18</strong>
-              <p>If this is you, we need a parent or guardian's name and permission before you can join. It's a legal requirement, and it protects you.</p></span>
+              <p>We don't need a parent's name or contact details. We'll ask you to confirm that any permission required for your participation has been obtained.</p></span>
             </label>
           </div>
           <div class="guardian-box" id="guardianBox" hidden>
-            <h4>Parent / guardian permission</h4>
-            <p>Ask a parent or guardian to read this and confirm. We only use their details to verify permission for your participation.</p>
-            <div class="field" data-field="guardian_name">
-              <label class="field-label" for="f-gname">Parent / guardian name</label>
-              <input class="input" id="f-gname" name="guardian_name" maxlength="80" placeholder="Their full name" />
-              <p class="error-text" data-error="guardian_name"></p>
-            </div>
-            <div class="field" data-field="guardian_phone">
-              <label class="field-label" for="f-gphone">Their phone <span>(optional)</span></label>
-              <input class="input" id="f-gphone" name="guardian_phone" type="tel" maxlength="20" placeholder="Only if we need to verify" />
-              <p class="error-text" data-error="guardian_phone"></p>
-            </div>
-            <div class="field" data-field="guardian_consent">
+            <h4>Permission confirmation</h4>
+            <div class="field" data-field="minor_permission_confirmed">
               <label class="consent-item">
-                <span class="switch"><input type="checkbox" name="guardian_consent" /><span class="switch-track"></span></span>
-                <span class="consent-copy"><strong>My parent / guardian agrees</strong>
-                <p>They allow me to join The Memory Club and share the details on this form.</p></span>
+                <span class="switch"><input type="checkbox" name="minor_permission_confirmed" id="f-minor-permission" /><span class="switch-track"></span></span>
+                <span class="consent-copy"><strong>Permission has been arranged</strong>
+                <p>I confirm that any parent or guardian permission required for me to participate has been obtained.</p></span>
               </label>
-              <p class="error-text" data-error="guardian_consent"></p>
+              <p class="error-text" data-error="minor_permission_confirmed"></p>
             </div>
           </div>
         </section>
@@ -981,20 +971,12 @@ function renderStudentRegister(root) {
           </div>
         </section>
         <section class="form-section" id="sec-contact">
-          <div class="section-head"><span class="section-num">03</span><h2 class="section-title">The optional bits</h2></div>
-          <p class="section-hint">Leave these blank if you'd rather not. Your phone number is never shown publicly — ever.</p>
-          <div class="field-row">
-            <div class="field" data-field="phone">
-              <label class="field-label" for="f-phone">Phone <span>(optional)</span></label>
-              <input class="input" id="f-phone" name="phone" type="tel" maxlength="20" autocomplete="tel" placeholder="Only for fest updates" />
-              <p class="error-text" data-error="phone"></p>
-            </div>
-            <div class="field" data-field="instagram">
-              <label class="field-label" for="f-instagram">Instagram <span>(optional)</span></label>
-              <input class="input" id="f-instagram" name="instagram" maxlength="30" placeholder="@yourusername" />
-              <p class="error-text" data-error="instagram"></p>
-              <p class="field-help">Needed only if you want to appear in the Common Gallery.</p>
-            </div>
+          <div class="section-head"><span class="section-num">03</span><h2 class="section-title">The optional bit</h2></div>
+          <p class="section-hint">Your Instagram is optional. It is only shown publicly when you separately allow social-media attribution.</p>
+          <div class="field" data-field="instagram">
+            <label class="field-label" for="f-instagram">Instagram <span>(optional)</span></label>
+            <input class="input" id="f-instagram" name="instagram" maxlength="30" placeholder="@yourusername" />
+            <p class="error-text" data-error="instagram"></p>
           </div>
         </section>
         <section class="form-section" id="sec-photo">
@@ -1004,28 +986,43 @@ function renderStudentRegister(root) {
         </section>
         <section class="form-section" id="sec-consent">
           <div class="section-head"><span class="section-num">05</span><h2 class="section-title">Your permissions</h2></div>
-          <p class="section-hint">Every switch is off by default. You can change any of them later from My Memories.</p>
+          <p class="section-hint">Every choice is optional and off by default. You can change these later from My Memories.</p>
           <div class="consent-list">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_gallery" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>Use my photo in fest galleries</strong><p>The team may include my approved photo in campus, batch and fest collections.</p></span>
+              <span class="consent-copy"><strong>Use my approved photo in fest galleries</strong><p>The team may include an approved photo in campus, batch and fest collections.</p></span>
             </label>
             <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="f-common" disabled /><span class="switch-track"></span></span>
+              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="f-common" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Show me in the Common Gallery</strong>
-              <p>Students from all four campuses will see my approved photo, name, campus, batch and a clickable link to my Instagram profile.</p>
-              <p class="consent-note" id="commonNote">Add your Instagram username above to turn this on.</p></span>
+              <p>After photo approval, my photo, name, campus and batch may appear in the Common Gallery. Instagram is a separate choice below.</p>
+              <p class="consent-note" id="commonNote">This is separate from social-media attribution.</p></span>
             </label>
             <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="consent_contact" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>Contact me on the phone number I gave</strong><p>Only for SAWA 2K26 coordination. Never published, never shared.</p></span>
+              <span class="switch"><input type="checkbox" name="consent_group" /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Allow me to be linked in group photos</strong><p>Other participants may invite my participant ID to a group photo. It is shown to me for approval before it becomes part of my memories.</p></span>
+            </label>
+            <label class="consent-item">
+              <span class="switch"><input type="checkbox" name="consent_social" id="f-social" disabled /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Allow Instagram attribution</strong>
+              <p>The team may include my Instagram username when sharing approved fest photos publicly.</p>
+              <p class="consent-note" id="socialNote">Add an Instagram username to enable this separate choice.</p></span>
             </label>
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_directory" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>List me in the opt-in participant directory</strong><p>Name, campus and batch only — so batchmates can look you up.</p></span>
             </label>
           </div>
-          <p class="privacy-strip">Your phone number and private IDs never appear anywhere public. You can withdraw any permission, remove your photo, or request full deletion at any time.</p>
+          <p class="privacy-strip">We do not collect participant contact numbers or guardian identity details. Private IDs and secret tokens are never displayed publicly.</p>
+        </section>
+        <section class="form-section" id="sec-review">
+          <div class="section-head"><span class="section-num">06</span><h2 class="section-title">Review your details</h2></div>
+          <p class="section-hint">Take one last look. Nothing is published just because you register.</p>
+          <div id="reviewSummary" class="review-summary"></div>
+          <div class="review-issued-note">
+            <strong>Your SAWA ID and certificate come next.</strong>
+            <p>After your registration is successfully saved, we'll create your unique participant ID and show you a copy button and a downloadable Memory Club certificate.</p>
+          </div>
         </section>
         <div class="submit-bar">
           <p class="form-error" id="formError" role="alert"></p>
@@ -1050,6 +1047,8 @@ function renderStudentRegister(root) {
   const igInput = root.querySelector("#f-instagram");
   const commonSwitch = root.querySelector("#f-common");
   const commonNote = root.querySelector("#commonNote");
+  const socialSwitch = root.querySelector("#f-social");
+  const socialNote = root.querySelector("#socialNote");
 
   const picker = createPhotoPicker();
   root.querySelector("#pickerSlot").appendChild(picker.element);
@@ -1068,15 +1067,43 @@ function renderStudentRegister(root) {
   });
   under18.addEventListener("change", () => { guardianBox.hidden = !under18.checked; h.syncSwitches(); });
 
-  function refreshCommon() {
+  function refreshConsents() {
     const has = igInput.value.trim().replace(/^@/, "").length > 0;
-    commonSwitch.disabled = !has;
-    if (!has) commonSwitch.checked = false;
-    commonNote.textContent = has ? "Your Instagram will be clickable in the gallery. You can turn this off any time." : "Add your Instagram username above to turn this on.";
+    commonSwitch.disabled = false;
+    commonNote.textContent = "Common Gallery visibility does not require an Instagram link.";
+    socialSwitch.disabled = !has;
+    if (!has) socialSwitch.checked = false;
+    socialNote.textContent = has
+      ? "Your Instagram may be included with approved fest photos if you keep this enabled."
+      : "Add an Instagram username to enable this separate choice.";
     h.syncSwitches();
   }
-  igInput.addEventListener("input", refreshCommon);
-  refreshCommon();
+  igInput.addEventListener("input", refreshConsents);
+  refreshConsents();
+
+  function buildReview() {
+    const d = new FormData(form);
+    const category = [d.get("level"), d.get("stream"), d.get("cohort")].filter(Boolean).join(" · ");
+    const rows = [
+      ["Name", d.get("name") || "Not entered"],
+      ["Campus", d.get("campus") || "Not selected"],
+      ["Category / batch", category || "Not selected"],
+      ["Instagram", d.get("instagram") ? "@" + String(d.get("instagram")).replace(/^@/, "") : "Not provided"],
+      ["Photo", picker.getFile() ? "Selected — will be reviewed privately" : "Not added"],
+      ["Fest gallery", d.get("consent_gallery") === "on" ? "Allowed" : "Off"],
+      ["Common Gallery", d.get("consent_common_gallery") === "on" ? "Opted in (photo approval still required)" : "Off"],
+      ["Group photos", d.get("consent_group") === "on" ? "Allowed" : "Off"],
+      ["Instagram attribution", d.get("consent_social") === "on" ? "Allowed" : "Off"],
+      ["Participant directory", d.get("consent_directory") === "on" ? "Opted in" : "Off"],
+      ...(d.get("under_18") === "on" ? [["Under 18 permission", d.get("minor_permission_confirmed") === "on" ? "Confirmed" : "Not confirmed"]] : [])
+    ];
+    root.querySelector("#reviewSummary").innerHTML = rows.map(([label, value]) =>
+      '<div class="review-summary-row"><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong></div>'
+    ).join("");
+  }
+  form.addEventListener("input", buildReview);
+  form.addEventListener("change", buildReview);
+  buildReview();
 
   const io = railObserver(root, STUDENT_SECTIONS);
 
@@ -1094,16 +1121,14 @@ function renderStudentRegister(root) {
       level: orNull(d.get("level")),
       stream: orNull(d.get("stream")),
       cohort: orNull(d.get("cohort")),
-      phone: orNull(d.get("phone")),
       instagram: orNull(d.get("instagram")),
       consent_gallery: d.get("consent_gallery") === "on",
-      consent_contact: d.get("consent_contact") === "on",
       consent_directory: d.get("consent_directory") === "on",
       consent_common_gallery: d.get("consent_common_gallery") === "on",
+      consent_group: d.get("consent_group") === "on",
+      consent_social: d.get("consent_social") === "on",
       under_18: under,
-      guardian_name: under ? orNull(d.get("guardian_name")) : null,
-      guardian_phone: under ? orNull(d.get("guardian_phone")) : null,
-      guardian_consent: under ? d.get("guardian_consent") === "on" : false,
+      minor_permission_confirmed: under ? d.get("minor_permission_confirmed") === "on" : false,
       website: String(d.get("website") || ""),
       form_seconds: Math.round((Date.now() - mountedAt) / 1000)
     };
@@ -1115,14 +1140,9 @@ function renderStudentRegister(root) {
     if (!p.level) errors.push(["level", "Choose Junior, Senior or Long Term."]);
     if (!p.stream) errors.push(["stream", "Choose MPC or BiPC."]);
     if (!p.cohort || !allowed.includes(p.cohort)) errors.push(["cohort", "Choose the batch that matches your category and stream."]);
-    if (p.phone && !PHONE_RE.test(p.phone)) errors.push(["phone", "That phone number doesn't look right."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
-    if (p.consent_common_gallery && !p.instagram) errors.push(["instagram", "The Common Gallery needs your Instagram username."]);
-    if (under) {
-      if (!p.guardian_name) errors.push(["guardian_name", "We need a parent or guardian's name."]);
-      if (!p.guardian_consent) errors.push(["guardian_consent", "Please have your parent or guardian confirm."]);
-      if (p.guardian_phone && !PHONE_RE.test(p.guardian_phone)) errors.push(["guardian_phone", "That guardian phone number doesn't look right."]);
-    }
+    if (p.consent_social && !p.instagram) errors.push(["instagram", "Add an Instagram username or turn off social-media attribution."]);
+    if (under && !p.minor_permission_confirmed) errors.push(["minor_permission_confirmed", "Confirm that any required permission has been obtained."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "A few things need fixing before we can seal this.";
@@ -1130,7 +1150,8 @@ function renderStudentRegister(root) {
       return;
     }
 
-    h.busy(submitBtn, submitLabel, true, "Sealing your registration…", "Make this memory official");
+    buildReview();
+    h.busy(submitBtn, submitLabel, true, "Saving your registration…", "Make this memory official");
     let result;
     try { result = await api.register(p); }
     catch (err) {
@@ -1140,6 +1161,11 @@ function renderStudentRegister(root) {
       return;
     }
 
+    if (!result || result.success !== true || !CODE_RE.test(String(result.participant_code || "")) || !TOKEN_RE.test(String(result.manage_token || ""))) {
+      h.busy(submitBtn, submitLabel, false, "", "Make this memory official");
+      h.formError.textContent = "The server did not confirm a saved registration. Your participant ID has not been issued; please try again.";
+      return;
+    }
     saveSession(result.participant_code, result.manage_token);
     const file = picker.getFile();
     if (file) {
@@ -1315,19 +1341,12 @@ function renderFacultyRegister(root) {
         </section>
 
         <section class="form-section" id="sec-contact">
-          <div class="section-head"><span class="section-num">II</span><h2 class="section-title">Contact</h2></div>
-          <p class="section-hint">Both optional. A phone number is never published under any circumstance.</p>
-          <div class="field-row">
-            <div class="field" data-field="phone">
-              <label class="field-label" for="s-phone">Phone <span>(optional)</span></label>
-              <input class="input" id="s-phone" name="phone" type="tel" maxlength="20" placeholder="For coordination only" />
-              <p class="error-text" data-error="phone"></p>
-            </div>
-            <div class="field" data-field="instagram">
-              <label class="field-label" for="s-ig">Instagram <span>(optional)</span></label>
-              <input class="input" id="s-ig" name="instagram" maxlength="30" placeholder="@yourusername" />
-              <p class="error-text" data-error="instagram"></p>
-            </div>
+          <div class="section-head"><span class="section-num">II</span><h2 class="section-title">Optional profile</h2></div>
+          <p class="section-hint">Instagram is optional and only displayed where you separately permit attribution.</p>
+          <div class="field" data-field="instagram">
+            <label class="field-label" for="s-ig">Instagram <span>(optional)</span></label>
+            <input class="input" id="s-ig" name="instagram" maxlength="30" placeholder="@yourusername" />
+            <p class="error-text" data-error="instagram"></p>
           </div>
         </section>
 
@@ -1338,34 +1357,41 @@ function renderFacultyRegister(root) {
         </section>
 
         <section class="form-section" id="sec-visibility">
-          <div class="section-head"><span class="section-num">IV</span><h2 class="section-title">Visibility</h2></div>
-          <p class="section-hint">All off by default. You may change these later from My Memories.</p>
+          <div class="section-head"><span class="section-num">V</span><h2 class="section-title">Visibility</h2></div>
+          <p class="section-hint">All choices are off by default. You may change them later from My Memories.</p>
           <div class="consent-list">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_directory" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>Allow students to find me on the appreciation wall</strong>
-              <p>Shows your name, role and campus so students can address a note of thanks to you. Notes are moderated before publication.</p></span>
+              <span class="consent-copy"><strong>Allow students to find me on the appreciation wall</strong><p>Shows your name, role and campus. Notes are moderated before publication.</p></span>
             </label>
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_gallery" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>Use my photograph in staff and team galleries</strong>
-              <p>Approved photographs may appear in staff team collections and campus galleries.</p></span>
+              <span class="consent-copy"><strong>Use my approved photograph in staff and team galleries</strong><p>Approved photographs may appear in staff team collections and campus galleries.</p></span>
             </label>
             <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="s-common" disabled /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>Include me in the public staff gallery with my Instagram</strong>
-              <p>Displays your approved portrait, name, role, campus and a link to your Instagram profile.</p>
-              <p class="consent-note" id="commonNote">Add an Instagram username above to enable this.</p></span>
+              <span class="switch"><input type="checkbox" name="consent_common_gallery" id="s-common" /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Include me in the public staff gallery</strong><p>After photo approval, my photo, name, role and campus may appear in the staff gallery. Instagram is separate.</p><p class="consent-note" id="commonNote">This is separate from social-media attribution.</p></span>
             </label>
             <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="consent_contact" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>The team may contact me by phone</strong>
-              <p>For SAWA 2K26 coordination only. Never published or shared.</p></span>
+              <span class="switch"><input type="checkbox" name="consent_group" /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Allow me to be linked in group photographs</strong><p>Other participants may invite your participant ID to a group photo, which you can approve or decline.</p></span>
+            </label>
+            <label class="consent-item">
+              <span class="switch"><input type="checkbox" name="consent_social" id="s-social" disabled /><span class="switch-track"></span></span>
+              <span class="consent-copy"><strong>Allow Instagram attribution</strong><p>The team may include your Instagram username with approved fest photographs.</p><p class="consent-note" id="socialNote">Add an Instagram username to enable this separate choice.</p></span>
             </label>
           </div>
-          <p class="privacy-strip">Your record is kept separate from student records. You can withdraw any permission or request complete erasure at any time from My Memories.</p>
+          <p class="privacy-strip">We do not collect staff contact numbers. Private IDs and secret tokens are never displayed publicly.</p>
         </section>
-
+        <section class="form-section" id="sec-review">
+          <div class="section-head"><span class="section-num">VI</span><h2 class="section-title">Review your details</h2></div>
+          <p class="section-hint">Please check your record before sending it to the club.</p>
+          <div id="reviewSummary" class="review-summary"></div>
+          <div class="review-issued-note">
+            <strong>Your SAWA ID and certificate come next.</strong>
+            <p>After your record is successfully saved, we'll create your unique participant ID and show you a copy button and a downloadable keepsake certificate.</p>
+          </div>
+        </section>
         <div class="submit-bar">
           <p class="form-error" id="formError" role="alert"></p>
           <button class="btn-submit" type="submit" id="submitBtn" ${configured ? "" : "disabled"}><span id="submitLabel">Record my place in the club</span></button>
@@ -1382,19 +1408,48 @@ function renderFacultyRegister(root) {
   const igInput = root.querySelector("#s-ig");
   const commonSwitch = root.querySelector("#s-common");
   const commonNote = root.querySelector("#commonNote");
+  const socialSwitch = root.querySelector("#s-social");
+  const socialNote = root.querySelector("#socialNote");
 
   const picker = createPhotoPicker({ variant: "faculty" });
   root.querySelector("#pickerSlot").appendChild(picker.element);
 
-  function refreshCommon() {
+  function refreshConsents() {
     const has = igInput.value.trim().replace(/^@/, "").length > 0;
-    commonSwitch.disabled = !has;
-    if (!has) commonSwitch.checked = false;
-    commonNote.textContent = has ? "Your Instagram will be linked from the staff gallery." : "Add an Instagram username above to enable this.";
+    commonSwitch.disabled = false;
+    commonNote.textContent = "Staff gallery visibility does not require an Instagram link.";
+    socialSwitch.disabled = !has;
+    if (!has) socialSwitch.checked = false;
+    socialNote.textContent = has
+      ? "Your Instagram may be included with approved staff photographs if you keep this enabled."
+      : "Add an Instagram username to enable this separate choice.";
     h.syncSwitches();
   }
-  igInput.addEventListener("input", refreshCommon);
-  refreshCommon();
+  igInput.addEventListener("input", refreshConsents);
+  refreshConsents();
+
+  function buildReview() {
+    const d = new FormData(form);
+    const rows = [
+      ["Name", d.get("name") || "Not entered"],
+      ["Campus", d.get("campus") || "Not selected"],
+      ["Role", d.get("role") || "Not selected"],
+      ["Department", d.get("department") || "Not provided"],
+      ["Instagram", d.get("instagram") ? "@" + String(d.get("instagram")).replace(/^@/, "") : "Not provided"],
+      ["Portrait", picker.getFile() ? "Selected — will be reviewed privately" : "Not added"],
+      ["Appreciation wall", d.get("consent_directory") === "on" ? "Opted in" : "Off"],
+      ["Staff galleries", d.get("consent_gallery") === "on" ? "Allowed" : "Off"],
+      ["Public staff gallery", d.get("consent_common_gallery") === "on" ? "Opted in (photo approval still required)" : "Off"],
+      ["Group photographs", d.get("consent_group") === "on" ? "Allowed" : "Off"],
+      ["Instagram attribution", d.get("consent_social") === "on" ? "Allowed" : "Off"]
+    ];
+    root.querySelector("#reviewSummary").innerHTML = rows.map(([label, value]) =>
+      '<div class="review-summary-row"><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong></div>'
+    ).join("");
+  }
+  form.addEventListener("input", buildReview);
+  form.addEventListener("change", buildReview);
+  buildReview();
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1408,12 +1463,12 @@ function renderFacultyRegister(root) {
       campus: String(d.get("campus") || ""),
       role: orNull(d.get("role")),
       department: orNull(d.get("department")),
-      phone: orNull(d.get("phone")),
       instagram: orNull(d.get("instagram")),
       consent_gallery: d.get("consent_gallery") === "on",
-      consent_contact: d.get("consent_contact") === "on",
       consent_directory: d.get("consent_directory") === "on",
       consent_common_gallery: d.get("consent_common_gallery") === "on",
+      consent_group: d.get("consent_group") === "on",
+      consent_social: d.get("consent_social") === "on",
       website: String(d.get("website") || ""),
       form_seconds: Math.round((Date.now() - mountedAt) / 1000)
     };
@@ -1421,10 +1476,9 @@ function renderFacultyRegister(root) {
     const errors = [];
     if (!p.name) errors.push(["name", "Please enter your name."]);
     if (!CAMPUSES.includes(p.campus)) errors.push(["campus", "Please select your campus."]);
-    if (!p.role || !STAFF_ROLES.includes(p.role)) errors.push(["role", "Please select your role."]);
-    if (p.phone && !PHONE_RE.test(p.phone)) errors.push(["phone", "That phone number doesn't look right."]);
+    if (!p.role || !STAFF_ROLES.includes(p.role)) errors.push(["role", "Please select a valid staff role."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
-    if (p.consent_common_gallery && !p.instagram) errors.push(["instagram", "The staff gallery needs your Instagram username."]);
+    if (p.consent_social && !p.instagram) errors.push(["instagram", "Add an Instagram username or turn off social-media attribution."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "Please review the highlighted fields.";
@@ -1432,7 +1486,8 @@ function renderFacultyRegister(root) {
       return;
     }
 
-    h.busy(submitBtn, submitLabel, true, "Recording…", "Record my place in the club");
+    buildReview();
+    h.busy(submitBtn, submitLabel, true, "Saving your record…", "Record my place in the club");
     let result;
     try { result = await api.register(p); }
     catch (err) {
@@ -1442,6 +1497,11 @@ function renderFacultyRegister(root) {
       return;
     }
 
+    if (!result || result.success !== true || !CODE_RE.test(String(result.participant_code || "")) || !TOKEN_RE.test(String(result.manage_token || ""))) {
+      h.busy(submitBtn, submitLabel, false, "", "Record my place in the club");
+      h.formError.textContent = "The server did not confirm a saved record. Your participant ID has not been issued; please try again.";
+      return;
+    }
     saveSession(result.participant_code, result.manage_token);
     const file = picker.getFile();
     if (file) {
@@ -2285,16 +2345,12 @@ function renderMemories(root) {
       : portrait.moderation_status === "pending" ? `<span class="badge badge--pending">IN REVIEW</span>`
       : `<span class="badge badge--rejected">NOT APPROVED</span>`;
 
-    const consentDefs = isStaff ? [
-      ["directory", "Findable on the appreciation wall", "Name, role and campus so students can address a note to you."],
-      ["gallery", "Staff and team galleries", "Approved photographs in staff collections."],
-      ["common_gallery", "Public staff gallery with Instagram", p.instagram ? "Portrait, name, role, campus and your Instagram link." : "Add your Instagram below to enable this."],
-      ["contact", "The team may contact me by phone", p.phone ? "Coordination only. Never published." : "Add a phone number below to enable this."]
-    ] : [
-      ["gallery", "Use my photo in fest galleries", "Campus, batch and fest collections."],
-      ["common_gallery", "Show me in the Common Gallery", p.instagram ? "Photo, name, campus, batch and your Instagram link." : "Add your Instagram below to enable this."],
-      ["contact", "Contact me by phone", p.phone ? "Fest coordination only. Never published." : "Add a phone number below to enable this."],
-      ["directory", "List me in the participant directory", "Name, campus and batch only."]
+    const consentDefs = [
+      ["gallery", isStaff ? "Staff and team galleries" : "Fest galleries", "Approved photos may appear in the galleries covered by this permission."],
+      ["common_gallery", isStaff ? "Public staff gallery" : "Common Gallery", "Your approved portrait and public profile details may appear in the relevant gallery. Instagram is a separate choice."],
+      ["group", "Group-photo participation", "Other participants may link your ID to group photos; you can approve or decline each invitation."],
+      ["social", "Instagram attribution", p.instagram ? "Your Instagram may be shown with approved fest photos." : "Add an Instagram username below to enable this."],
+      ["directory", isStaff ? "Findable on the appreciation wall" : "Opt-in participant directory", isStaff ? "Name, role and campus so students can address a note to you." : "Name, campus and batch only — so batchmates can look you up."]
     ];
 
     root.innerHTML = `
@@ -2323,7 +2379,7 @@ function renderMemories(root) {
             <div class="consent-list" id="consents">
               ${consentDefs.map(([key, title, copy]) => {
                 const on = Boolean(p.consents?.[key]);
-                const disabled = (key === "common_gallery" && !p.instagram) || (key === "contact" && !p.phone) || pendingDelete;
+                const disabled = (key === "social" && !p.instagram) || pendingDelete;
                 return `<label class="consent-item ${on ? "is-on" : ""} ${disabled ? "is-disabled" : ""}">
                   <span class="switch"><input type="checkbox" data-consent="${key}" ${on ? "checked" : ""} ${disabled ? "disabled" : ""} /><span class="switch-track"></span></span>
                   <span class="consent-copy"><strong>${esc(title)}</strong><p>${esc(copy)}</p></span>
@@ -2333,14 +2389,10 @@ function renderMemories(root) {
           </section>
 
           <section class="panel">
-            <h3>Your contact details</h3>
-            <p>Optional. Your phone number is never public. Instagram is only shown where you have permitted it.</p>
-            <div class="field-row">
-              <div class="field"><label class="field-label" for="m-phone">Phone</label>
-              <input class="input" id="m-phone" type="tel" maxlength="20" value="${esc(p.phone || "")}" placeholder="Optional" /></div>
-              <div class="field"><label class="field-label" for="m-ig">Instagram</label>
-              <input class="input" id="m-ig" maxlength="30" value="${esc(p.instagram || "")}" placeholder="@yourusername" /></div>
-            </div>
+            <h3>Your social profile</h3>
+            <p>Instagram is optional and only shown where you have separately allowed attribution. No participant contact number is collected.</p>
+            <div class="field"><label class="field-label" for="m-ig">Instagram</label>
+            <input class="input" id="m-ig" maxlength="30" value="\${esc(p.instagram || "")}" placeholder="@yourusername" /></div>
             <p class="form-error" id="profileError" role="alert"></p>
             <button class="btn btn--soft" id="saveProfile">Save details</button>
           </section>
@@ -2403,7 +2455,6 @@ function renderMemories(root) {
       try {
         await api.manage({
           ...session, action: "update_profile",
-          phone: orNull(root.querySelector("#m-phone").value),
           instagram: orNull(root.querySelector("#m-ig").value)
         });
         toast("Details saved.", "success", 2600);
