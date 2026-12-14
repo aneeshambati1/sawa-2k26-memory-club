@@ -2536,6 +2536,7 @@ function renderGroups(root) {
 
   let alive = true;
   let codes = [];
+  const codePeople = new Map();
   let photoPeople = [];
   let openDetail = null;
 
@@ -2550,7 +2551,7 @@ function renderGroups(root) {
     <div class="mem-grid" style="grid-template-columns:1fr;max-width:820px">
       <section class="panel reveal" style="margin-top:0">
         <h3>Add group photographs</h3>
-        <p>You are automatically included in every photo. Select up to five pictures, add UNVI IDs once for approval requests on each photo, and add names or Instagram handles for guest photo credits.</p>
+        <p>You are included automatically. Add friends using only their UNVI participant IDs — they never need to share a private pass or token with you. Friends who allow group-photo links will be shown by their name or opted-in Instagram handle.</p>
         <div id="groupPicker"></div>
         <div class="field" style="margin-top:18px">
           <label class="field-label" for="g-people">Also pictured <span>(optional)</span></label>
@@ -2562,14 +2563,17 @@ function renderGroups(root) {
           <p class="group-credit-note">These are photo credits only. Approval requests are sent only to registered participants added by their UNVI ID.</p>
         </div>
         <div class="field" style="margin-top:18px" data-field="caption">
-          <label class="field-label" for="g-cap">Caption <span>(optional)</span></label>
-          <input class="input" id="g-cap" maxlength="200" placeholder="Where was this? Who remembers it?" />
+          <label class="field-label" for="g-cap">Name this group <span>(optional)</span></label>
+          <input class="input" id="g-cap" maxlength="200" placeholder="The Chaos Crew · Bench Buddies · Room 204" />
         </div>
         <div class="field">
-          <label class="field-label" for="g-code">Link people by participant ID</label>
+          <label class="field-label" for="g-code">Add your friends</label>
           <div class="chips" id="chips"></div>
-          <input class="input" id="g-code" placeholder="UNVI-260001 — press Enter to add" autocapitalize="characters" />
-          <p class="field-help">Registered friends receive an approval request. For anyone else, use the photo-credit field above.</p>
+          <div class="group-code-row">
+            <input class="input" id="g-code" placeholder="Enter a friend's UNVI ID" autocapitalize="characters" />
+            <button type="button" class="group-add-friend" id="addFriendCode" aria-label="Add friend by participant ID" title="Add friend">+</button>
+          </div>
+          <p class="field-help">Tap + after each ID. Their name or opted-in Instagram handle will appear below. They only need to approve the photo — never share their private pass.</p>
           <p class="error-text" id="codeError"></p>
         </div>
         <p class="form-error" id="groupError" role="alert"></p>
@@ -2646,37 +2650,77 @@ function renderGroups(root) {
   });
 
   function renderChips() {
-    chipsEl.innerHTML = codes.map((c) => `<span class="code-chip">${esc(c)}<button type="button" data-remove="${esc(c)}" aria-label="Remove ${esc(c)}">×</button></span>`).join("");
+    chipsEl.innerHTML = codes.map((code) => {
+      const friend = codePeople.get(code);
+      const displayName = friend?.display_name || "Checking participant ID…";
+      const instagram = friend?.instagram ? ` · @${esc(friend.instagram)}` : "";
+      return `<span class="code-chip group-friend-chip">
+        <span class="group-friend-meta"><strong>${esc(displayName)}</strong><small>${esc(code)}${instagram}</small></span>
+        <button type="button" data-remove="${esc(code)}" aria-label="Remove ${esc(displayName)}">×</button>
+      </span>`;
+    }).join("");
   }
   chipsEl.addEventListener("click", (e) => {
     const b = e.target.closest("[data-remove]");
     if (!b) return;
-    codes = codes.filter((c) => c !== b.dataset.remove);
+    codes = codes.filter((code) => code !== b.dataset.remove);
+    codePeople.delete(b.dataset.remove);
     renderChips();
   });
 
-  function addCode(raw) {
-    const c = String(raw || "").trim().toUpperCase();
+  async function addCode(raw) {
+    const code = String(raw || "").trim().toUpperCase();
     codeError.textContent = "";
-    if (!c) return;
-    if (!CODE_RE.test(c)) { codeError.textContent = "IDs look like UNVI-260001."; return; }
-    if (c === session.code) { codeError.textContent = "That's your own ID — you're already in the photo."; return; }
-    if (codes.includes(c)) { codeError.textContent = "That ID is already added."; return; }
-    codes.push(c);
+    if (!code) return false;
+    if (!CODE_RE.test(code)) { codeError.textContent = "IDs look like UNVI-260001."; return false; }
+    if (code === session.code) { codeError.textContent = "That's your own ID — you're already included."; return false; }
+    if (codes.includes(code)) { codeError.textContent = "That ID is already added."; return false; }
+    codes.push(code);
+    codePeople.set(code, null);
     renderChips();
+    try {
+      const result = await api.group({ ...session, action: "lookup_codes", codes: [code] });
+      const friend = (result.people || []).find((person) => person.participant_code === code);
+      if (!friend) throw new Error("That participant couldn't be added. Check the ID and try again.");
+      codePeople.set(code, friend);
+      renderChips();
+      return true;
+    } catch (error) {
+      codes = codes.filter((item) => item !== code);
+      codePeople.delete(code);
+      renderChips();
+      codeError.textContent = error?.message || "Couldn't look up that participant ID.";
+      return false;
+    }
   }
 
-  codeInput.addEventListener("keydown", (e) => {
+  async function addCurrentFriend() {
+    const raw = codeInput.value;
+    if (!raw.trim()) return;
+    const button = root.querySelector("#addFriendCode");
+    button.disabled = true;
+    button.textContent = "…";
+    await addCode(raw);
+    codeInput.value = "";
+    button.disabled = false;
+    button.textContent = "+";
+    codeInput.focus();
+  }
+
+  root.querySelector("#addFriendCode").addEventListener("click", addCurrentFriend);
+  codeInput.addEventListener("keydown", async (e) => {
     if (e.key === "Enter" || e.key === "," || e.key === " ") {
       e.preventDefault();
-      addCode(codeInput.value);
-      codeInput.value = "";
+      await addCurrentFriend();
     } else if (e.key === "Backspace" && codeInput.value === "" && codes.length) {
-      codes.pop();
+      const last = codes.pop();
+      codePeople.delete(last);
       renderChips();
     }
   });
-  codeInput.addEventListener("blur", () => { if (codeInput.value.trim()) { addCode(codeInput.value); codeInput.value = ""; } });
+  codeInput.addEventListener("blur", () => {
+    if (codeInput.value.trim()) addCurrentFriend();
+  });
 
   async function loadLists() {
     invitesEl.innerHTML = `<div class="loading-state" style="margin:16px auto"><span class="spinner spinner--dark"></span><p>Checking for invitations…</p></div>`;
@@ -2690,9 +2734,9 @@ function renderGroups(root) {
       invitesEl.innerHTML = invites.length
         ? `<div class="invite-list">${invites.map((i) => `
             <article class="invite-card">
-              <div class="invite-thumb">${i.photo_url ? `<img src="${esc(i.photo_url)}" alt="Group photograph invitation" loading="lazy" />` : ""}</div>
+              <div class="invite-thumb">${i.photo_url ? `<img src="${esc(i.photo_url)}" alt="Group photo invitation" loading="lazy" />` : ""}</div>
               <div class="invite-body">
-                <p>${esc(i.caption || "A group photograph")}</p>
+                <p>${esc(i.caption || "Group photo")}</p>
                 <span>Linked by ${esc(i.uploaded_by)} · ${esc(fmtDate(i.created_at))}</span>
                 <div class="pass-actions">
                   <button class="btn btn--soft btn--sm" data-respond="approve" data-id="${esc(i.media_id)}">Approve</button>
@@ -2705,13 +2749,13 @@ function renderGroups(root) {
       memoriesEl.innerHTML = memories.length
         ? `<div class="memory-grid">${memories.map((m) => `
             <button class="memory-card" data-open="${esc(m.media_id)}">
-              <div class="memory-thumb">${m.photo_url ? `<img src="${esc(m.photo_url)}" alt="${esc(m.caption || "Group photograph")}" loading="lazy" />` : ""}</div>
+              <div class="memory-thumb">${m.photo_url ? `<img src="${esc(m.photo_url)}" alt="${esc(m.caption || "Group photo")}" loading="lazy" />` : ""}</div>
               <div class="memory-info">
-                <p>${esc(m.caption || "Group photograph")}</p>
+                <p>${esc(m.caption || "Group photo")}</p>
                 <span>${m.is_owner ? "Uploaded by you" : `By ${esc(m.uploaded_by)}`} · ${esc(fmtDate(m.created_at))}</span>
               </div>
             </button>`).join("")}</div>`
-        : `<div class="empty-state empty-state--inline"><h2>No group memories yet</h2><p>Upload a photograph above and link the people in it. Once they approve, it lives here.</p></div>`;
+        : `<div class="empty-state empty-state--inline"><h2>No group memories yet</h2><p>Upload a group photo above, give it a name, and add friends by their participant IDs.</p></div>`;
 
       wireImages(root);
     } catch (err) {
@@ -2752,13 +2796,13 @@ function renderGroups(root) {
       <section class="detail-panel">
         <div class="detail-head">
           <div>
-            <h3>${esc(photo.caption || "Group photograph")}</h3>
+            <h3>${esc(photo.caption || "Group photo")}</h3>
             <p style="margin:4px 0 0;font-size:12px;color:var(--ink-soft)">${esc(fmtDate(photo.created_at))} · ${members.length} ${members.length === 1 ? "person" : "people"} linked</p>
           </div>
           <button class="link-btn" id="closeDetail">Close</button>
         </div>
         <div class="detail-layout">
-          <div class="detail-photo">${photo.photo_url ? `<img src="${esc(photo.photo_url)}" alt="${esc(photo.caption || "Group photograph")}" />` : ""}</div>
+          <div class="detail-photo">${photo.photo_url ? `<img src="${esc(photo.photo_url)}" alt="${esc(photo.caption || "Group photo")}" />` : ""}</div>
           <div>
             <span class="pass-label">EVERYONE IN THIS PHOTO</span>
             <div class="member-list">
