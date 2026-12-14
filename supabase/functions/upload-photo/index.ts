@@ -7,7 +7,7 @@ const corsHeaders = {
 };
 
 const BUCKET = "memory-media";
-const CODE_RE = /^SAWA-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
+const CODE_RE = /^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
 const TOKEN_RE = /^sawa_mt_[A-Za-z0-9_-]{32}$/;
 
 const photoExt: Record<string, string> = {
