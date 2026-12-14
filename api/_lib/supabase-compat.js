@@ -39,6 +39,8 @@ const s3 = new S3Client({
   region: process.env.AWS_REGION || "us-east-2",
   endpoint: process.env.AWS_ENDPOINT_URL_S3,
   forcePathStyle: true,
+  // Neon Object Storage presigned PUTs must not sign a checksum for an empty body.
+  requestChecksumCalculation: "WHEN_REQUIRED",
   credentials: process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY
     ? { accessKeyId: process.env.AWS_ACCESS_KEY_ID, secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY }
     : undefined,
