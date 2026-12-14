@@ -61,7 +61,7 @@ function randomManageToken(): string {
   crypto.getRandomValues(bytes);
   const base64 = btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  return `sawa_mt_${base64}`;
+  return `unvi_mt_${base64}`;
 }
 
 async function sha256Hex(text: string): Promise<string> {
