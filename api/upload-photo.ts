@@ -181,6 +181,91 @@ async function handle(request: Request) {
     if (!me) return response({ error: "We couldn't verify your participant code and token." }, 401);
     if (me.status === "deleted") return response({ error: "This registration has been deleted." }, 410);
 
+    // Finalize direct-to-Neon uploads after the browser has PUT the bytes to private storage.
+    if (action === "confirm_uploads") {
+      if (me.status !== "active") return response({ error: "This registration can't upload right now." }, 409);
+      const intentIds = Array.isArray(body.intent_ids) ? body.intent_ids.filter((x: unknown) => typeof x === "string").slice(0, settings.max_files_per_batch) : [];
+      if (!intentIds.length) return response({ error: "No upload was ready to confirm." }, 400);
+      const { data: intents, error: intentError } = await supabase
+        .from("upload_intents").select("*")
+        .eq("participant_id", me.id).in("id", intentIds);
+      if (intentError || !intents || intents.length !== intentIds.length) {
+        return response({ error: "One or more upload sessions expired. Please upload again." }, 409);
+      }
+      const now = Date.now();
+      for (const intent of intents) {
+        if (intent.consumed_at || new Date(intent.expires_at).getTime() <= now ||
+            !["portrait", "staff_portrait", "gallery_photo", "gallery_video"].includes(intent.purpose)) {
+          return response({ error: "An upload session expired or was already used. Please upload again." }, 409);
+        }
+        const { data: object, error: headError } = await supabase.storage.from(BUCKET).headObject(intent.storage_path);
+        if (headError || !object || Number(object.sizeBytes) !== Number(intent.size_bytes) ||
+            (object.contentType && object.contentType.toLowerCase() !== String(intent.mime_type).toLowerCase())) {
+          return response({ error: intent.file_name + ": the file did not finish uploading. Please try again." }, 409);
+        }
+      }
+
+      const kind = intents[0].extra?.kind;
+      if (intents.some((i: any) => i.extra?.kind !== kind)) return response({ error: "This upload batch is invalid." }, 400);
+      if (kind === "portrait" && intents.length !== 1) return response({ error: "Upload one portrait at a time." }, 400);
+      if (kind === "gallery" && (intents.length > settings.max_files_per_batch ||
+          intents.some((i: any) => i.batch_id !== intents[0].batch_id))) {
+        return response({ error: "This upload batch is invalid." }, 400);
+      }
+      if (!["portrait", "gallery"].includes(kind)) return response({ error: "Unknown upload mode." }, 400);
+
+      const usage = await usageOf(supabase, me.id);
+      if (kind === "portrait") {
+        const { data: oldRows } = await supabase.from("media")
+          .select("id, storage_path, size_bytes").eq("participant_id", me.id)
+          .in("purpose", ["portrait", "staff_portrait"]);
+        const old = oldRows || [];
+        const freed = old.reduce((n: number, row: any) => n + Number(row.size_bytes || 0), 0);
+        const oldPaths = old.map((row: any) => row.storage_path);
+        if (oldPaths.length) await supabase.storage.from(BUCKET).remove(oldPaths);
+        if (old.length) await supabase.from("media").delete().eq("participant_id", me.id)
+          .in("purpose", ["portrait", "staff_portrait"]);
+        const intent = intents[0];
+        const { error: insertError } = await supabase.from("media").insert({
+          id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
+          bucket: BUCKET, media_type: "photo", purpose: intent.purpose,
+          moderation_status: "pending", size_bytes: intent.size_bytes,
+          mime_type: intent.mime_type, caption: intent.caption, campus: me.campus, cohort: me.cohort
+        });
+        if (insertError) {
+          await supabase.storage.from(BUCKET).remove([intent.storage_path]);
+          return response({ error: "Couldn't save your portrait. Please try again." }, 500);
+        }
+        await writeUsage(supabase, me.id, Math.max(0, usage.bytes_used - freed) + Number(intent.size_bytes),
+          Math.max(0, usage.file_count - old.length) + 1);
+      } else {
+        const totalBytes = intents.reduce((n: number, i: any) => n + Number(i.size_bytes), 0);
+        if (usage.bytes_used + totalBytes > settings.participant_quota_bytes) {
+          return response({ error: "This batch would exceed your storage limit. Remove an older upload first." }, 413);
+        }
+        for (const intent of intents) {
+          const { error: insertError } = await supabase.from("media").insert({
+            id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
+            bucket: BUCKET, media_type: intent.media_type, purpose: intent.purpose,
+            moderation_status: "pending", size_bytes: intent.size_bytes, mime_type: intent.mime_type,
+            caption: intent.caption, campus: me.campus, cohort: me.cohort, batch_id: intent.batch_id
+          });
+          if (insertError) {
+            await supabase.from("media").delete().in("id", intents.map((i: any) => i.media_id));
+            await supabase.storage.from(BUCKET).remove(intents.map((i: any) => i.storage_path));
+            return response({ error: "Couldn't save this upload batch. Please try again." }, 500);
+          }
+        }
+        await writeUsage(supabase, me.id, usage.bytes_used + totalBytes, usage.file_count + intents.length);
+      }
+      await supabase.from("upload_intents").update({ consumed_at: new Date().toISOString() }).in("id", intentIds);
+      return response({
+        success: true, accepted: intents.length, batch_id: intents[0].batch_id || null,
+        media_ids: intents.map((i: any) => i.media_id),
+        message: "Received. Every file stays private until the team approves it."
+      }, 201);
+    }
+
     // Remove the current portrait.
     if (action === "remove") {
       const { data: existing, error: listError } = await supabase
