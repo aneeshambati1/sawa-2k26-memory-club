@@ -9,7 +9,7 @@ export function BrandMark() {
   wrap.innerHTML = `
     <img class="brand-symbol" src="${LOGO_PATH}" alt="Unacademy symbol" />
     <div class="brand-fallback" hidden>
-      <span class="brand-word">SAWA <em>2K26</em></span>
+      <span class="brand-word">UNVI <em>2K26</em></span>
       <span class="brand-club">THE MEMORY CLUB</span>
     </div>
     <span class="brand-years">${BRAND.years}</span>`;
