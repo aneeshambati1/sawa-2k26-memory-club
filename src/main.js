@@ -92,7 +92,7 @@ function journeyRail(sections, orientation = "vertical") {
     <svg class="step-trail step-trail--vertical" viewBox="0 0 30 100" preserveAspectRatio="none" aria-hidden="true"><path d="M15 2 C2 22 28 38 15 53 S2 79 15 98" fill="none"/></svg>
     <svg class="step-trail step-trail--horizontal" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d="M2 10 C22 0 38 20 52 10 S80 0 98 10" fill="none"/></svg>
     <svg class="journey-rocket" viewBox="0 0 36 36" aria-hidden="true"><path d="M18 3 31 32l-13-7L5 32 18 3Z" fill="#FFFDF7" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m18 25 13-22M18 25l-1 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-    ${sections.map((section, index) => `<button type="button" class="step-item" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled=\"true\"" : ""}>
+    ${sections.map((section, index) => `<button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled=\"true\"" : ""}>
       <b>0${index + 1}</b><span>${esc(section.label)}</span>
     </button>`).join("")}
   </nav>`;
@@ -472,10 +472,13 @@ function animateRocket(rail, fromStep, toStep) {
   if (toStep >= steps.length) return;
   
   const rocket = rail.querySelector(".journey-rocket");
-  const trail = rail.querySelector(".step-trail");
+  const verticalTrail = rail.querySelector(".step-trail--vertical");
+  const horizontalTrail = rail.querySelector(".step-trail--horizontal");
+  const useVerticalTrail = verticalTrail && getComputedStyle(verticalTrail).display !== "none";
+  const trail = useVerticalTrail ? verticalTrail : horizontalTrail;
   if (!rocket || !trail) return;
   
-  const isVertical = rail.classList.contains("step-rail--vertical");
+  const isVertical = trail.classList.contains("step-trail--vertical");
   const path = trail.querySelector("path");
   if (!path) return;
   
@@ -496,7 +499,9 @@ function animateRocket(rail, fromStep, toStep) {
     const currentProgress = fromProgress + (toProgress - fromProgress) * eased;
     const point = path.getPointAtLength(currentProgress * pathLength);
     
-    const nextPoint = path.getPointAtLength(Math.min((currentProgress + 0.01) * pathLength, pathLength));
+    const direction = toProgress >= fromProgress ? 1 : -1;
+    const tangentProgress = Math.max(0, Math.min(1, currentProgress + direction * 0.01));
+    const nextPoint = path.getPointAtLength(tangentProgress * pathLength);
     const angle = Math.atan2(nextPoint.y - point.y, nextPoint.x - point.x) * 180 / Math.PI;
     
     if (isVertical) {
@@ -1184,7 +1189,7 @@ function renderStudentRegister(root) {
       <h1 class="page-title reveal">Let's make it <em>official.</em></h1>
       <p class="page-sub reveal">Five little minutes. Then the club hands you a title you didn't choose, and a photo sleeve with your name on it.</p>
     </div>
-    ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> This form is live, but nothing can be saved until Supabase keys are added to a <code>.env</code> file in the project root and the dev server is restarted.</p>`}
+    ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> This form is live, but registration needs the Neon project URL and server environment to be configured before details can be saved.</p>`}
     <div class="form-layout">
       ${journeyRail(STUDENT_SECTIONS)}
       <form class="form-shell" id="form" novalidate>
@@ -1350,10 +1355,20 @@ function renderStudentRegister(root) {
   const sections = ["sec-you", "sec-batch", "sec-social", "sec-photo", "sec-consent", "sec-review"];
   
   function showStep(step) {
+    const previousStep = currentStep;
     sections.forEach((id, i) => {
       root.querySelector(`#${id}`).hidden = i !== step;
     });
     currentStep = step;
+
+    const rail = root.querySelector(".step-rail");
+    if (rail) {
+      rail.querySelectorAll(".step-item").forEach((item, index) => {
+        item.classList.toggle("is-active", index === step);
+        item.classList.toggle("is-complete", index < step);
+      });
+      if (previousStep !== step) animateRocket(rail, previousStep, step);
+    }
     if (step === 5) buildReview();
   }
 
@@ -1784,10 +1799,20 @@ function renderFacultyRegister(root) {
   const sections = ["sec-campus", "sec-details", "sec-details-social", "sec-portrait", "sec-visibility", "sec-review"];
   
   function showStep(step) {
+    const previousStep = currentStep;
     sections.forEach((id, i) => {
       root.querySelector(`#${id}`).hidden = i !== step;
     });
     currentStep = step;
+
+    const rail = root.querySelector(".step-rail");
+    if (rail) {
+      rail.querySelectorAll(".step-item").forEach((item, index) => {
+        item.classList.toggle("is-active", index === step);
+        item.classList.toggle("is-complete", index < step);
+      });
+      if (previousStep !== step) animateRocket(rail, previousStep, step);
+    }
     if (step === 5) buildReview();
   }
 

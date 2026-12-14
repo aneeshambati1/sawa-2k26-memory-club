@@ -377,6 +377,30 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 20px); }
   pointer-events: none;
 }
 .step-trail--horizontal { display: none; }
+.step-rail--horizontal {
+  flex-direction: row;
+  align-items: center;
+  overflow-x: auto;
+  gap: 8px;
+  padding: 14px 12px 28px;
+}
+.step-rail--horizontal .step-rail-title { display: none; }
+.step-rail--horizontal .step-trail {
+  left: 12px;
+  top: auto;
+  bottom: 8px;
+  width: calc(100% - 24px);
+  height: 12px;
+}
+.step-rail--horizontal .step-trail--vertical { display: none; }
+.step-rail--horizontal .step-trail--horizontal { display: block; }
+.step-rail--horizontal .step-item { flex: 0 0 auto; white-space: nowrap; }
+.step-rail--horizontal .journey-rocket {
+  left: var(--rocket-x, 20px);
+  top: auto;
+  bottom: 1px;
+  transform: translate(-50%, 50%) rotate(90deg);
+}
 .step-trail path {
   stroke: var(--thread);
   stroke-width: 1.4;
