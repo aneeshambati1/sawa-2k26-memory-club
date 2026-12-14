@@ -366,7 +366,7 @@ async function handle(request: Request) {
       ? intent.extra.photo_people.map((value: unknown) => String(value).trim()).filter((value: string) => /^[A-Za-z0-9@._ -]{1,60}$/.test(value)).slice(0, 20)
       : [];
     const { error: creditError } = await supabase.from("media").update({
-      extra: { photo_people: photoPeople },
+      photo_credits: photoPeople,
     }).eq("id", intent.media_id);
     if (creditError) {
       console.error("Group photo credit save failed:", creditError.message);
@@ -490,7 +490,7 @@ async function handle(request: Request) {
 
     const { data: media } = await supabase
       .from("media")
-      .select("id, storage_path, caption, created_at, moderation_status, participant_id, removed_at, extra")
+      .select("id, storage_path, caption, created_at, moderation_status, participant_id, removed_at, photo_credits")
       .eq("id", mediaId)
       .eq("purpose", "group")
       .maybeSingle();
@@ -515,7 +515,7 @@ async function handle(request: Request) {
         caption: media.caption,
         created_at: media.created_at,
         photo_url: signed?.signedURL || null,
-        people: Array.isArray(media.extra?.photo_people) ? media.extra.photo_people : [],
+        people: Array.isArray(media.photo_credits) ? media.photo_credits : [],
         is_owner: media.participant_id === me.id,
       },
       // deno-lint-ignore no-explicit-any
