@@ -34,6 +34,7 @@ const ACTION_ROLES: Record<string, string[]> = {
   upload_settings: ["super_admin", "registration_admin", "photo_moderator", "staff_coordinator", "gallery_manager"],
   update_upload_settings: ["super_admin"],
   upload_fest_media: ["super_admin", "gallery_manager", "staff_coordinator"],
+  confirm_upload_fest_media: ["super_admin", "gallery_manager", "staff_coordinator"],
   group_overview: ["super_admin", "photo_moderator", "gallery_manager"],
   deletion_requests: ["super_admin", "registration_admin"],
   process_deletion: ["super_admin", "registration_admin"],
@@ -224,6 +225,40 @@ async function handle(request: Request) {
 
   const nowIso = new Date().toISOString();
   const isStaffCoordinator = role === "staff_coordinator";
+
+  // Complete the direct-to-Neon upload after validating its short-lived intent and stored object.
+  if (action === "confirm_upload_fest_media") {
+    const intentId = typeof body.intent_id === "string" ? body.intent_id : "";
+    if (!intentId) return response({ error: "The upload session is missing." }, 400);
+    const { data: intent } = await supabase.from("upload_intents").select("*")
+      .eq("id", intentId).eq("admin_user_id", user.id).maybeSingle();
+    if (!intent || intent.consumed_at || new Date(intent.expires_at).getTime() <= Date.now() ||
+        intent.extra?.kind !== "admin") {
+      return response({ error: "The upload session expired. Please upload the file again." }, 409);
+    }
+    if (isStaffCoordinator && intent.purpose !== "staff_team") {
+      return response({ error: "Staff coordinators can only upload staff team media." }, 403);
+    }
+    const { data: object, error: headError } = await supabase.storage.from(BUCKET).headObject(intent.storage_path);
+    if (headError || !object || Number(object.sizeBytes) !== Number(intent.size_bytes) ||
+        (object.contentType && object.contentType.toLowerCase() !== String(intent.mime_type).toLowerCase())) {
+      return response({ error: "The file did not finish uploading. Please try again." }, 409);
+    }
+    const { error: insertError } = await supabase.from("media").insert({
+      id: intent.media_id, participant_id: null, storage_path: intent.storage_path,
+      bucket: BUCKET, media_type: intent.media_type, purpose: intent.purpose,
+      moderation_status: "approved", campus: intent.campus, cohort: intent.cohort,
+      caption: intent.caption, size_bytes: intent.size_bytes, mime_type: intent.mime_type,
+      reviewed_by: user.id, reviewed_at: nowIso,
+    });
+    if (insertError) {
+      await supabase.storage.from(BUCKET).remove([intent.storage_path]);
+      return response({ error: "Couldn't save the media record. Please try again." }, 500);
+    }
+    await supabase.from("upload_intents").update({ consumed_at: nowIso }).eq("id", intent.id);
+    await audit(supabase, user.id, "upload_fest_media", intent.media_id, { purpose: intent.purpose, campus: intent.campus, cohort: intent.cohort });
+    return response({ success: true, media_id: intent.media_id }, 201);
+  }
 
   // ---------- OVERVIEW ----------
   if (action === "overview") {
