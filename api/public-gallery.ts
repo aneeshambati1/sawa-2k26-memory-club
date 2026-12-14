@@ -307,7 +307,7 @@ async function handle(request: Request) {
     .is("removed_at", null)
     .in("purpose", mediaPurposes[type])
     .order("created_at", { ascending: false })
-    .range(offset, offset + limit - 1);
+    .range(offset, offset + limit);
 
   if (campus) mediaQuery = mediaQuery.eq("campus", campus);
   if (type === "batch") mediaQuery = mediaQuery.eq("cohort", cohort);
@@ -328,10 +328,11 @@ async function handle(request: Request) {
   // Community uploads stay visible only while the owner still consents.
   const ownerIds = [...new Set(rows.map((r) => r.participant_id).filter(Boolean))];
   const consentById = new Map<string, boolean>();
+  const ownerById = new Map<string, any>();
   if (ownerIds.length > 0) {
     const { data: owners } = await supabase
       .from("participants")
-      .select("id, consent_common_gallery, consent_gallery, status")
+      .select("id, full_name, campus, cohort, consent_common_gallery, consent_gallery, status")
       .in("id", ownerIds);
     // deno-lint-ignore no-explicit-any
     for (const o of (owners || []) as any[]) {
@@ -339,6 +340,7 @@ async function handle(request: Request) {
         ? o.consent_common_gallery === true
         : (o.consent_common_gallery === true || o.consent_gallery === true);
       consentById.set(o.id, o.status === "active" && sharingAllowed);
+      ownerById.set(o.id, o);
     }
   }
   rows = rows.filter((r) => !r.participant_id || consentById.get(r.participant_id) === true);
@@ -355,15 +357,16 @@ async function handle(request: Request) {
       media_type: row.media_type,
       mime_type: row.mime_type,
       caption: row.caption,
-      campus: row.campus,
-      batch: row.cohort,
+      contributor_name: row.participant_id ? (ownerById.get(row.participant_id)?.full_name || "UNVI team") : "UNVI team",
+      campus: row.campus || (row.participant_id ? ownerById.get(row.participant_id)?.campus : null) || null,
+      batch: row.cohort || (row.participant_id ? ownerById.get(row.participant_id)?.cohort : null) || null,
       created_at: row.created_at,
       like_count: counts.get(row.id) || 0,
       liked: liked.has(row.id),
     };
   }).filter(Boolean);
 
-  return response({ success: true, items, next_offset: offset + rows.length });
+  return response({ success: true, items, next_offset: offset + pageRows.length, has_more: hasMore });
 }
 
 import { Readable } from "node:stream";
