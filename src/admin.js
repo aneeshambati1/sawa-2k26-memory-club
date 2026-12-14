@@ -1,5 +1,5 @@
 /* ==========================================================================
-   SAWA 2K26 — THE MEMORY CLUB
+   UNVI 2K26 — THE MEMORY CLUB
    Back office UI. Role-gated. No public signup.
    Dependencies are injected by main.js — this module imports nothing.
    ========================================================================== */
@@ -153,7 +153,7 @@ export function createAdminPage(deps) {
       <div class="page">
         <div class="admin-shell">
           <aside class="admin-rail">
-            <span class="admin-rail-brand">SAWA <em>2K26</em></span>
+            <span class="admin-rail-brand">UNVI <em>2K26</em></span>
             <span class="admin-rail-sub">BACK OFFICE</span>
             <span class="role-badge">${esc(ROLE_LABELS[role] || role)}</span>
             <nav class="admin-nav" aria-label="Back office sections">
@@ -287,7 +287,7 @@ export function createAdminPage(deps) {
           <h3>Consent history</h3>
           <p>Every grant and withdrawal for one participant, newest first.</p>
           <div class="admin-filters">
-            <input class="input" id="histCode" placeholder="SAWA-7K29P or SAWA-260001" autocapitalize="characters" />
+            <input class="input" id="histCode" placeholder="UNVI-260001" autocapitalize="characters" />
             <button class="btn btn--soft btn--sm" id="histBtn">Look up</button>
           </div>
           <div id="histOut"></div>
@@ -355,7 +355,7 @@ export function createAdminPage(deps) {
           const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
           const a = document.createElement("a");
           a.href = url;
-          a.download = `sawa-registrations-${new Date().toISOString().slice(0, 10)}.csv`;
+          a.download = `unvi-registrations-${new Date().toISOString().slice(0, 10)}.csv`;
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1500);
           toast("Export downloaded. This action was logged.", "success", 4000);
@@ -366,8 +366,8 @@ export function createAdminPage(deps) {
       w.querySelector("#histBtn").addEventListener("click", async () => {
         const out = w.querySelector("#histOut");
         const code = w.querySelector("#histCode").value.trim().toUpperCase();
-        if (!/^SAWA-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/.test(code)) {
-          out.innerHTML = `<p class="error-text">IDs look like SAWA-7K29P or SAWA-260001.</p>`;
+        if (!/^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/.test(code)) {
+          out.innerHTML = `<p class="error-text">Enter a valid UNVI participant ID. Older SAWA IDs remain valid.</p>`;
           return;
         }
         out.innerHTML = loading("Reading consent history…");
