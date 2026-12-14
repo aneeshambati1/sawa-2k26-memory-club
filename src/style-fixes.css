@@ -596,3 +596,84 @@
   .group-friend-meta strong { font-size: 10px; }
   .group-friend-meta small { font-size: 8px; }
 }
+
+
+/* Public community upload action */
+.gallery-add-fab {
+  position: fixed;
+  right: max(22px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  z-index: 80;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 0 20px 0 14px;
+  border: 1px solid rgba(255,255,255,.65);
+  border-radius: 999px;
+  background: linear-gradient(135deg, #b87583, #965a68);
+  color: #fffdf7;
+  box-shadow: 0 12px 34px rgba(110, 55, 70, .28);
+  cursor: pointer;
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+.gallery-add-fab:hover { transform: translateY(-3px); box-shadow: 0 16px 38px rgba(110,55,70,.34); }
+.gallery-add-fab > span { font-size: 31px; font-weight: 300; line-height: 1; }
+.gallery-add-fab small { font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+.community-upload-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(38, 29, 27, .58);
+  backdrop-filter: blur(9px);
+}
+.community-upload-dialog {
+  position: relative;
+  width: min(100%, 620px);
+  max-height: min(90vh, 900px);
+  overflow: auto;
+  padding: clamp(22px, 5vw, 38px);
+  border: 1px solid rgba(255,255,255,.7);
+  border-radius: 26px;
+  background: var(--paper, #fbf6ec);
+  box-shadow: 0 28px 90px rgba(0,0,0,.24);
+  animation: community-pop .22s ease-out both;
+}
+@keyframes community-pop { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.community-upload-close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 25px;
+  line-height: 1;
+}
+.community-upload-dialog h2 {
+  margin: 3px 42px 8px 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: clamp(27px, 5vw, 38px);
+  line-height: 1.15;
+}
+.community-upload-dialog h2 span { color: var(--rose-deep); }
+.community-upload-intro { margin: 0 0 18px; color: var(--ink-soft); font-size: 13px; }
+.community-upload-dialog .envelope { margin: 0 0 16px; }
+.community-upload-dialog .envelope-hint { max-width: 360px; }
+.community-upload-note { margin: 12px 0; color: var(--ink-soft); font-size: 11px; line-height: 1.55; }
+.community-upload-submit { width: 100%; justify-content: center; }
+body.modal-open { overflow: hidden; }
+@media (max-width: 520px) {
+  .gallery-add-fab { right: 15px; bottom: max(17px, env(safe-area-inset-bottom)); min-height: 54px; padding: 0 16px 0 12px; }
+  .gallery-add-fab > span { font-size: 29px; }
+  .gallery-add-fab small { font-size: 11px; }
+  .community-upload-overlay { align-items: end; padding: 0; }
+  .community-upload-dialog { width: 100%; max-height: 92vh; border-radius: 24px 24px 0 0; padding: 25px 18px max(22px, env(safe-area-inset-bottom)); }
+}
