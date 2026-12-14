@@ -7,7 +7,7 @@ const corsHeaders = {
 };
 
 const BUCKET = "memory-media";
-const CODE_PATTERN = /^SAWA-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
+const CODE_PATTERN = /^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
 const TOKEN_PATTERN = /^sawa_mt_[A-Za-z0-9_-]{32}$/;
 const DEFAULT_MAX_PHOTO_BYTES = 52428800;
 
