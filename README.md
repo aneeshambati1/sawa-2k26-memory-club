@@ -5,88 +5,78 @@ A memory, registration and keepsake experience for UNVI 2K26 across four campuse
 ## Current features
 
 - Responsive student and faculty/staff experiences with distinct visual themes
-- Four illustrated campus choices
-- Student categories, streams and conditional cohort options
-- Guided registration journey with review and a participant result panel
-- Copyable participant ID and downloadable UNVI certificate
+- Four illustrated campus choices, cohort-specific journeys and a review step
+- Copyable sequential UNVI participant ID and downloadable certificate
 - Offline demo preview that is clearly marked and never presented as a saved registration
-- Optional Instagram and private photo upload
-- Separate, opt-in photo and directory permissions
-- Server-issued participant IDs and digital memory identity cards
-- Moderated galleries, staff appreciation wall and group-photo approvals
-- Role-gated administration for registration, consent history, photo moderation, reports and deletion requests
+- Optional Instagram and private participant portrait uploads
+- Separate, opt-in photo, group-photo, social attribution and directory permissions
+- Private participant storage with quota tracking, 50 MB photo / 200 MB video defaults, and batches of up to five files
+- Moderated galleries, likes, reports, group-photo approvals and staff appreciation wall
+- Role-gated administration for registrations, consent history, photo moderation, reports and deletion requests
+- Contact-free participant registration; no phone number or guardian identity collection
 
 ## Technology
 
-- Vite
-- Vanilla JavaScript and CSS
-- Supabase PostgreSQL, Storage and Edge Functions
-- Vercel deployment
+- Vite, vanilla JavaScript and CSS
+- Neon Postgres, Managed Better Auth, Neon Data API and private S3-compatible Object Storage
+- Vercel Node.js API routes for server-side operations
 
 ## Run locally
 
-Install Node.js first.
+Install Node.js 22 or newer.
 
-Clone the repository:
+```bash
+npm install
+cp .env.example .env
+```
 
-    git clone YOUR_REPOSITORY_URL unvi-2k26-memory-club
+Set `VITE_NEON_URL` to the HTTPS Neon base URL (database host + database name, without a username, password or query parameters).
 
-Enter the project folder:
+Server-only environment variables are required for API routes:
 
-    cd unvi-2k26-memory-club
+- `DATABASE_URL`: Neon pooled PostgreSQL connection string
+- `NEON_AUTH_JWKS_URL`: the JWKS URL from Neon Auth
+- `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`: a scoped Neon Object Storage credential for the `memory-media` bucket
 
-Install dependencies:
-
-    npm install
-
-Create a local environment file:
-
-    cp .env.example .env
-
-Set the public Supabase values in `.env`:
-
-    VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-    VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
+Never put database passwords or Object Storage credentials in `VITE_*` variables or browser code.
 
 Start the development server:
 
-    npm run dev
+```bash
+npm run dev
+```
 
-Open the local address printed in the terminal.
+## Neon setup
 
-## Build
+The production Neon project is named `my-neon-project` (AWS us-east-2). It has a private `memory-media` bucket, Neon Auth, the Neon Data API and the UNVI database schema.
 
-    npm run build
+The SQL schema includes participant IDs, consent history, storage quotas, upload intents, media moderation, group-photo approvals, staff messages, reports and likes. The `next_registration_code()` database function issues IDs in the `UNVI-260001` format.
 
-## Supabase setup
+The original `supabase/migrations/` directory is retained as schema history only. The live application backend is implemented in the Vercel `api/` routes and talks directly to Neon.
 
-1. Create or select the intended Supabase project.
-2. Set the project URL and publishable/anon key in the frontend environment.
-3. Apply all SQL migrations in `supabase/migrations/` in numeric order, through migration 009. The deployment script runs `supabase db push` before deploying the functions.
-4. Deploy the Edge Functions in `supabase/functions/`.
-5. Run `npm run deploy:supabase` with `SUPABASE_PROJECT_REF` and a Supabase CLI access token configured.
-6. Confirm the `memory-media` bucket exists and is private.
-7. Keep the Supabase service-role key exclusively in Supabase Edge Function secrets (never in frontend variables).
+The initial administrator is provisioned in Neon Auth and assigned the `super_admin` role. Public account creation is disabled. Admin access uses an email one-time code.
 
-Never put the service-role key in Vite variables, the browser bundle, GitHub source, or Vercel public environment variables.
+## Deploy to Vercel
 
-## UNVI participant IDs
+Set the following variables in the Vercel project:
 
-New registrations receive sequential IDs in the `UNVI-260001` format. Existing `SAWA-` participant IDs remain valid during the brand transition so previously issued memory passes, saved group links and existing registrations keep working. Do not rewrite existing participant codes manually.
+**Public (Production and Preview):**
+- `VITE_NEON_URL`
 
-The secret manage-token prefix remains an internal compatibility detail; it is not the public fest name and must not be shown as a participant ID.
+**Server-only (Production and Preview, using branch-specific values for preview branches):**
+- `DATABASE_URL`
+- `NEON_AUTH_JWKS_URL`
+- `AWS_ENDPOINT_URL_S3`
+- `AWS_ACCESS_KEY_ID`
+- `AWS_SECRET_ACCESS_KEY`
+- `AWS_REGION`
 
-## Privacy and launch requirements
+Deploy the `main` branch only after the Neon-backed branch has passed build and end-to-end checks. Participant records are created server-side; media uploads use short-lived presigned URLs and are finalized by server routes after object verification.
 
-Student and staff registrations are sent to the server-side `register-participant` Edge Function. The forms do not collect phone numbers or guardian contact details. For participants under 18, the student confirms that the permission required to participate has been arranged; no guardian identity is collected.
+## Privacy and security
 
-Before opening real registration:
-
-- Confirm migrations 006–009 have been applied successfully, after the earlier core migrations.
-- Deploy all Edge Functions from the same source branch.
-- Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Vercel for Preview and Production as appropriate.
-- Keep `SUPABASE_SERVICE_ROLE_KEY` exclusively in Supabase Edge Function secrets.
-- Test student registration, staff registration, private pass recovery, portrait upload, group-photo invitations, galleries, staff appreciation, admin permissions, consent changes and deletion requests.
-- Confirm that photos remain in the private `memory-media` bucket and public URLs are signed only where appropriate.
-
-A local demo preview is not a real registration. The generated demo ID cannot sign in and does not create a Supabase row.
+- Participant codes are identifiers, not passwords; a separate random manage token is stored only as a SHA-256 hash.
+- Contact numbers and guardian identity details are not collected.
+- Under-18 participation uses a permission attestation without collecting guardian identity.
+- Media stays in a private bucket until moderated. Public views use short-lived signed download URLs.
+- Admin endpoints verify Neon Auth JWTs and check the application role on every request.
