@@ -2522,7 +2522,7 @@ function renderStaffWall(root) {
             <figcaption>
               <p class="tile-name">${esc(i.name)}</p>
               <p class="tile-meta">${esc([i.campus, i.role].filter(Boolean).join(" · "))}</p>
-              <a class="tile-ig" href="${esc(i.instagram_url)}" target="_blank" rel="noopener noreferrer">${ART.ig}@${esc(i.instagram)}</a>
+              ${i.instagram && i.instagram_url ? `<a class="tile-ig" href="${esc(i.instagram_url)}" target="_blank" rel="noopener noreferrer">${ART.ig}@${esc(i.instagram)}</a>` : ""}
             </figcaption>
           </figure>`).join("")}</div>` : ""}
         ${t.length ? `<div class="media-grid" style="margin-top:24px">${t.map((i) => `
