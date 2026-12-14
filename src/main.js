@@ -248,7 +248,7 @@ function showRegistrationResult(root, registration) {
       </div>
       <div class="registration-code-panel">
         <div><span class="pass-label">YOUR PARTICIPANT ID</span><strong class="registration-code">${esc(code)}</strong></div>
-        <button type="button" class="btn btn--soft" data-copy-registration-code>Copy code</button>
+        <button type="button" class="btn btn--soft" data-copy-registration-code>Copy ID</button>
       </div>
       <div class="registration-certificate-preview">
         <img src="${image}" alt="${demo ? "Demo preview " : ""}${esc(participantType === "Staff" ? "certificate of appreciation" : "certificate of participation")} for ${esc(name)}" />
@@ -2054,7 +2054,7 @@ function renderFacultySuccess(root) {
         <p class="page-sub reveal">Students may now address notes of thanks to you on the appreciation wall. Every note is reviewed before it appears.</p>
       </div>
       <div id="certSlot"></div>
-      ${passPanelHTML({ code: p.participant_code, heading: "Your record credentials", blurb: "Your participant ID identifies your record. Keep the private backup safe in case you need to open your record on another device." })}
+      ${passPanelHTML({ code: p.participant_code, heading: "Your participant ID", blurb: "Your participant ID identifies your record. Keep the private backup safe in case you need to open your record on another device." })}
       <p class="status-note reveal">${portrait
         ? portrait.moderation_status === "approved"
           ? "<strong>Your media is approved.</strong> It appears in the staff gallery only where you have given permission."
