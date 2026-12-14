@@ -1138,10 +1138,10 @@ function renderWelcome(root) {
       <p class="hero-tagline reveal">Four campuses. A thousand stories.<br/>Zero chance we're forgetting this.</p>
       <p class="stats-chip reveal"><span class="stats-dot" aria-hidden="true"></span><span id="statsText">Opening the album…</span></p>
       <div class="choice-grid">
-        <a class="choice choice--student reveal" href="#/student">
+        <a class="choice choice--student reveal" href="${hasSession ? "#/memories" : "#/student"}">
           <span class="choice-art">${ART.polaroid}</span>
-          <span class="choice-title">I'm a Student</span>
-          <span class="choice-copy">Your card, your photo, your people.</span>
+          <span class="choice-title">${hasSession ? "My Memories" : "I'm a Student"}</span>
+          <span class="choice-copy">${hasSession ? "Open your pass, photos and certificate." : "Your card, your photo, your people."}</span>
           <span class="choice-arrow" aria-hidden="true">→</span>
         </a>
         <a class="choice choice--faculty reveal" href="#/faculty">
@@ -1538,9 +1538,10 @@ function renderStudentSuccess(root) {
   const session = loadSession();
   if (!session) {
     root.innerHTML = `<div class="page"><div class="empty-state">
-      <h2>No memory pass here yet</h2>
-      <p>This page opens right after you register. Already joined? Open My Memories and enter your participant ID and secret token.</p>
-      <a class="btn btn--primary" href="#/student">Join the club</a>
+      <h2>Your memory pass isn't open in this tab</h2>
+      <p>You don't need to register again. Open My Memories and enter the participant ID and private token from your saved pass.</p>
+      <a class="btn btn--primary" href="#/memories">Open My Memories</a>
+      <a class="link-btn" href="#/">Back to welcome</a>
     </div></div>`;
     return;
   }
@@ -1957,7 +1958,7 @@ function renderFacultyRegister(root) {
 function renderFacultySuccess(root) {
   const session = loadSession();
   if (!session) {
-    root.innerHTML = `<div class="page"><div class="empty-state"><h2>Nothing recorded in this tab</h2><p>This page opens right after staff registration.</p><a class="btn btn--primary" href="#/faculty">Faculty &amp; staff registration</a></div></div>`;
+    root.innerHTML = `<div class="page"><div class="empty-state"><h2>Your record isn't open in this tab</h2><p>You don't need to register again. Open My Memories and enter the participant ID and private token from your saved pass.</p><a class="btn btn--primary" href="#/memories">Open My Memories</a><a class="link-btn" href="#/">Back to welcome</a></div></div>`;
     return;
   }
   root.innerHTML = `<div class="page"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Preparing your recognition…</p></div></div>`;
