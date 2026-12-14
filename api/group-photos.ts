@@ -366,7 +366,7 @@ async function handle(request: Request) {
       ? intent.extra.photo_people.map((value: unknown) => String(value).trim()).filter((value: string) => /^[A-Za-z0-9@._ -]{1,60}$/.test(value)).slice(0, 20)
       : [];
     const { error: creditError } = await supabase.from("media").update({
-      photo_credits: photoPeople,
+      photo_credits: JSON.stringify(photoPeople),
     }).eq("id", intent.media_id);
     if (creditError) {
       console.error("Group photo credit save failed:", creditError.message);
