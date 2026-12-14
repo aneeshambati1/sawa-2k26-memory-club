@@ -116,14 +116,18 @@ function mb(bytes: number): string {
 }
 
 // deno-lint-ignore no-explicit-any
-async function audit(supabase: any, userId: string, action: string, targetId: string | null, details: Record<string, unknown>) {
+async function audit(supabase: any, userId: string, action: string, targetId: string | null, details: Record<string, unknown>): Promise<boolean> {
   const { error } = await supabase.from("admin_audit_log").insert({
     admin_user_id: userId,
     action,
     target_id: targetId,
     details,
   });
-  if (error) console.error("Audit log failed:", error.message);
+  if (error) {
+    console.error("Audit log failed:", error.message);
+    return false;
+  }
+  return true;
 }
 
 // deno-lint-ignore no-explicit-any
@@ -965,7 +969,7 @@ Deno.serve(async (request) => {
 
     const { data: requestRow } = await supabase
       .from("deletion_requests")
-      .select("id, status, participant_id, participants(participant_code, full_name)")
+      .select("id, status, processed_at, processed_by, participant_id, participants(participant_code, full_name, status, deletion_requested_at)")
       .eq("id", requestId)
       .maybeSingle();
     if (!requestRow) return response({ error: "Request not found." }, 404);
@@ -974,15 +978,50 @@ Deno.serve(async (request) => {
     }
 
     if (decision === "cancel") {
-      await supabase
+      const { error: requestUpdateError } = await supabase
         .from("deletion_requests")
         .update({ status: "cancelled", processed_at: nowIso, processed_by: user.id })
         .eq("id", requestId);
-      await supabase
+      if (requestUpdateError) {
+        console.error("Deletion cancellation request update failed:", requestUpdateError.message);
+        return response({ error: "Couldn't cancel the deletion request. Please retry." }, 503);
+      }
+
+      const { error: participantUpdateError } = await supabase
         .from("participants")
         .update({ status: "active", deletion_requested_at: null })
         .eq("id", requestRow.participant_id);
-      await audit(supabase, user.id, "process_deletion", requestId, { decision: "cancel" });
+      if (participantUpdateError) {
+        console.error("Deletion cancellation participant update failed:", participantUpdateError.message);
+        const { error: rollbackError } = await supabase.from("deletion_requests")
+          .update({
+            status: requestRow.status,
+            processed_at: requestRow.processed_at,
+            processed_by: requestRow.processed_by,
+          }).eq("id", requestId);
+        if (rollbackError) console.error("Deletion cancellation rollback failed:", rollbackError.message);
+        return response({ error: "Couldn't restore the participant's registration. The deletion request was left unchanged where possible; retry or contact the super admin." }, 503);
+      }
+
+      const auditSaved = await audit(supabase, user.id, "process_deletion", requestId, { decision: "cancel" });
+      if (!auditSaved) {
+        // deno-lint-ignore no-explicit-any
+        const previousParticipant = (requestRow as any).participants;
+        const { error: participantRollbackError } = await supabase.from("participants")
+          .update({
+            status: previousParticipant?.status || "deletion_requested",
+            deletion_requested_at: previousParticipant?.deletion_requested_at || nowIso,
+          }).eq("id", requestRow.participant_id);
+        if (participantRollbackError) console.error("Participant cancellation rollback failed:", participantRollbackError.message);
+        const { error: requestRollbackError } = await supabase.from("deletion_requests")
+          .update({
+            status: requestRow.status,
+            processed_at: requestRow.processed_at,
+            processed_by: requestRow.processed_by,
+          }).eq("id", requestId);
+        if (requestRollbackError) console.error("Request cancellation rollback failed:", requestRollbackError.message);
+        return response({ error: "The cancellation could not be audited, so it was not confirmed. Please retry." }, 503);
+      }
       return response({ success: true });
     }
 
@@ -1002,7 +1041,7 @@ Deno.serve(async (request) => {
     }
 
     // Audit FIRST: the audit log survives participant deletion.
-    await audit(supabase, user.id, "process_deletion", requestId, {
+    const auditSaved = await audit(supabase, user.id, "process_deletion", requestId, {
       decision: "complete",
       // deno-lint-ignore no-explicit-any
       participant_code: (requestRow as any).participants?.participant_code,
@@ -1010,6 +1049,9 @@ Deno.serve(async (request) => {
       participant_name: (requestRow as any).participants?.full_name,
       media_files_removed: paths.length,
     });
+    if (!auditSaved) {
+      return response({ error: "The deletion could not be audited, so the participant record was not erased. Please retry." }, 503);
+    }
 
     const { error: deleteError } = await supabase
       .from("participants")
