@@ -8,6 +8,8 @@ const corsHeaders = {
 
 const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
 
+// Keep each file tied to the bucket saved with its upload intent/media row.
+// Preview and production deployments may use different private buckets.
 function storageBucket(value: unknown): string {
   const name = typeof value === "string" ? value.trim() : "";
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}$/.test(name) ? name : BUCKET;
