@@ -1,0 +1,29 @@
+# Local Supabase CLI project config for UNVI 2K26.
+# Link this workspace to the real Supabase project with:
+#   supabase link --project-ref "$SUPABASE_PROJECT_REF"
+project_id = "unvi-2k26-memory-club"
+
+# Every function enforces its own access rules:
+# - admin verifies the Supabase user session and admin role in-handler
+# - participant functions validate the participant ID and secret manage token
+# - public endpoints apply consent checks and rate limits
+[functions.admin]
+verify_jwt = false
+
+[functions.group-photos]
+verify_jwt = false
+
+[functions.manage-participant]
+verify_jwt = false
+
+[functions.public-gallery]
+verify_jwt = false
+
+[functions.register-participant]
+verify_jwt = false
+
+[functions.staff-wall]
+verify_jwt = false
+
+[functions.upload-photo]
+verify_jwt = false
