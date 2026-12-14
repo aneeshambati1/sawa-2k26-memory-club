@@ -34,6 +34,8 @@ const publicMediaPurposes = new Set([
   "fest_photo",
   "fest_video",
   "staff_team",
+  "portrait",
+  "staff_portrait",
 ]);
 
 // Only media that is genuinely visible through a public gallery may be liked
@@ -54,11 +56,15 @@ async function findPublicMedia(supabase: any, mediaId: string) {
   if (media.participant_id) {
     const { data: owner, error: ownerError } = await supabase
       .from("participants")
-      .select("status, consent_gallery")
+      .select("status, consent_gallery, consent_common_gallery")
       .eq("id", media.participant_id)
       .maybeSingle();
 
-    if (ownerError || !owner || owner.status !== "active" || owner.consent_gallery !== true) {
+    const isPortrait = media.purpose === "portrait" || media.purpose === "staff_portrait";
+    const hasPublicationConsent = isPortrait
+      ? owner?.consent_common_gallery === true
+      : owner?.consent_gallery === true;
+    if (ownerError || !owner || owner.status !== "active" || !hasPublicationConsent) {
       return null;
     }
   }
@@ -274,7 +280,7 @@ Deno.serve(async (request) => {
     const isStudent = type === "common";
     let query = supabase
       .from("participants")
-      .select("full_name, campus, cohort, role, department, instagram, consent_social, media!inner(storage_path, bucket, removed_at)")
+      .select("full_name, campus, cohort, role, department, instagram, consent_social, media!inner(id, storage_path, bucket, removed_at)")
       .eq("participant_type", isStudent ? "Student" : "Staff")
       .eq("status", "active")
       .eq("consent_common_gallery", true)
@@ -305,6 +311,7 @@ Deno.serve(async (request) => {
       if (!photoUrl) return null;
       const showSocial = row.consent_social === true && Boolean(row.instagram);
       return {
+        media_id: media.id,
         name: row.full_name,
         campus: row.campus,
         batch: isStudent ? row.cohort : null,
