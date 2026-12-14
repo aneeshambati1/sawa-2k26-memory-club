@@ -384,7 +384,7 @@ Deno.serve(async (request) => {
 
     const mediaId = previous?.id || crypto.randomUUID();
     const purpose = me.participant_type === "Student" ? "portrait" : "staff_portrait";
-    const storagePath = `portraits/${me.id}/${mediaId}.${photoExt[photo.type]}`;
+    const storagePath = `portraits/${me.id}/${crypto.randomUUID()}.${photoExt[photo.type]}`;
     const bytes = new Uint8Array(await photo.arrayBuffer());
 
     // Store the new object first. The currently approved portrait remains in
