@@ -149,6 +149,7 @@ export async function handle(request) {
     }
   }
 
+  const confirmedAt = new Date().toISOString();
   const rows = intents.map((intent) => ({
     id: intent.media_id,
     participant_id: null,
@@ -156,7 +157,8 @@ export async function handle(request) {
     bucket: intent.bucket || BUCKET,
     media_type: intent.media_type,
     purpose: intent.purpose,
-    moderation_status: "pending",
+    moderation_status: "approved",
+    reviewed_at: confirmedAt,
     size_bytes: intent.size_bytes,
     mime_type: intent.mime_type,
     caption: intent.caption,
@@ -173,11 +175,11 @@ export async function handle(request) {
     await Promise.all(intents.map((intent) => db.storage.from(intent.bucket || BUCKET).remove([intent.storage_path])));
     return response({ error: "Couldn't save these memories. Please try again." }, 500);
   }
-  await db.from("upload_intents").update({ consumed_at: new Date().toISOString() }).in("id", ids);
+  await db.from("upload_intents").update({ consumed_at: confirmedAt }).in("id", ids);
   return response({
     success: true,
     accepted: rows.length,
-    message: rows.length + " " + (rows.length === 1 ? "memory" : "memories") + " received! They'll appear in the gallery after the team approves them.",
+    message: rows.length + " " + (rows.length === 1 ? "memory" : "memories") + " published automatically. Thanks for confirming you have permission to share them!",
   }, 201);
 }
 
