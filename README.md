@@ -47,7 +47,7 @@ Do not make the object-storage bucket public as a shortcut. The app relies on pr
 
 ## Run locally
 
-Use Node.js 22 or newer.
+Use Node.js 22.x (the same major version used by CI and Vercel).
 
 ```bash
 npm install
