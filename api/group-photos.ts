@@ -147,6 +147,29 @@ async function subtractUsage(supabase: any, participantId: string, bytes: number
   if (error) console.error("Storage usage update failed:", error.message);
 }
 
+// A group photo is fully approved only after every linked participant has
+// explicitly accepted that specific photo. Their individual membership status
+// continues to gate what each person can see in My Memories.
+async function reconcileGroupApproval(supabase: any, mediaId: string, nowIso: string): Promise<boolean> {
+  const { data: members, error: membersError } = await supabase
+    .from("group_photo_members")
+    .select("approval_status")
+    .eq("media_id", mediaId);
+  if (membersError || !Array.isArray(members) || members.length === 0) {
+    if (membersError) console.error("Group approval lookup failed:", membersError.message);
+    return false;
+  }
+  if (!members.every((member: any) => member.approval_status === "approved")) return false;
+  const { error } = await supabase.from("media").update({
+    moderation_status: "approved", reviewed_at: nowIso, rejection_reason: null,
+  }).eq("id", mediaId).eq("purpose", "group");
+  if (error) {
+    console.error("Group auto-approval update failed:", error.message);
+    return false;
+  }
+  return true;
+}
+
 export async function handle(request: Request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
@@ -243,7 +266,7 @@ export async function handle(request: Request) {
     const { error: mediaError } = await supabase.from("media").insert({
       id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
       bucket: intent.bucket || BUCKET, media_type: "photo", purpose: "group", moderation_status: "pending",
-      caption: intent.caption, size_bytes: intent.size_bytes, mime_type: intent.mime_type,
+      reviewed_at: null, caption: intent.caption, size_bytes: intent.size_bytes, mime_type: intent.mime_type,
       campus: me.campus, cohort: me.cohort,
     });
     if (mediaError) {
@@ -283,12 +306,15 @@ export async function handle(request: Request) {
       await supabase.storage.from(intent.bucket || BUCKET).remove([intent.storage_path]);
       return response({ error: "Couldn't link participants to the group photo." }, 500);
     }
+    const groupFullyApproved = await reconcileGroupApproval(supabase, intent.media_id, nowIso);
     await addUsage(supabase, me.id, Number(intent.size_bytes));
     await supabase.from("upload_intents").update({ consumed_at: nowIso }).eq("id", intent.id);
     return response({
       success: true, media_id: intent.media_id, invited: resolved.people.length,
       unavailable_codes: resolved.unavailable,
-      message: "Group photo saved. Everyone you linked will be asked to approve it."
+      message: groupFullyApproved
+        ? "Group photo saved. Everyone included has approved it."
+        : "Group photo saved privately. Everyone you linked must approve this photo before it is fully approved."
     }, 201);
   }
 
@@ -379,6 +405,7 @@ export async function handle(request: Request) {
       console.error("Group respond failed:", respondError.message);
       return response({ error: "Couldn't save your decision. Please try again." }, 500);
     }
+    if (decision === "approve") await reconcileGroupApproval(supabase, mediaId, nowIso);
 
     return response({
       success: true,
@@ -493,6 +520,9 @@ export async function handle(request: Request) {
         console.error("Group invite failed:", inviteError.message);
         return response({ error: "Couldn't invite those participants." }, 500);
       }
+      await supabase.from("media").update({
+        moderation_status: "pending", reviewed_at: null, reviewed_by: null,
+      }).eq("id", mediaId).eq("purpose", "group");
     }
 
     return response({
@@ -526,6 +556,7 @@ export async function handle(request: Request) {
       console.error("Group remove_me failed:", removeError.message);
       return response({ error: "Couldn't remove you from this photo." }, 500);
     }
+    await reconcileGroupApproval(supabase, mediaId, nowIso);
     return response({ success: true });
   }
 
