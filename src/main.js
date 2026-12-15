@@ -2303,7 +2303,10 @@ function renderGallery(root) {
   root.querySelector("#communityUploadPicker").appendChild(communityPicker.element);
   const closeCommunityUpload = () => { communityOverlay.hidden = true; document.body.classList.remove("modal-open"); };
   if (MEDIA_UPLOADS_PAUSED) {
-    root.querySelector("#galleryAddFab").hidden = true;
+    const galleryAddFab = root.querySelector("#galleryAddFab");
+    galleryAddFab.hidden = true;
+    galleryAddFab.style.display = "none";
+    galleryAddFab.setAttribute("aria-hidden", "true");
     const notice = document.createElement("p");
     notice.className = "banner";
     notice.setAttribute("role", "status");
