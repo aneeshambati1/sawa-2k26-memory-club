@@ -856,7 +856,7 @@ export function createAdminPage(deps) {
             </div>
             <div class="field-row">
               <div class="field"><label class="field-label" for="uBatch">Files per batch</label>
-                <input class="input" id="uBatch" type="number" min="1" max="10" value="${s.max_files_per_batch || 5}" ${canEdit ? "" : "disabled"} /></div>
+                <input class="input" id="uBatch" type="number" min="1" max="5" value="${Math.min(5, Number(s.max_files_per_batch) || 5)}" ${canEdit ? "" : "disabled"} /></div>
               <div class="field"><label class="field-label" for="uSeconds">Max video length (s)</label>
                 <input class="input" id="uSeconds" type="number" min="5" max="3600" value="${s.max_video_seconds || 180}" ${canEdit ? "" : "disabled"} /></div>
             </div>
