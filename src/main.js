@@ -1344,7 +1344,7 @@ function renderStudentRegister(root) {
         </section>
         <section class="form-section" id="sec-photo" hidden>
           <div class="section-head"><span class="section-num">04</span><h2 class="section-title">Your photo or short video</h2></div>
-          <p class="section-hint">Optional. Add a photo or short video; it stays private until the team reviews it.</p>
+          <p class="section-hint">Optional. Add a photo or short video. It stays private unless you enable the matching gallery-sharing permission.</p>
           <div id="pickerSlot"></div>
           <div class="pass-actions" style="margin-top:20px">
             <button type="button" class="btn btn--ghost" id="backBtn4">← Back</button>
@@ -1810,7 +1810,7 @@ function renderFacultyRegister(root) {
 
         <section class="form-section" id="sec-portrait" hidden>
           <div class="section-head"><span class="section-num">IV</span><h2 class="section-title">Portrait or short video</h2></div>
-          <p class="section-hint">Optional. Add a portrait or short video; the team reviews it before it appears publicly.</p>
+          <p class="section-hint">Optional. Add a portrait or short video. It stays private unless you enable the matching public-gallery permission.</p>
           <div id="pickerSlot"></div>
           <div class="pass-actions" style="margin-top:20px">
             <button type="button" class="btn btn--ghost" id="backBtn4">← Back</button>
@@ -3246,7 +3246,7 @@ function renderMemories(root) {
 
     const badge = !portrait ? `<span class="badge badge--none">NO PHOTO</span>`
       : portrait.moderation_status === "approved" ? `<span class="badge badge--approved">APPROVED</span>`
-      : portrait.moderation_status === "pending" ? `<span class="badge badge--pending">IN REVIEW</span>`
+      : portrait.moderation_status === "pending" ? `<span class="badge badge--pending">PRIVATE</span>`
       : `<span class="badge badge--rejected">NOT APPROVED</span>`;
 
     const consentDefs = isStaff ? [
