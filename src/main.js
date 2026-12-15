@@ -1660,7 +1660,7 @@ function renderStudentSuccess(root) {
     const statusHTML = !portrait
       ? "<strong>No photo or video yet.</strong> Add one any time from My Memories."
       : portrait.moderation_status === "pending"
-        ? "<strong>Your photo or video is in review.</strong> The team checks every upload before it appears anywhere. You'll show up automatically once it's approved."
+        ? "<strong>Your photo is saved privately.</strong> Turn on Common Gallery sharing in My Memories to let it appear publicly. Nothing is shared without that permission."
         : portrait.moderation_status === "approved"
           ? (profile.consents?.common_gallery
             ? "<strong>Your media is approved and live</strong> in the Common Gallery."
@@ -2248,7 +2248,7 @@ function renderGallery(root) {
             <input type="checkbox" id="communityUploadConsent" required />
             <span>I have permission from everyone shown to share these files publicly in the UNVI gallery.</span>
           </label>
-          <p class="community-upload-note">Photos up to 50 MB · Videos up to 200 MB · Up to 5 files per batch. Unlimited repeat batches. Every upload is checked by the team before it appears publicly.</p>
+          <p class="community-upload-note">Photos up to 50 MB · Videos up to 200 MB · Up to 5 files per batch. Unlimited repeat batches. After you confirm you have permission to share them, uploads publish automatically.</p>
           <p class="form-error" id="communityUploadError" role="alert"></p>
           <button class="btn btn--primary community-upload-submit" type="submit" id="communityUploadSubmit">Send to the memory club ↗</button>
         </form>
@@ -2536,7 +2536,7 @@ function renderGallery(root) {
       countEl.textContent = visibleCount ? `${visibleCount} ${visibleCount === 1 ? "entry" : "entries"}` : "";
       if (!visibleCount && !hasMore) {
         const title = GALLERY_TABS.find((item) => item.key === tab)?.label || "Gallery";
-        stateSlot.innerHTML = `<div class="gallery-empty"><h3>No approved memories yet</h3><p>${esc(title)} will appear here after the team approves the uploads. Anything still waiting for review stays private.</p></div>`;
+        stateSlot.innerHTML = `<div class="gallery-empty"><h3>No approved memories yet</h3><p>${esc(title)} appears automatically when the uploader has enabled the matching sharing permission. Uploads without that permission stay private.</p></div>`;
       } else if (!visibleCount && hasMore) {
         stateSlot.innerHTML = `<div class="gallery-empty"><p>Checking more approved memories… Use Load more to continue.</p></div>`;
       }
@@ -3398,7 +3398,7 @@ function renderMemories(root) {
       picker.setBusy(true);
       try {
         await api.uploadPortrait({ ...session, file });
-        toast("Your media is uploaded and now in review.", "success", 4000);
+        toast("Your media is saved. Public sharing follows the permissions you've enabled.", "success", 4000);
         picker.destroy();
         renderRoute();
       } catch (err) {
