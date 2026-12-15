@@ -87,7 +87,7 @@ function campusChoices(id) {
   </fieldset>`;
 }
 function journeyRail(sections) {
-  return `<nav class="step-rail step-rail--cards" data-journey aria-label="Registration steps">
+  return `<nav class="step-rail step-rail--cards" data-journey aria-label="Registration progress">
     <div class="journey-flight-orbit" aria-hidden="true">
       <span class="journey-flight-rocket" data-journey-flight>
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -96,11 +96,11 @@ function journeyRail(sections) {
         </svg>
       </span>
     </div>
-    <div class="journey-steps">
+    <div class="journey-steps" role="list" aria-label="Registration steps">
       ${sections.map((section, index) => `
-        <button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled='true'" : ""}>
+        <div class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" role="listitem" aria-current="${index === 0 ? "step" : "false"}">
           <b>0${index + 1}</b><span>${esc(section.label)}</span>
-        </button>`).join("")}
+        </div>`).join("")}
     </div>
     <div class="journey-progress" aria-hidden="true"><span data-journey-progress-bar></span></div>
     <p class="journey-hint" data-journey-hint aria-live="polite">START HERE · ${esc(sections[0]?.label || "Your details")}</p>
@@ -116,6 +116,8 @@ function updateJourneyRail(root, step) {
   items.forEach((item, index) => {
     item.classList.toggle("is-active", index === activeStep);
     item.classList.toggle("is-complete", index < activeStep);
+    if (index === activeStep) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
   });
   const progress = rail.querySelector("[data-journey-progress-bar]");
   if (progress) progress.style.width = (items.length > 1 ? activeStep / (items.length - 1) : 1) * 100 + "%";
@@ -1231,6 +1233,54 @@ function renderWelcome(root) {
 
 }
 
+function validateRegistrationStep(root, form, helpers, step, audience) {
+  const data = new FormData(form);
+  const value = (name) => String(data.get(name) || "").trim();
+  const errors = [];
+  const add = (field, message) => errors.push([field, message]);
+  const instagram = value("instagram").replace(/^@/, "");
+
+  if (audience === "student") {
+    if (step === 0) {
+      if (!value("name")) add("name", "Please tell us your name.");
+      if (!CAMPUSES.includes(value("campus"))) add("campus", "Please choose your campus.");
+    } else if (step === 1) {
+      const level = value("level");
+      const stream = value("stream");
+      const cohort = value("cohort");
+      if (!level) add("level", "Choose Junior, Senior or Long Term.");
+      else if (!stream) add("stream", "Choose MPC or BiPC.");
+      else if (!(COHORTS[level]?.[stream] || []).includes(cohort)) add("cohort", "Choose the batch that matches your category and stream.");
+    } else if (step === 2 && instagram && !/^[A-Za-z0-9._]+$/.test(instagram)) {
+      add("instagram", "Use only letters, numbers, dots and underscores.");
+    }
+  } else {
+    if (step === 0 && !CAMPUSES.includes(value("campus"))) {
+      add("campus", "Please select your campus.");
+    } else if (step === 1) {
+      if (!value("name")) add("name", "Please enter your name.");
+      if (!STAFF_ROLES.includes(value("role"))) add("role", "Please select your role.");
+    } else if (step === 2 && instagram && !/^[A-Za-z0-9._]+$/.test(instagram)) {
+      add("instagram", "Use only letters, numbers, dots and underscores.");
+    }
+  }
+
+  if (step === 4) {
+    if (!value("consent_participation")) add("consent_participation", "Please accept the participation agreement to register.");
+    if (data.get("consent_social") === "on" && !instagram) add("instagram", "Social attribution needs your Instagram username.");
+  }
+
+  if (errors.length) {
+    helpers.clearErrors();
+    errors.forEach(([field, message]) => helpers.fieldError(field, message));
+    helpers.focusFirst(errors[0][0]);
+    return false;
+  }
+
+  helpers.clearErrors();
+  return true;
+}
+
 /* ---------- PAGE: STUDENT REGISTER ---------- */
 function renderStudentRegister(root) {
   const mountedAt = Date.now();
@@ -1399,6 +1449,7 @@ function renderStudentRegister(root) {
 
   function showStep(step) {
     if (transitionBusy || step === currentStep || step < 0 || step >= sections.length) return;
+    if (step > currentStep && !validateRegistrationStep(root, form, h, currentStep, "student")) return;
     transitionBusy = true;
     const previousStep = currentStep;
     animateJourneyStep(root, sections, previousStep, step, () => {
@@ -1859,6 +1910,7 @@ function renderFacultyRegister(root) {
 
   function showStep(step) {
     if (transitionBusy || step === currentStep || step < 0 || step >= sections.length) return;
+    if (step > currentStep && !validateRegistrationStep(root, form, h, currentStep, "faculty")) return;
     transitionBusy = true;
     const previousStep = currentStep;
     animateJourneyStep(root, sections, previousStep, step, () => {
