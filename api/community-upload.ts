@@ -38,7 +38,7 @@ async function settings(db) {
   return {
     maxPhoto: Number(data?.max_photo_bytes || 52428800),
     maxVideo: Number(data?.max_video_bytes || 209715200),
-    maxFiles: Math.min(10, Math.max(1, Number(data?.max_files_per_batch || 10))),
+    maxFiles: Math.min(5, Math.max(1, Number(data?.max_files_per_batch || 5))),
     photos: Array.isArray(data?.allowed_photo_types) ? data.allowed_photo_types : Object.keys(photoExt),
     videos: Array.isArray(data?.allowed_video_types) ? data.allowed_video_types : Object.keys(videoExt),
   };
