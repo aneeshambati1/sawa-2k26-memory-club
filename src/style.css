@@ -1272,39 +1272,6 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 20px); }
 
 
 
-/* UNVI refresh: compact editorial layout with curved paper-rocket progress */
-.step-rail--cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  position: relative;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  overflow: visible;
-  margin-bottom: 18px;
-}
-.step-rail--cards .step-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 54px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: 0 5px 18px rgba(67,56,47,.045);
-  transition: transform .25s var(--ease), border-color .25s, background .25s;
-}
-.step-rail--cards .step-item.is-active {
-  background: var(--blush);
-  border-color: color-mix(in srgb, var(--rose-deep) 35%, var(--line));
-  transform: translateY(-2px);
-}
-.step-rail--cards .step-item:disabled { opacity: .55; }
-.step-rail--cards .step-item b { font-size: 17px; opacity: .75; }
-.step-rail--cards .step-item span { font-size: 12.5px; line-height: 1.25; }
 .home-mark, .hero-mark { display:none; }
 .home-sections {
   display:grid;
@@ -1357,7 +1324,6 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 20px); }
 .photo-credit-line { margin:12px 0 0; text-align:center; color:var(--ink-soft); font:italic 15px var(--font-display); letter-spacing:.02em; }
 .photo-credit-line a { color:inherit; text-decoration:underline; text-decoration-color:var(--rose); text-underline-offset:3px; }
 @media(max-width:760px) {
-  .step-rail--cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .home-sections { gap:10px; margin-top:34px; }
   .home-section-card { min-height:155px; padding:18px; }
   .home-section-card--wide { min-height:220px; }
@@ -1367,7 +1333,6 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 20px); }
 @media(max-width:420px) {
   .home-sections { grid-template-columns:1fr; }
   .home-section-card--wide { grid-column:auto; }
-  .step-rail--cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .media-grid { grid-template-columns:1fr; }
 }
 
