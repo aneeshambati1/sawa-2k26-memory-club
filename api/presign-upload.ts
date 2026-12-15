@@ -33,7 +33,7 @@ async function loadSettings(db) {
   return {
     max_photo_bytes: Number(data?.max_photo_bytes || 52428800),
     max_video_bytes: Number(data?.max_video_bytes || 209715200),
-    max_files_per_batch: Number(data?.max_files_per_batch || 5),
+    max_files_per_batch: Math.min(5, Math.max(1, Number(data?.max_files_per_batch || 5))),
     max_video_seconds: Number(data?.max_video_seconds || 180),
     participant_quota_bytes: Number(data?.participant_quota_bytes || 1073741824),
     allowed_photo_types: Array.isArray(data?.allowed_photo_types) ? data.allowed_photo_types : Object.keys(photoExt),
