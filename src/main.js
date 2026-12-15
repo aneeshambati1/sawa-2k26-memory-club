@@ -11,8 +11,8 @@ import "./style-fixes.css";
 /* ---------- CONFIG ---------- */
 const NEON_URL = import.meta.env.VITE_NEON_URL || "";
 const API_BASE = "/api";
-// Temporary launch safeguard: storage credentials are awaiting a Vercel redeploy.
-const MEDIA_UPLOADS_PAUSED = true;
+// Private Neon storage was verified with a live signed upload on this Preview branch.
+const MEDIA_UPLOADS_PAUSED = false;
 const configured = Boolean(NEON_URL);
 const sb = configured ? createClient(NEON_URL) : null;
 
