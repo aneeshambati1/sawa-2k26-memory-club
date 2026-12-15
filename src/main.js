@@ -11,6 +11,8 @@ import "./style-fixes.css";
 /* ---------- CONFIG ---------- */
 const NEON_URL = import.meta.env.VITE_NEON_URL || "";
 const API_BASE = "/api";
+// Temporary launch safeguard: storage credentials are awaiting a Vercel redeploy.
+const MEDIA_UPLOADS_PAUSED = true;
 const configured = Boolean(NEON_URL);
 const sb = configured ? createClient(NEON_URL) : null;
 
@@ -752,10 +754,12 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
         ${formal ? ART.portrait : ART.sleeve}
         <p class="envelope-title">${formal ? (allowVideo ? "Add a portrait or short video" : "Add a portrait for the staff gallery") : (multiple ? (allowVideo ? "Add photos and videos to your memory sleeve" : "Slip photos into your memory sleeve") : (allowVideo ? "Slip a photo or short video into your memory sleeve" : "Slip a photo into your memory sleeve"))}</p>
         <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 files per batch · repeat batches are welcome · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : (allowVideo ? "Photos up to 50 MB · videos up to 200 MB (MP4, WebM, MOV) · optional" : "JPG, PNG or WebP · up to 50 MB · optional")}</p>
-        <div class="envelope-actions">
-          <button type="button" class="btn btn--soft" data-act="device">${multiple ? (allowVideo ? "Choose files" : "Choose photos") : (allowVideo ? "Choose photo or video" : "Choose from device")}</button>
-          ${!multiple ? `<button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>` : ""}
-        </div>
+        ${MEDIA_UPLOADS_PAUSED
+          ? `<p class="envelope-hint upload-paused-note" role="status">Photo and video uploads are temporarily paused while private storage is restored. You can still finish registration and receive your participant ID and memory card. Keep your ID so media can be added later in My Memories.</p>`
+          : `<div class="envelope-actions">
+              <button type="button" class="btn btn--soft" data-act="device">${multiple ? (allowVideo ? "Choose files" : "Choose photos") : (allowVideo ? "Choose photo or video" : "Choose from device")}</button>
+              ${!multiple ? `<button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>` : ""}
+            </div>`}
       </div>
       <div class="envelope-preview" data-p="preview" hidden>
         <div class="envelope-frame">
@@ -2298,6 +2302,14 @@ function renderGallery(root) {
   const communityPicker = createPhotoPicker({ multiple: true });
   root.querySelector("#communityUploadPicker").appendChild(communityPicker.element);
   const closeCommunityUpload = () => { communityOverlay.hidden = true; document.body.classList.remove("modal-open"); };
+  if (MEDIA_UPLOADS_PAUSED) {
+    root.querySelector("#galleryAddFab").hidden = true;
+    const notice = document.createElement("p");
+    notice.className = "banner";
+    notice.setAttribute("role", "status");
+    notice.textContent = "Gallery uploads are temporarily paused while private storage is restored. You can still browse the album.";
+    root.querySelector(".gallery-wall-head")?.after(notice);
+  }
   root.querySelector("#galleryAddFab").addEventListener("click", () => {
     communityOverlay.hidden = false;
     document.body.classList.add("modal-open");
