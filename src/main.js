@@ -1357,12 +1357,12 @@ function renderStudentRegister(root) {
           <div class="consent-list">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_gallery" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>Use my photo in fest galleries</strong><p>The team may include my approved photo in campus, batch and fest collections.</p></span>
+              <span class="consent-copy"><strong>Use my photo in fest galleries</strong><p>With this permission, my photos and videos can appear automatically in campus, batch and fest collections.</p></span>
             </label>
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_common_gallery" id="f-common" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Show me in the Common Gallery</strong>
-              <p>Students from all four campuses may see my approved photo, name, campus and batch. Instagram is optional and appears only if I separately allow social attribution.</p>
+              <p>Students from all four campuses may see my photo, name, campus and batch. Instagram is optional and appears only if I separately allow social attribution.</p>
               <p class="consent-note" id="commonNote">Your name, campus and batch can appear without Instagram.</p></span>
             </label>
             <label class="consent-item">
@@ -1830,12 +1830,12 @@ function renderFacultyRegister(root) {
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_gallery" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Use my photograph in staff and team galleries</strong>
-              <p>Approved photographs may appear in staff team collections and campus galleries.</p></span>
+              <p>With this permission, your portrait can appear automatically in staff team collections and campus galleries.</p></span>
             </label>
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_common_gallery" id="s-common" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Include me in the public staff gallery</strong>
-              <p>Displays your approved portrait, name, role and campus. Instagram is optional and appears only if you separately allow social attribution.</p>
+              <p>Displays your portrait, name, role and campus. Instagram is optional and appears only if you separately allow social attribution.</p>
               <p class="consent-note" id="commonNote">Your portrait, name, role and campus can appear without Instagram.</p></span>
             </label>
             <label class="consent-item">
@@ -2103,7 +2103,7 @@ function renderFacultySuccess(root) {
         ? portrait.moderation_status === "approved"
           ? "<strong>Your media is approved.</strong> It appears in the staff gallery only where you have given permission."
           : portrait.moderation_status === "pending"
-            ? "<strong>Your photo or video is awaiting review.</strong> Nothing is published until the team approves it."
+            ? "<strong>Your photo is saved privately.</strong> Turn on the public staff-gallery permission in My Memories to share it."
             : `<strong>Your photo or video wasn't approved.</strong> ${esc(portrait.rejection_reason || "You may submit a different file from My Memories.")}`
         : "<strong>No photo or video on file.</strong> You can add one at any time from My Memories."}</p>
       <div class="next-grid reveal">
@@ -2739,7 +2739,7 @@ function renderStaffWall(root) {
       const p = people.items || [];
       const t = teams.items || [];
       if (!p.length && !t.length) {
-        staffGallery.innerHTML = `<div class="empty-state empty-state--inline"><h2>Nothing published yet</h2><p>Staff portraits and team photographs appear here once they are approved and permitted.</p></div>`;
+        staffGallery.innerHTML = `<div class="empty-state empty-state--inline"><h2>Nothing published yet</h2><p>Staff portraits and team photographs appear automatically when the matching sharing permission is enabled.</p></div>`;
         return;
       }
       staffGallery.innerHTML = `
