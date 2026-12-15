@@ -444,12 +444,12 @@ export function createAdminPage(deps) {
 
     /* ---------- PHOTO / VIDEO MODERATION ---------- */
     async function sectionPhotos(w) {
-      w.innerHTML = head("Photo desk", "Nothing reaches a public gallery until it is approved here. Videos play inline for review.") + loading("Loading the review queue…");
+      w.innerHTML = head("Photo desk", "Uploads with matching sharing permission publish automatically. This desk shows items that still need a permission or moderation decision. Videos play inline for review.") + loading("Loading the review queue…");
       try {
         const data = await call("pending_media");
         if (!alive || !w.isConnected) return;
         const items = data.items || [];
-        w.innerHTML = head("Photo desk", "Nothing reaches a public gallery until it is approved here. Videos play inline for review.") +
+        w.innerHTML = head("Photo desk", "Uploads with matching sharing permission publish automatically. This desk shows items that still need a permission or moderation decision. Videos play inline for review.") +
           (items.length ? `<div class="queue">${items.map((m) => `
             <article class="review-card" data-id="${esc(m.media_id)}">
               <div class="review-photo">${m.preview_url ? mediaPreview(m) : ""}</div>
