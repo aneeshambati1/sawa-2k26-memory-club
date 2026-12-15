@@ -11,12 +11,6 @@ const CODE_PATTERN = /^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
 const TOKEN_PATTERN = /^(?:unvi|sawa)_mt_[A-Za-z0-9_-]{32}$/;
 const DEFAULT_MAX_PHOTO_BYTES = 52428800;
 
-const photoTypes: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-};
-
 function response(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -29,10 +23,6 @@ function cleanText(value: unknown, maxLength: number): string | null {
   const cleaned = value.trim();
   if (!cleaned || cleaned.length > maxLength) return null;
   return cleaned;
-}
-
-function mb(bytes: number): string {
-  return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -176,136 +166,10 @@ async function handle(request: Request) {
   }
 
   const contentType = request.headers.get("content-type") || "";
-  const nowIso = new Date().toISOString();
-
-  /* ---------- CREATE (multipart) ---------- */
-  if (contentType.includes("multipart/form-data")) {
-    let form: FormData;
-    try {
-      form = await request.formData();
-    } catch {
-      return response({ error: "Invalid upload form." }, 400);
-    }
-
-    const me = await findParticipant(supabase, form.get("participant_code"), form.get("manage_token"));
-    if (!me) return response({ error: "We couldn't verify your participant code and token." }, 401);
-    if (me.status !== "active") {
-      return response({ error: "This registration can't create group photos right now." }, 409);
-    }
-    if (me.consent_group !== true) {
-      return response({
-        error: "Turn on group-photo participation in My Memories before uploading a group photo.",
-      }, 403);
-    }
-
-    const photo = form.get("photo");
-    if (!(photo instanceof File)) return response({ error: "Please attach a group photo." }, 400);
-    if (!photoTypes[photo.type]) {
-      return response({ error: "Please choose a JPG, PNG, or WebP image." }, 400);
-    }
-
-    const limits = await maxPhotoBytes(supabase);
-    if (photo.size === 0 || photo.size > limits.max) {
-      return response({ error: `Please choose an image smaller than ${mb(limits.max)}.` }, 400);
-    }
-
-    const { data: usage } = await supabase
-      .from("storage_usage")
-      .select("bytes_used")
-      .eq("participant_id", me.id)
-      .maybeSingle();
-    if (Number(usage?.bytes_used || 0) + photo.size > limits.quota) {
-      return response({ error: "You've reached your storage limit. Remove an older upload first." }, 413);
-    }
-
-    const caption = form.get("caption") == null || form.get("caption") === ""
-      ? null
-      : cleanText(form.get("caption"), 200);
-    if (form.get("caption") != null && form.get("caption") !== "" && caption === null) {
-      return response({ error: "Please keep the caption under 200 characters." }, 400);
-    }
-
-    let codes: string[] = [];
-    try {
-      const parsed = JSON.parse(String(form.get("codes") || "[]"));
-      if (Array.isArray(parsed)) codes = parsed.map((code) => String(code).trim().toUpperCase());
-    } catch {
-      return response({ error: "Invalid participant ID list." }, 400);
-    }
-
-    const resolved = await resolveCodes(supabase, codes, me.id);
-    if (resolved.error) {
-      return response({ error: resolved.error, unknown_codes: resolved.unknown_codes }, 400);
-    }
-    const people = resolved.people;
-
-    const mediaId = crypto.randomUUID();
-    const storagePath = `groups/${mediaId}.${photoTypes[photo.type]}`;
-    const bytes = new Uint8Array(await photo.arrayBuffer());
-
-    const { error: uploadError } = await supabase.storage
-      .from(BUCKET)
-      .upload(storagePath, bytes, { contentType: photo.type, upsert: false });
-    if (uploadError) {
-      console.error("Group storage upload failed:", uploadError.message);
-      return response({ error: "Couldn't store the photo. Please try again." }, 500);
-    }
-
-    const { error: mediaError } = await supabase.from("media").insert({
-      id: mediaId,
-      participant_id: me.id,
-      storage_path: storagePath,
-      bucket: BUCKET,
-      media_type: "photo",
-      purpose: "group",
-      moderation_status: "pending",
-      caption,
-      size_bytes: photo.size,
-      mime_type: photo.type,
-      campus: me.campus,
-      cohort: me.cohort,
-    });
-    if (mediaError) {
-      console.error("Group media insert failed:", mediaError.message);
-      await supabase.storage.from(BUCKET).remove([storagePath]);
-      return response({ error: "Couldn't save the photo. Please try again." }, 500);
-    }
-
-    const members = [
-      {
-        media_id: mediaId,
-        participant_id: me.id,
-        approval_status: "approved",
-        approved_at: nowIso,
-        invited_by: me.id,
-      },
-      // deno-lint-ignore no-explicit-any
-      ...people.map((person: any) => ({
-        media_id: mediaId,
-        participant_id: person.id,
-        approval_status: "pending",
-        invited_by: me.id,
-      })),
-    ];
-
-    const { error: membersError } = await supabase.from("group_photo_members").insert(members);
-    if (membersError) {
-      console.error("Group members insert failed:", membersError.message);
-      await supabase.from("media").delete().eq("id", mediaId);
-      await supabase.storage.from(BUCKET).remove([storagePath]);
-      return response({ error: "Couldn't link participants. Please try again." }, 500);
-    }
-
-    await addUsage(supabase, me.id, photo.size);
-
-    return response({
-      success: true,
-      media_id: mediaId,
-      invited: people.length,
-      unavailable_codes: resolved.unavailable,
-      message: "Group photo saved. Everyone you linked will be asked to approve it.",
-    }, 201);
+  if (!contentType.includes("application/json")) {
+    return response({ error: "This endpoint accepts JSON actions only. Upload group photos through the signed upload flow." }, 415);
   }
+  const nowIso = new Date().toISOString();
 
   /* ---------- JSON ACTIONS ---------- */
   let body: Record<string, unknown>;
