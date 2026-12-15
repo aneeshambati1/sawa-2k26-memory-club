@@ -1169,19 +1169,7 @@ function formHelpers(root) {
   return { formError, clearErrors, fieldError, focusFirst, syncSwitches, busy };
 }
 
-function railObserver(root, sections) {
-  const stepEls = new Map(Array.from(root.querySelectorAll("[data-step]")).map((e) => [e.dataset.step, e]));
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach((en) => {
-      if (!en.isIntersecting) return;
-      stepEls.forEach((e) => e.classList.remove("is-active"));
-      stepEls.get(en.target.id)?.classList.add("is-active");
-    });
-  }, { rootMargin: "-25% 0px -60% 0px", threshold: 0 });
-  sections.forEach((s) => { const el = root.querySelector(`#${s.id}`); if (el) io.observe(el); });
-  stepEls.get(sections[0]?.id)?.classList.add("is-active");
-  return io;
-}
+
 
 /* ---------- PAGE: WELCOME ---------- */
 function renderWelcome(root) {
