@@ -337,6 +337,8 @@ export async function handle(request: Request) {
 
     // deno-lint-ignore no-explicit-any
     const rows = (data || []) as any[];
+    const mediaIds = [...new Set(rows.map((row: any) => row.media?.id).filter(Boolean))] as string[];
+    for (const mediaId of mediaIds) await reconcileGroupApproval(supabase, mediaId, nowIso);
     const bucketPaths = new Map<string, Set<string>>();
     for (const row of rows) {
       const bucket = row.media.bucket || BUCKET;
