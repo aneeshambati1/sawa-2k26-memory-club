@@ -64,7 +64,7 @@ async function handle(request) {
   let adminRole = null;
   let authUser = null;
   if (kind === "admin") {
-    const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+    const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     if (!token) return response({ error: "Sign in required." }, 401);
     const auth = await db.auth.getUser(token);
     if (auth.error || !auth.data?.user) return response({ error: "Your session has expired. Please sign in again." }, 401);
