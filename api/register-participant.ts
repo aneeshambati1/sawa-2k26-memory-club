@@ -264,9 +264,16 @@ async function handle(request: Request) {
   return response({ error: "We couldn't complete your registration. Please try again." }, 503);
 }
 
-import { Readable } from "node:stream";
-
 export const config = { api: { bodyParser: false } };
+
+async function readIncomingBody(req: any): Promise<Buffer | undefined> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  if (!chunks.length) return undefined;
+  return Buffer.concat(chunks);
+}
 
 export default async function apiHandler(req: any, res: any) {
   try {
@@ -275,18 +282,18 @@ export default async function apiHandler(req: any, res: any) {
       if (raw === undefined) continue;
       headers.set(key, Array.isArray(raw) ? raw.join(", ") : String(raw));
     }
-    const init: RequestInit & { duplex?: "half" } = { method: req.method || "POST", headers };
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      init.body = Readable.toWeb(req) as unknown as BodyInit;
-      init.duplex = "half";
-    }
-    const request = new Request(new URL(req.url || "/", "https://" + (req.headers.host || "localhost")), init);
+    const method = req.method || "POST";
+    const body = method === "GET" || method === "HEAD" ? undefined : await readIncomingBody(req);
+    const request = new Request(
+      new URL(req.url || "/", "https://" + (req.headers.host || "localhost")),
+      { method, headers, body: body as unknown as BodyInit | undefined }
+    );
     const responseValue = await handle(request);
     res.statusCode = responseValue.status;
     responseValue.headers.forEach((value, key) => res.setHeader(key, value));
     res.end(Buffer.from(await responseValue.arrayBuffer()));
   } catch (error) {
-    console.error("[UNVI API] " + "register-participant" + " failed:", error);
+    console.error("[UNVI API] register-participant failed:", error);
     res.statusCode = 500;
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.end(JSON.stringify({ error: "The server is temporarily unavailable. Please try again." }));
