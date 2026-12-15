@@ -61,6 +61,30 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
   return data || null;
 }
 
+// Bring older uploads into line with the participant's current explicit choices.
+// Portraits only belong in the Common Gallery; participant gallery uploads can be
+// shared in fest collections with either fest-gallery or Common Gallery consent.
+async function autoApproveConsentedMedia(supabase: any, participant: any): Promise<void> {
+  if (!participant || participant.status !== "active") return;
+  const reviewedAt = new Date().toISOString();
+  if (participant.consent_common_gallery === true) {
+    const { error } = await supabase.from("media").update({
+      moderation_status: "approved", reviewed_at: reviewedAt, rejection_reason: null,
+    }).eq("participant_id", participant.id)
+      .in("purpose", ["portrait", "staff_portrait"])
+      .eq("moderation_status", "pending").is("removed_at", null);
+    if (error) console.error("Portrait auto-approval failed:", error.message);
+  }
+  if (participant.consent_gallery === true || participant.consent_common_gallery === true) {
+    const { error } = await supabase.from("media").update({
+      moderation_status: "approved", reviewed_at: reviewedAt, rejection_reason: null,
+    }).eq("participant_id", participant.id)
+      .in("purpose", ["gallery_photo", "gallery_video"])
+      .eq("moderation_status", "pending").is("removed_at", null);
+    if (error) console.error("Gallery auto-approval failed:", error.message);
+  }
+}
+
 // deno-lint-ignore no-explicit-any
 function publicProfile(me: any) {
   return {
@@ -131,6 +155,7 @@ export async function handle(request: Request) {
 
   /* ---------- LOOKUP / MY MEMORIES ---------- */
   if (action === "lookup" || action === "my_memories") {
+    await autoApproveConsentedMedia(supabase, me);
     const { data: portrait } = await supabase
       .from("media")
       .select("id, storage_path, bucket, media_type, moderation_status, rejection_reason, created_at")
@@ -288,6 +313,7 @@ export async function handle(request: Request) {
       .select("*")
       .eq("id", me.id)
       .single();
+    await autoApproveConsentedMedia(supabase, fresh);
 
     return response({
       success: true,
