@@ -17,9 +17,10 @@ Cloudflare may be used for DNS or CDN services, but it is not a second applicati
 - Students and faculty/staff use separate, guided registration journeys with the same step-by-step interaction pattern.
 - Each registration receives a server-issued participant ID and a downloadable keepsake.
 - Participant ID is an identifier, not a password. A separate private recovery credential protects account changes and recovery.
-- Photos and videos remain private until the applicable review and consent rules allow them to appear.
-- Group-photo tags require the tagged participant's approval.
-- Public community uploads do not require registration, but still remain private until approved.
+- Participant portraits publish automatically only with explicit Common Gallery consent; participant gallery uploads publish automatically only with fest-gallery or Common Gallery consent.
+- Public community uploads publish automatically only after the uploader confirms they have permission from everyone shown.
+- Group photos stay private to their linked participants and are fully approved only after every tagged participant accepts that specific photo. Each person's approval still gates their access.
+- Removing a sharing permission hides participant media from the corresponding public galleries; uploads without the matching permission stay private.
 - No phone number or guardian identity is collected. The under-18 permission attestation remains.
 
 ## Back-office quick guide
@@ -34,7 +35,7 @@ The administrator menu is grouped by the job being done:
 | **Operations** | Deletion requests, publishing, storage and upload limits. |
 | **System** | Administrator team and audit history (restricted to super administrators). |
 
-Most days, start at **Overview**, then open **Media → Photo desk** to review pending submissions. Approving a media item is what makes it eligible for the public gallery. Pending items are intentionally private.
+Most eligible uploads no longer need a manual queue decision: the matching explicit sharing permission triggers automatic publication. **Media → Photo desk** is reserved for items that lack the required permission, group photos still waiting on tagged participants, or items needing moderator attention. Pending items remain private.
 
 ### When a gallery looks empty
 
