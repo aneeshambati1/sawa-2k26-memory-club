@@ -750,10 +750,10 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
     <div class="envelope-body"><div class="envelope-inner">
       <div class="envelope-empty" data-p="empty">
         ${formal ? ART.portrait : ART.sleeve}
-        <p class="envelope-title">${formal ? (allowVideo ? "Add a portrait or short video" : "Add a portrait for the staff gallery") : (multiple ? "Slip photos into your memory sleeve" : (allowVideo ? "Slip a photo or short video into your memory sleeve" : "Slip a photo into your memory sleeve"))}</p>
+        <p class="envelope-title">${formal ? (allowVideo ? "Add a portrait or short video" : "Add a portrait for the staff gallery") : (multiple ? (allowVideo ? "Add photos and videos to your memory sleeve" : "Slip photos into your memory sleeve") : (allowVideo ? "Slip a photo or short video into your memory sleeve" : "Slip a photo into your memory sleeve"))}</p>
         <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 files per batch · repeat batches are welcome · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : (allowVideo ? "Photos up to 50 MB · videos up to 200 MB (MP4, WebM, MOV) · optional" : "JPG, PNG or WebP · up to 50 MB · optional")}</p>
         <div class="envelope-actions">
-          <button type="button" class="btn btn--soft" data-act="device">${multiple ? "Choose photos" : (allowVideo ? "Choose photo or video" : "Choose from device")}</button>
+          <button type="button" class="btn btn--soft" data-act="device">${multiple ? (allowVideo ? "Choose files" : "Choose photos") : (allowVideo ? "Choose photo or video" : "Choose from device")}</button>
           ${!multiple ? `<button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>` : ""}
         </div>
       </div>
@@ -2244,7 +2244,7 @@ function renderGallery(root) {
             <input type="checkbox" id="communityUploadConsent" required />
             <span>I have permission from everyone shown to share these files publicly in the UNVI gallery.</span>
           </label>
-          <p class="community-upload-note">Photos up to 50 MB · Videos up to 200 MB · Up to 10 files per batch. Unlimited repeat batches. Every upload is checked by the team before it appears publicly.</p>
+          <p class="community-upload-note">Photos up to 50 MB · Videos up to 200 MB · Up to 5 files per batch. Unlimited repeat batches. Every upload is checked by the team before it appears publicly.</p>
           <p class="form-error" id="communityUploadError" role="alert"></p>
           <button class="btn btn--primary community-upload-submit" type="submit" id="communityUploadSubmit">Send to the memory club ↗</button>
         </form>
