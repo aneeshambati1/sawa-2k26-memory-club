@@ -413,7 +413,9 @@ export async function handle(request: Request) {
       participant_type: row.participants?.participant_type || (row.participant_id ? null : "Guest"),
       is_guest_upload: !row.participant_id && row.photo_credits?.[0]?.source === "community_guest",
       has_gallery_consent: row.participants
-        ? (row.participants.consent_common_gallery === true || row.participants.consent_gallery === true)
+        ? (["portrait", "staff_portrait"].includes(row.purpose)
+          ? row.participants.consent_common_gallery === true
+          : (row.participants.consent_common_gallery === true || row.participants.consent_gallery === true))
         : row.photo_credits?.[0]?.consent_to_publish === true,
       has_social_consent: row.participants?.consent_social === true,
     }));
@@ -497,6 +499,15 @@ export async function handle(request: Request) {
       return response({ error: "Staff coordinators can only moderate staff media." }, 403);
     }
 
+    // Portraits may only be published to the Common Gallery with that exact opt-in.
+    if (decision === "approve" && ["portrait", "staff_portrait"].includes(media.purpose)) {
+      // deno-lint-ignore no-explicit-any
+      const mediaRecord = media as any;
+      if (!mediaRecord.participant_id || mediaRecord.participants?.consent_common_gallery !== true) {
+        return response({ error: "This portrait stays private until the participant enables Common Gallery sharing." }, 409);
+      }
+    }
+
     // Community gallery items need the owner's publication consent on record.
     if (decision === "approve" && ["gallery_photo", "gallery_video"].includes(media.purpose)) {
       // deno-lint-ignore no-explicit-any
@@ -515,6 +526,19 @@ export async function handle(request: Request) {
             ? "This person hasn't given gallery publication consent. Ask them to enable it in My Memories first."
             : "This community upload is missing its public-sharing permission confirmation.",
         }, 409);
+      }
+    }
+
+    // A group photo cannot be globally approved until every tagged participant
+    // has accepted this particular photo. The uploader's own opt-in is not enough.
+    if (decision === "approve" && media.purpose === "group") {
+      const { data: members, error: membersError } = await supabase
+        .from("group_photo_members")
+        .select("approval_status")
+        .eq("media_id", mediaId);
+      if (membersError || !Array.isArray(members) || members.length === 0 ||
+          members.some((member: any) => member.approval_status !== "approved")) {
+        return response({ error: "Everyone tagged in this group photo must approve it before it can be approved." }, 409);
       }
     }
 
