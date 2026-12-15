@@ -1,4 +1,5 @@
 import { createClient } from "./_lib/supabase-compat.js";
+import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 import { randomUUID, createHash } from "node:crypto";
 
 const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
@@ -180,28 +181,14 @@ async function handle(request) {
   }, 201);
 }
 
-import { Readable } from "node:stream";
 export const config = { api: { bodyParser: false } };
-export default async function apiHandler(req, res) {
+
+export default async function apiHandler(req: any, res: any) {
   try {
-    const headers = new Headers();
-    for (const [key, raw] of Object.entries(req.headers || {})) {
-      if (raw !== undefined) headers.set(key, Array.isArray(raw) ? raw.join(", ") : String(raw));
-    }
-    const init: RequestInit & { duplex?: "half" } = { method: req.method || "POST", headers };
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      init.body = Readable.toWeb(req) as unknown as BodyInit;
-      init.duplex = "half";
-    }
-    const request = new Request(new URL(req.url || "/", "https://" + (req.headers.host || "localhost")), init);
-    const value = await handle(request);
-    res.statusCode = value.status;
-    value.headers.forEach((entry, key) => res.setHeader(key, entry));
-    res.end(Buffer.from(await value.arrayBuffer()));
+    const request = await createVercelRequest(req);
+    const responseValue = await handle(request);
+    await sendVercelResponse(res, responseValue);
   } catch (error) {
-    console.error("[UNVI API] community-upload failed:", error);
-    res.statusCode = 500;
-    res.setHeader("content-type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: "The community upload service is temporarily unavailable." }));
+    sendVercelError(res, "community-upload", error, "The community upload service is temporarily unavailable.");
   }
 }
