@@ -45,7 +45,7 @@ async function settings(db) {
   };
 }
 
-async function handle(request) {
+export async function handle(request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
 

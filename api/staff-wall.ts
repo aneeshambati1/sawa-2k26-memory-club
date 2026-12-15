@@ -36,7 +36,7 @@ function clientIp(request: Request): string {
   return forwarded?.split(",")[0]?.trim() || connecting || "unknown";
 }
 
-async function handle(request: Request) {
+export async function handle(request: Request) {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }

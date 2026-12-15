@@ -162,7 +162,7 @@ async function writeUsage(supabase: any, participantId: string, bytes: number, c
   if (error) console.error("Storage usage update failed:", error.message);
 }
 
-async function handle(request: Request) {
+export async function handle(request: Request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
 

@@ -112,7 +112,7 @@ async function likeInfo(supabase: any, mediaIds: string[], visitorKey: string | 
   return { counts, liked };
 }
 
-async function handle(request: Request) {
+export async function handle(request: Request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
 

@@ -166,7 +166,7 @@ async function refundUsage(supabase: any, participantId: string | null, bytes: n
   if (error) console.error("Quota refund failed:", error.message);
 }
 
-async function handle(request: Request) {
+export async function handle(request: Request) {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }

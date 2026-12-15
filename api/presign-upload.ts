@@ -41,7 +41,7 @@ async function loadSettings(db) {
     allowed_video_types: Array.isArray(data?.allowed_video_types) ? data.allowed_video_types : Object.keys(videoExt),
   };
 }
-async function handle(request) {
+export async function handle(request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
   let body;
