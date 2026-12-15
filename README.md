@@ -62,6 +62,7 @@ Server-only environment variables are required for API routes:
 - `DATABASE_URL` — Neon pooled PostgreSQL connection string
 - `NEON_AUTH_JWKS_URL` — Neon Auth JWKS URL
 - `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` — scoped Neon Object Storage credentials for the private media bucket
+- `NEON_STORAGE_BUCKET` — private bucket name (`memory-media` locally/production; `memory-media-preview` in the shared Preview environment)
 
 Run `npm run build` to create the production frontend bundle.
 
@@ -69,7 +70,7 @@ Run `npm run build` to create the production frontend bundle.
 
 ## Deploy
 
-Deploy the full application through the connected Vercel project. Configure the public `VITE_NEON_URL` and the server-only variables above separately for Production and Preview. Preview branches must use their own Neon database branch and private storage bucket; do not point a preview at production data.
+Deploy the full application through the connected Vercel project. Configure the public `VITE_NEON_URL` and the server-only variables above separately for Production and Preview. The current Vercel Preview environment uses a shared, isolated Neon test branch and private `memory-media-preview` bucket; preview deployments therefore share test data with one another, but never with Production. If a preview needs isolated test data, give that branch its own Neon database branch, Object Storage endpoint, bucket, and branch-scoped environment variables.
 
 Do not switch the public address to a static Cloudflare Pages deployment unless its `/api` routes are deliberately connected to the same backend or Pages Functions have been added and verified.
 
