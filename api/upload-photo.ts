@@ -59,18 +59,6 @@ async function signStoredRows(supabase: any, rows: any[], expiresIn = 900) {
 const CODE_RE = /^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
 const TOKEN_RE = /^(?:unvi|sawa)_mt_[A-Za-z0-9_-]{32}$/;
 
-const photoExt: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-};
-
-const videoExt: Record<string, string> = {
-  "video/mp4": "mp4",
-  "video/webm": "webm",
-  "video/quicktime": "mov",
-};
-
 type Settings = {
   max_photo_bytes: number;
   max_video_bytes: number;
@@ -96,10 +84,6 @@ function response(body: Record<string, unknown>, status = 200) {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
-}
-
-function mb(bytes: number): string {
-  return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -185,9 +169,11 @@ async function handle(request: Request) {
 
   const settings = await loadSettings(supabase);
   const contentType = request.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    return response({ error: "This endpoint accepts JSON actions only. File bytes must use the signed upload flow." }, 415);
+  }
 
   /* ================= JSON ACTIONS ================= */
-  if (!contentType.includes("multipart/form-data")) {
     let body: Record<string, unknown>;
     try {
       body = await request.json();
@@ -423,228 +409,6 @@ async function handle(request: Request) {
     }
 
     return response({ error: "Unknown action." }, 400);
-  }
-
-  /* ================= MULTIPART UPLOAD ================= */
-  const ipHash = await sha256Hex(clientIp(request));
-  const { data: allowed, error: rateError } = await supabase.rpc("allow_action_attempt", {
-    p_rate_key: `upload:${ipHash}`,
-    p_max: 200,
-  });
-  if (rateError) {
-    console.error("Rate-limit check failed:", rateError.message);
-    return response({ error: "Uploads are temporarily unavailable." }, 503);
-  }
-  if (allowed !== true) {
-    return response({ error: "Too many uploads. Please try again later." }, 429);
-  }
-
-  let form: FormData;
-  try {
-    form = await request.formData();
-  } catch {
-    return response({ error: "Invalid upload form." }, 400);
-  }
-
-  const me = await findParticipant(supabase, form.get("participant_code"), form.get("manage_token"));
-  if (!me) return response({ error: "We couldn't verify your participant code and token." }, 401);
-  if (me.status === "deleted") return response({ error: "This registration has been deleted." }, 410);
-  if (me.status === "deletion_requested") {
-    return response({ error: "A deletion request is in progress for this registration." }, 409);
-  }
-
-  const mode = String(form.get("action") || "portrait");
-  const captionRaw = form.get("caption");
-  const caption = typeof captionRaw === "string" && captionRaw.trim()
-    ? captionRaw.trim().slice(0, 200)
-    : null;
-
-  /* ---------- Portrait: one current photo per person ---------- */
-  if (mode === "portrait") {
-    const photo = form.get("photo");
-    if (!(photo instanceof File)) return response({ error: "Please attach a photo file." }, 400);
-    if (!settings.allowed_photo_types.includes(photo.type) || !photoExt[photo.type]) {
-      return response({ error: "Please choose a JPG, PNG, or WebP image." }, 400);
-    }
-    if (photo.size === 0 || photo.size > settings.max_photo_bytes) {
-      return response({ error: `Please choose an image smaller than ${mb(settings.max_photo_bytes)}.` }, 400);
-    }
-
-    const usage = await usageOf(supabase, me.id);
-    if (usage.bytes_used + photo.size > settings.participant_quota_bytes) {
-      return response({ error: "You've reached your storage limit. Remove an older upload first." }, 413);
-    }
-
-    const { data: existing } = await supabase
-      .from("media")
-      .select("id, storage_path, size_bytes, bucket")
-      .eq("participant_id", me.id)
-      .in("purpose", ["portrait", "staff_portrait"]);
-    const oldRows = existing || [];
-    if (oldRows.length > 0) {
-      const removeError = await removeStoredRows(supabase, oldRows);
-      if (removeError) return response({ error: "Could not replace the previous photo. Please try again." }, 500);
-      await supabase.from("media").delete().eq("participant_id", me.id)
-        .in("purpose", ["portrait", "staff_portrait"]);
-    }
-    const freed = oldRows.reduce((n: number, r: { size_bytes: number }) => n + Number(r.size_bytes || 0), 0);
-
-    const mediaId = crypto.randomUUID();
-    const storagePath = `portraits/${me.id}/${mediaId}.${photoExt[photo.type]}`;
-    const bytes = new Uint8Array(await photo.arrayBuffer());
-
-    const { error: uploadError } = await supabase.storage
-      .from(BUCKET)
-      .upload(storagePath, bytes, { contentType: photo.type, upsert: false });
-    if (uploadError) {
-      console.error("Storage upload failed:", uploadError.message);
-      return response({ error: "Couldn't store your photo. Please try again." }, 500);
-    }
-
-    const purpose = me.participant_type === "Student" ? "portrait" : "staff_portrait";
-    const { error: insertError } = await supabase.from("media").insert({
-      participant_id: me.id,
-      storage_path: storagePath,
-      bucket: BUCKET,
-      media_type: "photo",
-      purpose,
-      moderation_status: "pending",
-      size_bytes: photo.size,
-      mime_type: photo.type,
-      caption,
-    });
-    if (insertError) {
-      console.error("Media insert failed:", insertError.message);
-      await supabase.storage.from(BUCKET).remove([storagePath]);
-      return response({ error: "Couldn't save your photo. Please try again." }, 500);
-    }
-
-    await writeUsage(
-      supabase,
-      me.id,
-      Math.max(0, usage.bytes_used - freed) + photo.size,
-      Math.max(0, usage.file_count - oldRows.length) + 1,
-    );
-
-    return response({
-      success: true,
-      media_id: mediaId,
-      moderation_status: "pending",
-      message: "Photo received. It will appear publicly only after review.",
-    }, 201);
-  }
-
-  /* ---------- Gallery batch: up to N files, photos or videos ---------- */
-  if (mode === "gallery") {
-    const files = form.getAll("files").filter((f): f is File => f instanceof File);
-    if (files.length === 0) return response({ error: "Please attach at least one file." }, 400);
-    if (files.length > settings.max_files_per_batch) {
-      return response({ error: `You can send up to ${settings.max_files_per_batch} files at a time.` }, 400);
-    }
-
-    const usage = await usageOf(supabase, me.id);
-    const total = files.reduce((n, f) => n + f.size, 0);
-
-    for (const file of files) {
-      const isVideo = settings.allowed_video_types.includes(file.type);
-      const isPhoto = settings.allowed_photo_types.includes(file.type);
-      if (!isVideo && !isPhoto) {
-        return response({ error: `${file.name}: unsupported file type.` }, 400);
-      }
-      if (file.size === 0) {
-        return response({ error: `${file.name}: that file is empty.` }, 400);
-      }
-      if (isPhoto && file.size > settings.max_photo_bytes) {
-        return response({ error: `${file.name}: photos must be under ${mb(settings.max_photo_bytes)}.` }, 400);
-      }
-      if (isVideo && file.size > settings.max_video_bytes) {
-        return response({ error: `${file.name}: videos must be under ${mb(settings.max_video_bytes)}.` }, 400);
-      }
-    }
-
-    const batchId = crypto.randomUUID();
-    const uploadedPaths: string[] = [];
-    const results: Array<Record<string, unknown>> = [];
-    let storedBytes = 0;
-    let storedCount = 0;
-
-    for (const file of files) {
-      const isVideo = settings.allowed_video_types.includes(file.type);
-      const ext = isVideo ? videoExt[file.type] : photoExt[file.type];
-      if (!ext) {
-        results.push({ name: file.name, ok: false, error: "Unsupported file type." });
-        continue;
-      }
-      const mediaId = crypto.randomUUID();
-      const folder = isVideo ? "gallery-videos" : "gallery-photos";
-      const storagePath = `${folder}/${me.id}/${mediaId}.${ext}`;
-      const bytes = new Uint8Array(await file.arrayBuffer());
-
-      const { error: uploadError } = await supabase.storage
-        .from(BUCKET)
-        .upload(storagePath, bytes, { contentType: file.type, upsert: false });
-      if (uploadError) {
-        console.error("Batch storage upload failed:", uploadError.message);
-        results.push({ name: file.name, ok: false, error: "Couldn't store this file." });
-        continue;
-      }
-      uploadedPaths.push(storagePath);
-
-      const { error: insertError } = await supabase.from("media").insert({
-        participant_id: me.id,
-        storage_path: storagePath,
-        bucket: BUCKET,
-        media_type: isVideo ? "video" : "photo",
-        purpose: isVideo ? "gallery_video" : "gallery_photo",
-        moderation_status: "pending",
-        size_bytes: file.size,
-        mime_type: file.type,
-        batch_id: batchId,
-        caption,
-        campus: me.campus,
-        cohort: me.cohort,
-      });
-      if (insertError) {
-        console.error("Batch media insert failed:", insertError.message);
-        await supabase.storage.from(BUCKET).remove([storagePath]);
-        uploadedPaths.pop();
-        results.push({ name: file.name, ok: false, error: "Couldn't save this file." });
-        continue;
-      }
-
-      storedBytes += file.size;
-      storedCount += 1;
-      results.push({
-        name: file.name,
-        ok: true,
-        media_id: mediaId,
-        media_type: isVideo ? "video" : "photo",
-        moderation_status: "pending",
-      });
-    }
-
-    if (storedCount === 0) {
-      if (uploadedPaths.length > 0) await supabase.storage.from(BUCKET).remove(uploadedPaths);
-      return response({ error: "None of those files could be saved.", results }, 500);
-    }
-
-    await writeUsage(supabase, me.id, usage.bytes_used + storedBytes, usage.file_count + storedCount);
-
-    return response({
-      success: true,
-      batch_id: batchId,
-      accepted: storedCount,
-      results,
-      usage: {
-        bytes_used: usage.bytes_used + storedBytes,
-        file_count: usage.file_count + storedCount,
-        quota_bytes: settings.participant_quota_bytes,
-      },
-      message: "Received. Every file stays private until the team approves it.",
-    }, 201);
-  }
-
-  return response({ error: "Unknown upload mode." }, 400);
 }
 
 import { Readable } from "node:stream";
