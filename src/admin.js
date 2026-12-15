@@ -467,7 +467,7 @@ export function createAdminPage(deps) {
                   <button class="btn btn--danger btn--sm" data-decision="reject">Reject</button>
                 </div>
               </div>
-            </article>`).join("")}</div>` : empty("Queue is clear", "Every submitted photo and video has been reviewed."));
+            </article>`).join("")}</div>` : empty("Queue is clear", "No uploads currently need moderator attention. Eligible consented media publishes automatically."));
 
         w.querySelector(".queue")?.addEventListener("click", async (e) => {
           const btn = e.target.closest("[data-decision]");
