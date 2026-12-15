@@ -114,6 +114,18 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
   return data || null;
 }
 
+// Publication is automatic only when the participant has opted into the exact
+// destination used by the public gallery. Missing consent keeps the object private.
+function autoApproveForConsent(purpose: string, participant: any): boolean {
+  if (purpose === "portrait" || purpose === "staff_portrait") {
+    return participant?.consent_common_gallery === true;
+  }
+  if (purpose === "gallery_photo" || purpose === "gallery_video") {
+    return participant?.consent_gallery === true || participant?.consent_common_gallery === true;
+  }
+  return false;
+}
+
 // deno-lint-ignore no-explicit-any
 async function loadSettings(supabase: any): Promise<Settings> {
   const { data } = await supabase
@@ -254,6 +266,9 @@ export async function handle(request: Request) {
       }
 
       const kind = intents[0].extra?.kind;
+      const autoApproved = intents.every((intent: any) => autoApproveForConsent(intent.purpose, me));
+      const moderationStatus = autoApproved ? "approved" : "pending";
+      const reviewedAt = autoApproved ? new Date().toISOString() : null;
       if (intents.some((i: any) => i.extra?.kind !== kind)) return response({ error: "This upload batch is invalid." }, 400);
       if (kind === "portrait" && intents.length !== 1) return response({ error: "Upload one portrait at a time." }, 400);
       if (kind === "gallery" && (intents.length > settings.max_files_per_batch ||
@@ -279,7 +294,7 @@ export async function handle(request: Request) {
         const { error: insertError } = await supabase.from("media").insert({
           id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
           bucket: storageBucket(intent.bucket), media_type: intent.media_type === "video" ? "video" : "photo", purpose: intent.purpose,
-          moderation_status: "pending", size_bytes: intent.size_bytes,
+          moderation_status: moderationStatus, reviewed_at: reviewedAt, size_bytes: intent.size_bytes,
           mime_type: intent.mime_type, caption: intent.caption, campus: me.campus, cohort: me.cohort
         });
         if (insertError) {
@@ -294,7 +309,7 @@ export async function handle(request: Request) {
           const { error: insertError } = await supabase.from("media").insert({
             id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
             bucket: storageBucket(intent.bucket), media_type: intent.media_type, purpose: intent.purpose,
-            moderation_status: "pending", size_bytes: intent.size_bytes, mime_type: intent.mime_type,
+            moderation_status: moderationStatus, reviewed_at: reviewedAt, size_bytes: intent.size_bytes, mime_type: intent.mime_type,
             caption: intent.caption, campus: me.campus, cohort: me.cohort, batch_id: intent.batch_id
           });
           if (insertError) {
@@ -309,7 +324,9 @@ export async function handle(request: Request) {
       return response({
         success: true, accepted: intents.length, batch_id: intents[0].batch_id || null,
         media_ids: intents.map((i: any) => i.media_id),
-        message: "Received. Every file stays private until the team approves it."
+        message: autoApproved
+          ? "Uploaded and published automatically wherever your sharing permissions allow."
+          : "Saved privately. Turn on the matching gallery permission in My Memories to share it publicly."
       }, 201);
     }
 
