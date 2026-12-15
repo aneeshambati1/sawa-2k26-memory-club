@@ -124,7 +124,7 @@ async function loadSettings(supabase: any): Promise<Settings> {
   return {
     max_photo_bytes: Number(data.max_photo_bytes) || defaultSettings.max_photo_bytes,
     max_video_bytes: Number(data.max_video_bytes) || defaultSettings.max_video_bytes,
-    max_files_per_batch: Number(data.max_files_per_batch) || defaultSettings.max_files_per_batch,
+    max_files_per_batch: Math.min(5, Math.max(1, Number(data.max_files_per_batch) || defaultSettings.max_files_per_batch)),
     max_video_seconds: Number(data.max_video_seconds) || defaultSettings.max_video_seconds,
     participant_quota_bytes: Number(data.participant_quota_bytes) || defaultSettings.participant_quota_bytes,
     allowed_photo_types: Array.isArray(data.allowed_photo_types) && data.allowed_photo_types.length
