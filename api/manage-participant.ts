@@ -1,5 +1,6 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
+import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -107,21 +108,7 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
   if (typeof code !== "string" || !CODE_PATTERN.test(code)) return null;
   if (typeof token !== "string" || !TOKEN_PATTERN.test(token)) return null;
   const hash = await sha256Hex(token);
-  const { data: recoveryData } = await supabase
-    .from("participants")
-    .select("*")
-    .eq("participant_code", code)
-    .eq("manage_token_hash", hash)
-    .maybeSingle();
-  if (recoveryData) return recoveryData;
-
-  const { data: sessionData } = await supabase
-    .from("participants")
-    .select("*")
-    .eq("participant_code", code)
-    .eq("manage_session_token_hash", hash)
-    .maybeSingle();
-  return sessionData || null;
+  return await findParticipantByTokenHash(supabase, code, hash);
 }
 
 // Bring older uploads into line with the participant's current explicit choices.
