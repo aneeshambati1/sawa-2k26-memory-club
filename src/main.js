@@ -39,7 +39,7 @@ const STUDENT_SECTIONS = [
   { id: "sec-social", label: "Optional details" },
   { id: "sec-photo", label: "Your photo or video" },
   { id: "sec-consent", label: "Permissions" },
-  { id: "sec-security", label: "Private password" },
+  { id: "sec-security", label: "4-digit PIN" },
   { id: "sec-review", label: "Review" }
 ];
 const FACULTY_SECTIONS = [
@@ -48,7 +48,7 @@ const FACULTY_SECTIONS = [
   { id: "sec-details-social", label: "Optional details" },
   { id: "sec-portrait", label: "Your photo or video" },
   { id: "sec-visibility", label: "Visibility" },
-  { id: "sec-security", label: "Private password" },
+  { id: "sec-security", label: "4-digit PIN" },
   { id: "sec-review", label: "Review" }
 ];
 
@@ -1257,7 +1257,7 @@ function renderGate(root, returnPath) {
       bad = true;
     }
     if (!password && !TOKEN_RE.test(token)) {
-      root.querySelector('[data-error="token"]').textContent = "Enter your password, or use the recovery key from an older registration.";
+      root.querySelector('[data-error="token"]').textContent = "Enter your 4-digit PIN, or use the recovery key from an older registration.";
       root.querySelector('[data-field="token"]').classList.add("has-error");
       bad = true;
     }
@@ -1423,7 +1423,7 @@ function validateRegistrationStep(root, form, helpers, step, audience) {
     const password = String(data.get("memory_password") || "");
     const confirm = String(data.get("memory_password_confirm") || "");
     if (!/^\d{4}$/.test(password)) add("memory_password", "Choose exactly 4 digits for your PIN.");
-    else if (password !== confirm) add("memory_password_confirm", "Those passwords do not match yet.");
+    else if (password !== confirm) add("memory_password_confirm", "Those PINs do not match yet.");
   }
 
   if (errors.length) {
@@ -1557,7 +1557,7 @@ function renderStudentRegister(root) {
         </section>
         <section class="form-section" id="sec-security" hidden>
           <div class="section-head"><span class="section-num">06</span><h2 class="section-title">Create your 4-digit PIN</h2></div>
-          <p class="section-hint">Use this password with your participant ID to open My Memories on another device. Choose something only you know.</p>
+          <p class="section-hint">Use this PIN with your participant ID to open My Memories on a new device.</p>
           <div class="field" data-field="memory_password">
             <label class="field-label" for="f-memory-password">Create a 4-digit PIN</label>
             <input class="input pin-input" id="f-memory-password" name="memory_password" type="password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="off" placeholder="••••" />
@@ -1760,7 +1760,7 @@ function renderStudentRegister(root) {
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
     if (p.consent_social && !p.instagram) errors.push(["instagram", "Social attribution needs your Instagram username."]);
     if (!/^\d{4}$/.test(p.memory_password)) errors.push(["memory_password", "Choose exactly 4 digits for your PIN."]);
-    if (p.memory_password !== String(d.get("memory_password_confirm") || "")) errors.push(["memory_password_confirm", "Those passwords do not match yet."]);
+    if (p.memory_password !== String(d.get("memory_password_confirm") || "")) errors.push(["memory_password_confirm", "Those PINs do not match yet."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "A few things need fixing before we can seal this.";
@@ -2199,7 +2199,7 @@ function renderFacultyRegister(root) {
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
     if (p.consent_social && !p.instagram) errors.push(["instagram", "Social attribution needs your Instagram username."]);
     if (!/^\d{4}$/.test(p.memory_password)) errors.push(["memory_password", "Choose exactly 4 digits for your PIN."]);
-    if (p.memory_password !== String(d.get("memory_password_confirm") || "")) errors.push(["memory_password_confirm", "Those passwords do not match yet."]);
+    if (p.memory_password !== String(d.get("memory_password_confirm") || "")) errors.push(["memory_password_confirm", "Those PINs do not match yet."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "Please review the highlighted fields.";
@@ -3522,15 +3522,15 @@ function renderMemories(root) {
             <p>Your participant ID is shareable. Your 4-digit PIN is the private key for My Memories on a new device.</p>
             <form id="memoryPasswordForm" novalidate>
               <div class="field">
-                <label class="field-label" for="m-new-password">New password</label>
+                <label class="field-label" for="m-new-password">New 4-digit PIN</label>
                 <input class="input pin-input" id="m-new-password" type="password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="off" placeholder="••••" />
               </div>
               <div class="field">
-                <label class="field-label" for="m-confirm-password">Confirm new password</label>
+                <label class="field-label" for="m-confirm-password">Confirm your PIN</label>
                 <input class="input pin-input" id="m-confirm-password" type="password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="off" placeholder="••••" />
               </div>
               <p class="form-error" id="memoryPasswordError" role="alert"></p>
-              <button class="btn btn--soft" type="submit" id="saveMemoryPassword">${p.has_password ? "Update password" : "Set my password"}</button>
+              <button class="btn btn--soft" type="submit" id="saveMemoryPassword">${p.has_password ? "Update 4-digit PIN" : "Set my PIN"}</button>
             </form>
           </section>
 
@@ -3597,7 +3597,7 @@ function renderMemories(root) {
         return;
       }
       if (password !== confirm) {
-        error.textContent = "Those passwords do not match yet.";
+        error.textContent = "Those PINs do not match yet.";
         return;
       }
       button.disabled = true;
@@ -3611,7 +3611,7 @@ function renderMemories(root) {
       } catch (err) {
         error.textContent = err.message;
         button.disabled = false;
-        button.textContent = p.has_password ? "Update password" : "Set my password";
+        button.textContent = p.has_password ? "Update 4-digit PIN" : "Set my PIN";
       }
     });
 
