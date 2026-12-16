@@ -253,12 +253,12 @@ export async function handle(request: Request) {
       .eq("participant_code", code)
       .maybeSingle();
     if (accountError || !account) {
-      return response({ error: "That participant ID and password were not recognised. Older registrations can use their recovery key." }, 401);
+      return response({ error: "That participant ID and PIN were not recognised. Older registrations can use their recovery key." }, 401);
     }
     if (account.status === "deleted") return response({ error: "This registration has been deleted." }, 410);
     if (typeof account.manage_password_hash !== "string" ||
         !(await verifyMemoryPassword(password, account.manage_password_hash))) {
-      return response({ error: "That participant ID and password were not recognised. Older registrations can use their recovery key." }, 401);
+      return response({ error: "That participant ID and PIN were not recognised. Older registrations can use their recovery key." }, 401);
     }
 
     const manageToken = randomManageToken();
