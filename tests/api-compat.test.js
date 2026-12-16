@@ -254,3 +254,12 @@ test("upload cleanup removes objects by bucket and deletes abandoned intents", a
   ]);
   assert.deepEqual(deletedIds, ["1", "2"]);
 });
+
+
+test("community-upload source uses shared cleanup for failed confirmations", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../api/community-upload.ts", import.meta.url), "utf8");
+  assert.match(source, /cleanupUploadedIntents\(db, intents, BUCKET\)/);
+  assert.match(source, /cleanupPreparedIntents\(\)/);
+  assert.match(source, /Community upload intent consumption failed/);
+});
