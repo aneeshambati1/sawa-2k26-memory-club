@@ -218,3 +218,38 @@ test("participant credential lookup propagates database failures instead of retu
     /authentication is temporarily unavailable/i,
   );
 });
+
+
+test("upload cleanup removes objects by bucket and deletes abandoned intents", async () => {
+  const { cleanupUploadedIntents } = await import("../api/_lib/upload-cleanup.js");
+  const removals = [];
+  const deletedIds = [];
+  const db = {
+    storage: { from: (bucket) => ({
+      remove: async (paths) => { removals.push({ bucket, paths }); return { error: null }; },
+    }) },
+    from: (table) => {
+      assert.equal(table, "upload_intents");
+      const query = {
+        delete: () => query,
+        in: async (column, values) => {
+          assert.equal(column, "id");
+          deletedIds.push(...values);
+          return { error: null };
+        },
+      };
+      return query;
+    },
+  };
+  const errors = await cleanupUploadedIntents(db, [
+    { id: "1", bucket: "private-a", storage_path: "a.jpg" },
+    { id: "2", bucket: "private-b", storage_path: "b.jpg" },
+    { id: "3", bucket: "private-a", storage_path: "c.jpg", consumed_at: "already-done" },
+  ], "private-default");
+  assert.deepEqual(errors, []);
+  assert.deepEqual(removals, [
+    { bucket: "private-a", paths: ["a.jpg"] },
+    { bucket: "private-b", paths: ["b.jpg"] },
+  ]);
+  assert.deepEqual(deletedIds, ["1", "2"]);
+});
