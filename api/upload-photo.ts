@@ -1,6 +1,7 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
+import { wouldExceedQuota } from "./_lib/upload-limits.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -273,12 +274,28 @@ export async function handle(request: Request) {
       if (!["portrait", "gallery"].includes(kind)) return response({ error: "Unknown upload mode." }, 400);
 
       const usage = await usageOf(supabase, me.id);
+      const totalIncomingBytes = intents.reduce((n: number, intent: any) => n + Number(intent.size_bytes || 0), 0);
+      if (kind === "gallery" && wouldExceedQuota(
+        usage.bytes_used, totalIncomingBytes, settings.participant_quota_bytes,
+      )) {
+        await removeStoredRows(supabase, intents.map((i: any) => ({ bucket: i.bucket, storage_path: i.storage_path })));
+        await supabase.from("upload_intents").delete().in("id", intentIds);
+        return response({ error: "This batch would exceed your 1 GB storage allowance. Remove older uploads first." }, 413);
+      }
       if (kind === "portrait") {
-        const { data: oldRows } = await supabase.from("media")
+        const { data: oldRows, error: oldError } = await supabase.from("media")
           .select("id, storage_path, size_bytes, bucket").eq("participant_id", me.id)
           .in("purpose", ["portrait", "staff_portrait"]);
+        if (oldRows === null && oldError) {
+          return response({ error: "We couldn't check your current portrait storage. Please try again." }, 503);
+        }
         const old = oldRows || [];
         const freed = old.reduce((n: number, row: any) => n + Number(row.size_bytes || 0), 0);
+        if (wouldExceedQuota(usage.bytes_used, totalIncomingBytes, settings.participant_quota_bytes, freed)) {
+          await removeStoredRows(supabase, intents.map((i: any) => ({ bucket: i.bucket, storage_path: i.storage_path })));
+          await supabase.from("upload_intents").delete().in("id", intentIds);
+          return response({ error: "This portrait would exceed your 1 GB storage allowance." }, 413);
+        }
         if (old.length) {
           const removeError = await removeStoredRows(supabase, old);
           if (removeError) return response({ error: "Could not replace the previous photo. Please try again." }, 500);
