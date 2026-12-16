@@ -48,12 +48,13 @@ jobs:
           const base = process.env.UNVI_PREVIEW_URL;
           const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
           let lastError = "Preview API did not return a published portrait.";
-          for (let attempt = 1; attempt <= 24; attempt++) {
+          for (let attempt = 1; attempt <= 8; attempt++) {
             try {
               const response = await fetch(base + "/api/public-gallery", {
                 method: "POST",
                 headers: { "content-type": "application/json" },
-                body: JSON.stringify({ type: "common", limit: 20 })
+                body: JSON.stringify({ type: "common", limit: 20 }),
+                signal: AbortSignal.timeout(12000)
               });
               const payload = await response.json();
               if (!response.ok || payload.success !== true || !Array.isArray(payload.items)) {
@@ -61,7 +62,8 @@ jobs:
               }
               const photo = payload.items.find((item) => typeof item.photo_url === "string" && item.photo_url);
               if (!photo) throw new Error("Common Gallery has no consented portrait with a signed image URL yet.");
-              const image = await fetch(photo.photo_url);
+              console.log("Gallery returned a signed portrait URL; checking private object delivery.");
+              const image = await fetch(photo.photo_url, { signal: AbortSignal.timeout(12000) });
               if (!image.ok) throw new Error("Signed image request returned HTTP " + image.status + ".");
               const type = image.headers.get("content-type") || "";
               if (!type.startsWith("image/")) throw new Error("Signed media URL did not return an image (" + type + ").");
@@ -71,10 +73,10 @@ jobs:
               process.exit(0);
             } catch (error) {
               lastError = error instanceof Error ? error.message : String(error);
-              if (attempt < 24) await sleep(10000);
+              if (attempt < 8) await sleep(5000);
             }
           }
-          throw new Error("Common Gallery E2E failed after 4 minutes: " + lastError);
+          throw new Error("Common Gallery E2E failed after bounded retries: " + lastError);
           NODE
 
       - name: Upload deployable frontend bundle
