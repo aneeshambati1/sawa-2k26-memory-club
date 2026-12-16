@@ -3,3 +3,7 @@
 export function canUploadParticipantGallery(participant) {
   return participant?.consent_gallery === true || participant?.consent_common_gallery === true;
 }
+
+export function canPublishParticipantPortrait(participant) {
+  return participant?.consent_common_gallery === true;
+}
