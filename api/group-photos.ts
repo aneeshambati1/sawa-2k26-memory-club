@@ -255,7 +255,18 @@ export async function handle(request: Request) {
     const limits = await maxPhotoBytes(supabase);
     const { data: usage } = await supabase.from("storage_usage").select("bytes_used").eq("participant_id", me.id).maybeSingle();
     if (Number(usage?.bytes_used || 0) + Number(intent.size_bytes) > limits.quota) {
-      return response({ error: "You've reached your storage limit. Remove an older upload first." }, 413);
+      // The browser already PUT the image to private object storage. Remove
+      // both the object and intent on a quota race so it cannot become orphaned.
+      const bucket = intent.bucket || BUCKET;
+      const { error: removeError } = await supabase.storage.from(bucket).remove([intent.storage_path]);
+      const { error: intentDeleteError } = await supabase.from("upload_intents").delete().eq("id", intent.id);
+      if (removeError || intentDeleteError) {
+        console.error("Over-quota group upload cleanup failed:", {
+          storage: removeError?.message || null,
+          intent: intentDeleteError?.message || null,
+        });
+      }
+      return response({ error: "You've reached your 1 GB storage allowance. Remove an older upload first." }, 413);
     }
     const nowIso = new Date().toISOString();
     const { error: mediaError } = await supabase.from("media").insert({
