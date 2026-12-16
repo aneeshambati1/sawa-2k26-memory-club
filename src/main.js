@@ -913,8 +913,8 @@ function createIdentityCard({ title, message, name, campus, batch, photoUrl, med
   const place = [campus, batch].filter(Boolean).map(esc).join(" · ");
   const media = photoUrl
     ? (mediaType === "video"
-      ? `<video src="${esc(photoUrl)}" controls playsinline muted preload="metadata" aria-label="Your memory video"></video>`
-      : `<img src="${esc(photoUrl)}" alt="Your memory portrait" />`)
+      ? `<video src="${esc(photoUrl)}" controls playsinline muted preload="auto" aria-label="Your memory video"></video>`
+      : `<img src="${esc(photoUrl)}" alt="Your memory portrait" loading="eager" decoding="async" fetchpriority="high" />`)
     : ART.star;
   card.innerHTML = `
     <div class="identity-foil" aria-hidden="true"></div>
@@ -924,24 +924,31 @@ function createIdentityCard({ title, message, name, campus, batch, photoUrl, med
     <h2 class="identity-name">${esc(name || "You")}</h2>
     <p class="identity-message">${esc(message || "You turned random moments into core memories.")}</p>
     <footer class="identity-foot"><span>${place}</span><span>YOUR MEMORY</span></footer>`;
-  if (!reduced() && matchMedia("(pointer: fine)").matches) {
-    let frame = null;
-    card.addEventListener("pointermove", (e) => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = null;
-        const r = card.getBoundingClientRect();
-        const px = (e.clientX - r.left) / r.width - 0.5;
-        const py = (e.clientY - r.top) / r.height - 0.5;
-        card.style.transform = `rotateY(${px * 9}deg) rotateX(${-py * 9}deg) translateY(-4px)`;
-      });
-    });
-    card.addEventListener("pointerleave", () => {
-      if (frame) { cancelAnimationFrame(frame); frame = null; }
-      card.style.transform = "";
-    });
-  }
   return card;
+}
+
+async function prepareCardMedia(card) {
+  const image = card.querySelector(".identity-photo img");
+  if (image) {
+    image.loading = "eager";
+    image.decoding = "async";
+    try {
+      if (image.complete && image.naturalWidth > 0) await image.decode();
+      else await Promise.race([image.decode(), wait(3500)]);
+    } catch { /* Keep the card usable if a portrait cannot be decoded. */ }
+  }
+  const video = card.querySelector(".identity-photo video");
+  if (video && video.readyState < 2) {
+    video.preload = "auto";
+    video.load();
+    await Promise.race([
+      new Promise((resolve) => {
+        video.addEventListener("loadeddata", resolve, { once: true });
+        video.addEventListener("error", resolve, { once: true });
+      }),
+      wait(2500)
+    ]);
+  }
 }
 
 /* ---------- RECOGNITION CERTIFICATE ---------- */
@@ -996,36 +1003,26 @@ function createPouch() {
 async function playPouch({ card, pouch, onDone }) {
   const done = () => { if (typeof onDone === "function") onDone(); };
   if (!card || !pouch) { done(); return; }
-  if (reduced()) {
-    pouch.show(); pouch.close(); pouch.seal();
-    card.classList.add("is-stowed");
-    done(); return;
-  }
   pouch.show();
-  await wait(400);
+  if (reduced()) {
+    pouch.close();
+    pouch.seal();
+    card.classList.add("is-stowed");
+    done();
+    return;
+  }
+
+  // Reveal the fully decoded card, then let it settle straight into the sleeve.
+  // Avoid viewport-to-viewport transforms; those caused mobile layout jumps.
   pouch.open();
-  await wait(540);
-  const c = card.getBoundingClientRect();
-  const p = pouch.pouch.getBoundingClientRect();
-  const dx = (p.left + p.width / 2) - (c.left + c.width / 2);
-  const dy = (p.top + p.height / 2) - (c.top + c.height / 2);
-  card.style.transformOrigin = "center center";
-  card.style.zIndex = "1";
-  try {
-    await card.animate([
-      { transform: "translate(0,0) scale(1) rotate(0deg)", opacity: 1 },
-      { transform: `translate(${dx * .45}px, ${dy * .5}px) scale(.78) rotate(-4deg)`, opacity: 1, offset: .55 },
-      { transform: `translate(${dx}px, ${dy}px) scale(.34) rotate(-8deg)`, opacity: 0 }
-    ], { duration: 1150, easing: "cubic-bezier(.4,.05,.3,1)" }).finished;
-  } catch { /* interrupted */ }
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  card.classList.remove("is-stowed");
+  await wait(880);
   card.classList.add("is-stowed");
-  card.style.transform = "";
-  card.style.zIndex = "";
-  await wait(130);
+  await wait(680);
   pouch.close();
-  await wait(600);
+  await wait(150);
   pouch.seal();
-  await wait(380);
   done();
 }
 
