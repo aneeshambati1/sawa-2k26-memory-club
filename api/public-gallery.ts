@@ -104,17 +104,32 @@ async function autoPublishConsentedUploads(supabase: any): Promise<void> {
       commonOwners.error?.message || festOwners.error?.message);
     return;
   }
-  const eligibleIds = [...new Set([
-    ...(commonOwners.data || []),
-    ...(festOwners.data || []),
-  ].map((row: any) => row.id).filter(Boolean))];
-  if (eligibleIds.length) {
+  const commonOwnerIds = [...new Set(
+    (commonOwners.data || []).map((row: any) => row.id).filter(Boolean),
+  )];
+  const galleryOwnerIds = [...new Set([
+    ...commonOwnerIds,
+    ...(festOwners.data || []).map((row: any) => row.id),
+  ])];
+
+  // A portrait is a directory-style identity card and requires Common Gallery
+  // permission. Fest-gallery consent alone only covers participant-uploaded
+  // gallery photos/videos, never the participant's registration portrait.
+  if (commonOwnerIds.length) {
     const { error } = await supabase.from("media").update({
       moderation_status: "approved", reviewed_at: now, rejection_reason: null,
-    }).in("participant_id", eligibleIds)
-      .in("purpose", ["portrait", "staff_portrait", "gallery_photo", "gallery_video"])
+    }).in("participant_id", commonOwnerIds)
+      .in("purpose", ["portrait", "staff_portrait"])
       .eq("moderation_status", "pending").is("removed_at", null);
-    if (error) console.error("Consented media auto-publish failed:", error.message);
+    if (error) console.error("Consented portrait auto-publish failed:", error.message);
+  }
+  if (galleryOwnerIds.length) {
+    const { error } = await supabase.from("media").update({
+      moderation_status: "approved", reviewed_at: now, rejection_reason: null,
+    }).in("participant_id", galleryOwnerIds)
+      .in("purpose", ["gallery_photo", "gallery_video"])
+      .eq("moderation_status", "pending").is("removed_at", null);
+    if (error) console.error("Consented gallery upload auto-publish failed:", error.message);
   }
 }
 
