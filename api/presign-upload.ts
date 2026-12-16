@@ -2,6 +2,7 @@ import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
 import { wouldExceedQuota } from "./_lib/upload-limits.js";
+import { cleanupExpiredUploadIntents } from "./_lib/upload-cleanup.js";
 import { randomUUID, createHash } from "node:crypto";
 
 const corsHeaders = {
@@ -97,6 +98,9 @@ export async function handle(request) {
       }, 403);
     }
   }
+
+  const expiredCleanupErrors = await cleanupExpiredUploadIntents(db, BUCKET);
+  if (expiredCleanupErrors.length) console.error("Expired upload cleanup deferred:", expiredCleanupErrors);
 
   let purpose = "";
   if (kind === "portrait") {
