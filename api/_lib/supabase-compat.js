@@ -72,7 +72,7 @@ export function parseOrFilter(expression) {
     throw new Error("Invalid OR filter.");
   }
   return terms.map((term) => {
-    const match = term.trim().match(/^([a-zA-Z_][a-zA-Z0-9_]*)\\.ilike\\.(.+)$/i);
+    const match = term.trim().match(/^([a-zA-Z_][a-zA-Z0-9_]*)\.ilike\.(.+)$/i);
     if (!match) {
       throw new Error("Unsupported OR filter. Use column.ilike.pattern alternatives.");
     }
