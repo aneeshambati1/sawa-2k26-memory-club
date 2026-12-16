@@ -1098,6 +1098,23 @@ body.modal-open { overflow: hidden; }
   transition: transform 760ms cubic-bezier(.18,.82,.2,1), opacity 620ms ease;
 }
 .identity-card.is-stowed { opacity: 0; transform: translate3d(-50%, 116px, 0) scale(.93); pointer-events: none; }
+.card-stage > .identity-card {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: min(420px, calc(100% - 12px));
+  max-width: 420px;
+  flex: none;
+  margin: 0;
+  z-index: 2;
+  transform: translate3d(-50%, 0, 0);
+  transform-origin: center top;
+}
+.card-stage > .identity-card.is-stowed {
+  opacity: 0;
+  transform: translate3d(-50%, 116px, 0) scale(.93);
+  pointer-events: none;
+}
 .identity-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pouch-wrap { position: absolute; z-index: 3; left: 50%; bottom: 0; margin: 0; transform: translateX(-50%); pointer-events: none; gap: 8px; }
 .pouch { transform: translateZ(0); }
