@@ -229,7 +229,22 @@ export async function handle(request: Request) {
       return response({ error: "Sign-in is temporarily unavailable." }, 503);
     }
     if (passwordAllowed !== true) {
-      return response({ error: "Too many password attempts. Please try again later." }, 429);
+      return response({ error: "Too many PIN attempts from this network. Please try again later." }, 429);
+    }
+
+    // A four-digit PIN has a small search space, so also limit attempts per
+    // participant across all source IPs (10 guesses per hour per account).
+    const accountRateKey = `password-account:${await sha256Hex(code)}`;
+    const { data: accountAllowed, error: accountRateError } = await supabase.rpc("allow_action_attempt", {
+      p_rate_key: accountRateKey,
+      p_max: 10,
+    });
+    if (accountRateError) {
+      console.error("Account PIN rate limit failed:", accountRateError.message);
+      return response({ error: "Sign-in is temporarily unavailable." }, 503);
+    }
+    if (accountAllowed !== true) {
+      return response({ error: "Too many PIN attempts for this account. Please try again later." }, 429);
     }
 
     const { data: account, error: accountError } = await supabase
