@@ -41,6 +41,61 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
+const PASSWORD_KDF_ITERATIONS = 310_000;
+
+function encodeBase64Url(bytes: Uint8Array): string {
+  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeBase64Url(value: string): ArrayBuffer {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(base64);
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return buffer;
+}
+
+async function hashMemoryPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits({
+    name: "PBKDF2", salt, iterations: PASSWORD_KDF_ITERATIONS, hash: "SHA-256",
+  }, key, 256);
+  return ["pbkdf2-sha256", PASSWORD_KDF_ITERATIONS, encodeBase64Url(salt), encodeBase64Url(new Uint8Array(bits))].join("$");
+}
+
+async function verifyMemoryPassword(password: string, stored: string): Promise<boolean> {
+  const [algorithm, rawIterations, rawSalt, rawExpected] = stored.split("$");
+  const iterations = Number(rawIterations);
+  if (algorithm !== "pbkdf2-sha256" || !Number.isSafeInteger(iterations) || iterations < 100_000 || iterations > 1_000_000) return false;
+  try {
+    const salt = decodeBase64Url(rawSalt);
+    const expected = decodeBase64Url(rawExpected);
+    if (salt.byteLength !== 16 || expected.byteLength !== 32) return false;
+    const key = await crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"],
+    );
+    const bits = new Uint8Array(await crypto.subtle.deriveBits({
+      name: "PBKDF2", salt, iterations, hash: "SHA-256",
+    }, key, 256));
+    const expectedBytes = new Uint8Array(expected);
+    let difference = bits.length ^ expectedBytes.length;
+    for (let i = 0; i < bits.length; i++) difference |= bits[i] ^ expectedBytes[i];
+    return difference === 0;
+  } catch {
+    return false;
+  }
+}
+
+function randomManageToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return `unvi_mt_${encodeBase64Url(bytes)}`;
+}
+
 function clientIp(request: Request): string {
   const forwarded = request.headers.get("x-forwarded-for");
   const connecting = request.headers.get("cf-connecting-ip");
@@ -52,13 +107,21 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
   if (typeof code !== "string" || !CODE_PATTERN.test(code)) return null;
   if (typeof token !== "string" || !TOKEN_PATTERN.test(token)) return null;
   const hash = await sha256Hex(token);
-  const { data } = await supabase
+  const { data: recoveryData } = await supabase
     .from("participants")
     .select("*")
     .eq("participant_code", code)
     .eq("manage_token_hash", hash)
     .maybeSingle();
-  return data || null;
+  if (recoveryData) return recoveryData;
+
+  const { data: sessionData } = await supabase
+    .from("participants")
+    .select("*")
+    .eq("participant_code", code)
+    .eq("manage_session_token_hash", hash)
+    .maybeSingle();
+  return sessionData || null;
 }
 
 // Bring older uploads into line with the participant's current explicit choices.
@@ -98,6 +161,7 @@ function publicProfile(me: any) {
     role: me.role,
     department: me.department,
     instagram: me.instagram,
+    has_password: typeof me.manage_password_hash === "string" && me.manage_password_hash.length > 0,
     identity: { title: me.identity_title, message: me.identity_message },
     consents: {
       gallery: me.consent_gallery === true,
@@ -146,12 +210,79 @@ export async function handle(request: Request) {
     return response({ error: "Invalid JSON request." }, 400);
   }
 
+  const action = String(body.action || "");
+
+  if (action === "authenticate") {
+    const code = typeof body.participant_code === "string" ? body.participant_code.trim().toUpperCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!CODE_PATTERN.test(code) || password.length < 1 || password.length > 128) {
+      return response({ error: "Enter a valid participant ID and password." }, 400);
+    }
+
+    const passwordRateKey = `password:${await sha256Hex(`${clientIp(request)}:${code}`)}`;
+    const { data: passwordAllowed, error: passwordRateError } = await supabase.rpc("allow_action_attempt", {
+      p_rate_key: passwordRateKey,
+      p_max: 10,
+    });
+    if (passwordRateError) {
+      console.error("Password sign-in rate limit failed:", passwordRateError.message);
+      return response({ error: "Sign-in is temporarily unavailable." }, 503);
+    }
+    if (passwordAllowed !== true) {
+      return response({ error: "Too many password attempts. Please try again later." }, 429);
+    }
+
+    const { data: account, error: accountError } = await supabase
+      .from("participants")
+      .select("id, status, manage_password_hash")
+      .eq("participant_code", code)
+      .maybeSingle();
+    if (accountError || !account) {
+      return response({ error: "That participant ID and password were not recognised. Older registrations can use their recovery key." }, 401);
+    }
+    if (account.status === "deleted") return response({ error: "This registration has been deleted." }, 410);
+    if (typeof account.manage_password_hash !== "string" ||
+        !(await verifyMemoryPassword(password, account.manage_password_hash))) {
+      return response({ error: "That participant ID and password were not recognised. Older registrations can use their recovery key." }, 401);
+    }
+
+    const manageToken = randomManageToken();
+    const { error: sessionError } = await supabase
+      .from("participants")
+      .update({ manage_session_token_hash: await sha256Hex(manageToken) })
+      .eq("id", account.id);
+    if (sessionError) {
+      console.error("Password sign-in session creation failed:", sessionError.message);
+      return response({ error: "We couldn't open your memory. Please try again." }, 500);
+    }
+    return response({ success: true, manage_token: manageToken });
+  }
+
   const me = await findParticipant(supabase, body.participant_code, body.manage_token);
-  if (!me) return response({ error: "We couldn't verify your participant code and token." }, 401);
+  if (!me) return response({ error: "We couldn't verify your participant ID and recovery key." }, 401);
   if (me.status === "deleted") return response({ error: "This registration has been deleted." }, 410);
 
-  const action = String(body.action || "");
   const nowIso = new Date().toISOString();
+
+  /* ---------- SET / CHANGE PRIVATE PASSWORD ---------- */
+  if (action === "set_password") {
+    const password = typeof body.new_password === "string" ? body.new_password : "";
+    if ([...password].length < 10 || [...password].length > 128) {
+      return response({ error: "Choose a password between 10 and 128 characters." }, 400);
+    }
+    if (me.status === "deletion_requested") {
+      return response({ error: "Cancel your deletion request before changing your password." }, 409);
+    }
+    const { error: passwordError } = await supabase
+      .from("participants")
+      .update({ manage_password_hash: await hashMemoryPassword(password) })
+      .eq("id", me.id);
+    if (passwordError) {
+      console.error("Password update failed:", passwordError.message);
+      return response({ error: "Couldn't save your password. Please try again." }, 500);
+    }
+    return response({ success: true, message: "Your private password was saved." });
+  }
 
   /* ---------- LOOKUP / MY MEMORIES ---------- */
   if (action === "lookup" || action === "my_memories") {
