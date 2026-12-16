@@ -42,7 +42,7 @@ jobs:
       - name: Verify registration portraits appear in public galleries
         if: github.head_ref == 'ux/simple-memory-experience' || github.ref == 'refs/heads/ux/simple-memory-experience' || github.head_ref == 'fix/unvi-memory-gallery-flow' || github.ref == 'refs/heads/fix/unvi-memory-gallery-flow'
         env:
-          UNVI_PREVIEW_URL: ${{ github.head_ref == 'fix/unvi-memory-gallery-flow' || github.ref == 'refs/heads/fix/unvi-memory-gallery-flow' && 'https://sawa-2k26-memory-club-git-fix-unvi-memory-gallery-flow-apex-k.vercel.app' || 'https://sawa-2k26-memory-club-git-ux-simple-memory-experience-apex-k.vercel.app' }}
+          UNVI_PREVIEW_URL: ${{ (github.head_ref == 'fix/unvi-memory-gallery-flow' || github.ref == 'refs/heads/fix/unvi-memory-gallery-flow') && 'https://sawa-2k26-memory-club-git-fix-unvi-memory-gallery-flow-apex-k.vercel.app' || 'https://sawa-2k26-memory-club-git-ux-simple-memory-experience-apex-k.vercel.app' }}
         run: |
           node --input-type=module <<'NODE'
           const base = process.env.UNVI_PREVIEW_URL;
