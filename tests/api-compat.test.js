@@ -6,6 +6,7 @@ import {
   buildRpcQuery,
   normalizeDatabaseConnectionString,
   parseOrFilter,
+  parseNotFilter,
 } from "../api/_lib/supabase-compat.js";
 
 test("media_gallery_ranked is queried as a set-returning function", () => {
@@ -92,4 +93,18 @@ test("gallery ranking migration scopes portraits to Common Gallery consent", asy
   assert.match(migration, /m\.purpose IN \('portrait', 'staff_portrait'\) AND p\.consent_common_gallery IS TRUE/);
   assert.match(migration, /m\.purpose IN \('gallery_photo', 'gallery_video'\)[\s\S]*p\.consent_common_gallery IS TRUE OR p\.consent_gallery IS TRUE/);
   assert.match(migration, /ORDER BY count\(l\.id\) DESC, m\.created_at DESC/);
+});
+
+
+test("admin removed-media count uses a supported IS NOT NULL filter", () => {
+  assert.deepEqual(parseNotFilter("removed_at", "is", null), {
+    column: "removed_at",
+    op: "IS NOT",
+    value: null,
+  });
+});
+
+test("NOT filters reject unsupported operators and non-null values", () => {
+  assert.throws(() => parseNotFilter("removed_at", "eq", null));
+  assert.throws(() => parseNotFilter("removed_at", "is", "null"));
 });
