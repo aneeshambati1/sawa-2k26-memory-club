@@ -39,6 +39,7 @@ const STUDENT_SECTIONS = [
   { id: "sec-social", label: "Optional details" },
   { id: "sec-photo", label: "Your photo or video" },
   { id: "sec-consent", label: "Permissions" },
+  { id: "sec-security", label: "Private password" },
   { id: "sec-review", label: "Review" }
 ];
 const FACULTY_SECTIONS = [
@@ -47,6 +48,7 @@ const FACULTY_SECTIONS = [
   { id: "sec-details-social", label: "Optional details" },
   { id: "sec-portrait", label: "Your photo or video" },
   { id: "sec-visibility", label: "Visibility" },
+  { id: "sec-security", label: "Private password" },
   { id: "sec-review", label: "Review" }
 ];
 
@@ -1274,6 +1276,12 @@ function validateRegistrationStep(root, form, helpers, step, audience) {
     if (!value("consent_participation")) add("consent_participation", "Please accept the participation agreement to register.");
     if (data.get("consent_social") === "on" && !instagram) add("instagram", "Social attribution needs your Instagram username.");
   }
+  if (step === 5) {
+    const password = String(data.get("memory_password") || "");
+    const confirm = String(data.get("memory_password_confirm") || "");
+    if (password.length < 10 || password.length > 128) add("memory_password", "Use a password between 10 and 128 characters.");
+    else if (password !== confirm) add("memory_password_confirm", "Those passwords do not match yet.");
+  }
 
   if (errors.length) {
     helpers.clearErrors();
@@ -1406,8 +1414,27 @@ function renderStudentRegister(root) {
             <button type="button" class="btn btn--soft" id="nextBtn5">Next →</button>
           </div>
         </section>
+        <section class="form-section" id="sec-security" hidden>
+          <div class="section-head"><span class="section-num">06</span><h2 class="section-title">Create your private password</h2></div>
+          <p class="section-hint">Use this password with your participant ID to open My Memories on another device. Choose something only you know.</p>
+          <div class="field" data-field="memory_password">
+            <label class="field-label" for="f-memory-password">Create password</label>
+            <input class="input" id="f-memory-password" name="memory_password" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="At least 10 characters" />
+            <p class="error-text" data-error="memory_password"></p>
+          </div>
+          <div class="field" data-field="memory_password_confirm">
+            <label class="field-label" for="f-memory-password-confirm">Confirm password</label>
+            <input class="input" id="f-memory-password-confirm" name="memory_password_confirm" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Enter it one more time" />
+            <p class="error-text" data-error="memory_password_confirm"></p>
+          </div>
+          <p class="field-help">Your password is stored as a one-way password hash. It is never shown on your public memory card.</p>
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--ghost" id="backBtn6">← Back</button>
+            <button type="button" class="btn btn--soft" id="nextBtn6">Continue to review →</button>
+          </div>
+        </section>
         <section class="form-section" id="sec-review" hidden>
-          <div class="section-head"><span class="section-num">06</span><h2 class="section-title">Review your details</h2></div>
+          <div class="section-head"><span class="section-num">07</span><h2 class="section-title">Review your details</h2></div>
           <p class="section-hint">Make sure everything looks right before you make this memory official.</p>
           <div id="reviewSummary"></div>
           <div id="registrationResult" class="registration-result-slot" hidden></div>
@@ -1448,7 +1475,7 @@ function renderStudentRegister(root) {
   syncPhotoCredit();
   root.querySelector("#pickerSlot").appendChild(picker.element);
 
-  const sections = ["sec-you", "sec-batch", "sec-social", "sec-photo", "sec-consent", "sec-review"];
+  const sections = ["sec-you", "sec-batch", "sec-social", "sec-photo", "sec-consent", "sec-security", "sec-review"]
   
   let transitionBusy = false;
 
@@ -1462,7 +1489,7 @@ function renderStudentRegister(root) {
         root.querySelector("#" + id).hidden = index !== step;
       });
       currentStep = step;
-      if (step === 5) buildReview();
+      if (step === 6) buildReview();
     }).finally(() => { transitionBusy = false; });
   }
 
@@ -1543,14 +1570,16 @@ function renderStudentRegister(root) {
   root.querySelector("#nextBtn4").addEventListener("click", () => showStep(4));
   root.querySelector("#backBtn5").addEventListener("click", () => showStep(3));
   root.querySelector("#nextBtn5").addEventListener("click", () => showStep(5));
-  root.querySelector("#backBtn6").addEventListener("click", () => {
+  root.querySelector("#backBtn6").addEventListener("click", () => showStep(4));
+  root.querySelector("#nextBtn6").addEventListener("click", () => showStep(6));
+  root.querySelector("#backBtn7").addEventListener("click", () => {
     if (!configured) {
       const resultSlot = root.querySelector("#registrationResult");
       resultSlot.hidden = true;
       resultSlot.innerHTML = "";
       submitBtn.hidden = false;
     }
-    showStep(4);
+    showStep(5);
   });
 
   form.addEventListener("submit", async (event) => {
@@ -1572,6 +1601,7 @@ function renderStudentRegister(root) {
       consent_social: d.get("consent_social") === "on",
       consent_directory: d.get("consent_directory") === "on",
       consent_participation: d.get("consent_participation") === "on",
+      memory_password: String(d.get("memory_password") || ""),
       website: String(d.get("website") || ""),
       form_seconds: Math.round((Date.now() - mountedAt) / 1000)
     };
@@ -1586,6 +1616,8 @@ function renderStudentRegister(root) {
     if (!p.cohort || !allowed.includes(p.cohort)) errors.push(["cohort", "Choose the batch that matches your category and stream."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
     if (p.consent_social && !p.instagram) errors.push(["instagram", "Social attribution needs your Instagram username."]);
+    if (p.memory_password.length < 10 || p.memory_password.length > 128) errors.push(["memory_password", "Use a password between 10 and 128 characters."]);
+    if (p.memory_password !== String(d.get("memory_password_confirm") || "")) errors.push(["memory_password_confirm", "Those passwords do not match yet."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "A few things need fixing before we can seal this.";
@@ -1616,6 +1648,8 @@ function renderStudentRegister(root) {
     }
 
     saveSession(result.participant_code, result.manage_token);
+    root.querySelector("#f-memory-password")?.value = "";
+    root.querySelector("#s-memory-password")?.value = "";
     const file = picker.getFile();
     if (file) {
       picker.setBusy(true);
@@ -1626,7 +1660,7 @@ function renderStudentRegister(root) {
     }
     picker.destroy();
     submitBtn.hidden = true;
-    root.querySelector("#backBtn6").hidden = true;
+    root.querySelector("#backBtn7").hidden = true;
     showRegistrationResult(root, {
       participantType: "Student", name: p.name, campus: p.campus,
       detail: [p.level, p.stream, p.cohort].filter(Boolean).join(" · "),
@@ -1872,8 +1906,27 @@ function renderFacultyRegister(root) {
           </div>
         </section>
 
+        <section class="form-section" id="sec-security" hidden>
+          <div class="section-head"><span class="section-num">VI</span><h2 class="section-title">Create your private password</h2></div>
+          <p class="section-hint">Use this password with your participant ID whenever you open your staff record on another device.</p>
+          <div class="field" data-field="memory_password">
+            <label class="field-label" for="s-memory-password">Create password</label>
+            <input class="input" id="s-memory-password" name="memory_password" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="At least 10 characters" />
+            <p class="error-text" data-error="memory_password"></p>
+          </div>
+          <div class="field" data-field="memory_password_confirm">
+            <label class="field-label" for="s-memory-password-confirm">Confirm password</label>
+            <input class="input" id="s-memory-password-confirm" name="memory_password_confirm" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Enter it one more time" />
+            <p class="error-text" data-error="memory_password_confirm"></p>
+          </div>
+          <p class="field-help">Your password is stored as a one-way password hash. It is never shown on your public staff record.</p>
+          <div class="pass-actions" style="margin-top:20px">
+            <button type="button" class="btn btn--ghost" id="backBtn6">← Back</button>
+            <button type="button" class="btn btn--soft" id="nextBtn6">Continue to review →</button>
+          </div>
+        </section>
         <section class="form-section" id="sec-review" hidden>
-          <div class="section-head"><span class="section-num">VI</span><h2 class="section-title">Review your record</h2></div>
+          <div class="section-head"><span class="section-num">VII</span><h2 class="section-title">Review your record</h2></div>
           <p class="section-hint">Make sure everything looks right before your place is recorded.</p>
           <div id="reviewSummary"></div>
           <div id="registrationResult" class="registration-result-slot" hidden></div>
@@ -1909,7 +1962,7 @@ function renderFacultyRegister(root) {
   syncPhotoCredit();
   root.querySelector("#pickerSlot").appendChild(picker.element);
 
-  const sections = ["sec-campus", "sec-details", "sec-details-social", "sec-portrait", "sec-visibility", "sec-review"];
+  const sections = ["sec-campus", "sec-details", "sec-details-social", "sec-portrait", "sec-visibility", "sec-security", "sec-review"]
   
   let transitionBusy = false;
 
@@ -1923,7 +1976,7 @@ function renderFacultyRegister(root) {
         root.querySelector("#" + id).hidden = index !== step;
       });
       currentStep = step;
-      if (step === 5) buildReview();
+      if (step === 6) buildReview();
     }).finally(() => { transitionBusy = false; });
   }
 
@@ -1987,14 +2040,16 @@ function renderFacultyRegister(root) {
   root.querySelector("#nextBtn4").addEventListener("click", () => showStep(4));
   root.querySelector("#backBtn5").addEventListener("click", () => showStep(3));
   root.querySelector("#nextBtn5").addEventListener("click", () => showStep(5));
-  root.querySelector("#backBtn6").addEventListener("click", () => {
+  root.querySelector("#backBtn6").addEventListener("click", () => showStep(4));
+  root.querySelector("#nextBtn6").addEventListener("click", () => showStep(6));
+  root.querySelector("#backBtn7").addEventListener("click", () => {
     if (!configured) {
       const resultSlot = root.querySelector("#registrationResult");
       resultSlot.hidden = true;
       resultSlot.innerHTML = "";
       submitBtn.hidden = false;
     }
-    showStep(4);
+    showStep(5);
   });
 
   form.addEventListener("submit", async (e) => {
@@ -2014,6 +2069,7 @@ function renderFacultyRegister(root) {
       consent_social: d.get("consent_social") === "on",
       consent_directory: d.get("consent_directory") === "on",
       consent_participation: d.get("consent_participation") === "on",
+      memory_password: String(d.get("memory_password") || ""),
       website: String(d.get("website") || ""),
       form_seconds: Math.round((Date.now() - mountedAt) / 1000)
     };
@@ -2025,6 +2081,8 @@ function renderFacultyRegister(root) {
     if (!p.role || !STAFF_ROLES.includes(p.role)) errors.push(["role", "Please select your role."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
     if (p.consent_social && !p.instagram) errors.push(["instagram", "Social attribution needs your Instagram username."]);
+    if (p.memory_password.length < 10 || p.memory_password.length > 128) errors.push(["memory_password", "Use a password between 10 and 128 characters."]);
+    if (p.memory_password !== String(d.get("memory_password_confirm") || "")) errors.push(["memory_password_confirm", "Those passwords do not match yet."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "Please review the highlighted fields.";
@@ -2055,6 +2113,8 @@ function renderFacultyRegister(root) {
     }
 
     saveSession(result.participant_code, result.manage_token);
+    root.querySelector("#f-memory-password")?.value = "";
+    root.querySelector("#s-memory-password")?.value = "";
     const file = picker.getFile();
     if (file) {
       picker.setBusy(true);
@@ -2065,7 +2125,7 @@ function renderFacultyRegister(root) {
     }
     picker.destroy();
     submitBtn.hidden = true;
-    root.querySelector("#backBtn6").hidden = true;
+    root.querySelector("#backBtn7").hidden = true;
     showRegistrationResult(root, {
       participantType: "Staff", name: p.name, campus: p.campus,
       detail: [p.role, p.department].filter(Boolean).join(" · "),
