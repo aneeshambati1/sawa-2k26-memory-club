@@ -792,7 +792,7 @@ async function renderRoute() {
 }
 
 /* ---------- PHOTO PICKER ---------- */
-function createPhotoPicker({ variant = "student", multiple = false, credit = "", allowVideo = multiple } = {}) {
+function createPhotoPicker({ variant = "student", multiple = false, credit = "", allowVideo = multiple, participantStorage = false } = {}) {
   const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
   const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
   const ACCEPT = allowVideo ? [...PHOTO_TYPES, ...VIDEO_TYPES] : PHOTO_TYPES;
@@ -809,7 +809,7 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
       <div class="envelope-empty" data-p="empty">
         ${formal ? ART.portrait : ART.sleeve}
         <p class="envelope-title">${formal ? (allowVideo ? "Add a portrait or short video" : "Add a portrait for the staff gallery") : (multiple ? (allowVideo ? "Add photos and videos to your memory sleeve" : "Slip photos into your memory sleeve") : (allowVideo ? "Slip a photo or short video into your memory sleeve" : "Slip a photo into your memory sleeve"))}</p>
-        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 files per batch · repeat batches are welcome · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : (allowVideo ? "Photos up to 50 MB · videos up to 200 MB (MP4, WebM, MOV) · optional" : "JPG, PNG or WebP · up to 50 MB · optional")}</p>
+        <p class="envelope-hint">${multiple ? (allowVideo ? (participantStorage ? "Up to 5 files per batch · repeat batches are welcome within your 1 GB personal storage allowance · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 files per batch · repeat batches are welcome · JPG, PNG, WebP, MP4, WebM, MOV") : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : (allowVideo ? "Photos up to 50 MB · videos up to 200 MB (MP4, WebM, MOV) · optional" : "JPG, PNG or WebP · up to 50 MB · optional")}</p>
         ${MEDIA_UPLOADS_PAUSED
           ? `<p class="envelope-hint upload-paused-note" role="status">Photo and video uploads are temporarily paused while private storage is restored. You can still finish registration and receive your participant ID and memory card. Keep your ID so media can be added later in My Memories.</p>`
           : `<div class="envelope-actions">
@@ -3568,7 +3568,7 @@ function renderMemories(root) {
       </div>
     </div>`;
 
-    const picker = createPhotoPicker({ variant: isStaff ? "faculty" : "student", allowVideo: true });
+    const picker = createPhotoPicker({ variant: isStaff ? "faculty" : "student", allowVideo: true, participantStorage: true });
     pickerRef = picker;
     root.querySelector("#memPicker").appendChild(picker.element);
 
