@@ -232,11 +232,34 @@ export async function handle(request: Request) {
 
     const me = await findParticipant(supabase, body.participant_code, body.manage_token);
     if (!me) return response({ error: "We couldn't verify your participant code and token." }, 401);
-    if (me.status === "deleted") return response({ error: "This registration has been deleted." }, 410);
+    if (me.status === "deleted") {
+      if (action === "confirm_uploads") {
+        const { data: pendingIntents, error: pendingError } = await supabase.from("upload_intents")
+          .select("*").eq("participant_id", me.id).is("consumed_at", null);
+        if (pendingError) console.error("Deleted participant upload-intent lookup failed:", pendingError.message);
+        else {
+          const cleanupErrors = await cleanupUploadedIntents(supabase, pendingIntents, BUCKET);
+          if (cleanupErrors.length) console.error("Deleted participant upload cleanup failed:", cleanupErrors);
+        }
+      }
+      return response({ error: "This registration has been deleted." }, 410);
+    }
 
     // Finalize direct-to-Neon uploads after the browser has PUT the bytes to private storage.
     if (action === "confirm_uploads") {
-      if (me.status !== "active") return response({ error: "This registration can't upload right now." }, 409);
+      if (me.status !== "active") {
+        const intentIds = Array.isArray(body.intent_ids) ? body.intent_ids.filter((x: unknown) => typeof x === "string").slice(0, settings.max_files_per_batch) : [];
+        if (intentIds.length) {
+          const { data: pendingIntents, error: pendingError } = await supabase.from("upload_intents").select("*")
+            .eq("participant_id", me.id).in("id", intentIds);
+          if (pendingError) console.error("Inactive participant upload-intent lookup failed:", pendingError.message);
+          else {
+            const cleanupErrors = await cleanupUploadedIntents(supabase, pendingIntents, BUCKET);
+            if (cleanupErrors.length) console.error("Inactive participant upload cleanup failed:", cleanupErrors);
+          }
+        }
+        return response({ error: "This registration can't upload right now." }, 409);
+      }
       const intentIds = Array.isArray(body.intent_ids) ? body.intent_ids.filter((x: unknown) => typeof x === "string").slice(0, settings.max_files_per_batch) : [];
       if (!intentIds.length) return response({ error: "No upload was ready to confirm." }, 400);
       const { data: intents, error: intentError } = await supabase
