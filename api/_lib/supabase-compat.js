@@ -3,7 +3,14 @@ import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, Head
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
-const connectionString = String(process.env.DATABASE_URL || "").trim();
+// pg-connection-string now warns that these legacy modes are aliases for
+// verify-full. Normalize them explicitly to keep the current certificate-checking
+// behavior while avoiding one warning per serverless function cold start.
+export function normalizeDatabaseConnectionString(value) {
+  const raw = String(value || "").trim();
+  return raw.replace(/([?&]sslmode=)(?:prefer|require|verify-ca)(?=(&|#|$))/i, "$1verify-full");
+}
+const connectionString = normalizeDatabaseConnectionString(process.env.DATABASE_URL);
 let poolInstance = null;
 
 // Create the database pool on first query, not while a serverless module is
@@ -291,17 +298,36 @@ class QueryBuilder {
   }
 }
 
+// These PostgreSQL functions return SETOF/table rows. They must be invoked
+// in FROM position; selecting them as a scalar returns a composite value that
+// is not the array shape expected by the Supabase-compatible RPC contract.
+const SET_RETURNING_RPC_NAMES = new Set([
+  "media_like_counts",
+  "media_gallery_ranked",
+]);
+
+export function buildRpcQuery(name, args = {}) {
+  const safeName = ident(name);
+  const entries = Object.entries(args || {});
+  const params = entries.map(([, value]) => value);
+  const named = entries.length
+    ? "(" + entries.map(([key], index) => ident(key) + " => $" + (index + 1)).join(", ") + ")"
+    : "()";
+  const returnsSet = SET_RETURNING_RPC_NAMES.has(String(name));
+  return {
+    sql: returnsSet
+      ? "SELECT * FROM public." + safeName + named
+      : "SELECT public." + safeName + named + " AS value",
+    params,
+    returnsSet,
+  };
+}
+
 async function rpc(name, args = {}) {
   try {
-    const safeName = ident(name);
-    const entries = Object.entries(args || {});
-    const params = entries.map(([, value]) => value);
-    const named = entries.length ? "(" + entries.map(([key], i) => ident(key) + " => $" + (i + 1)).join(", ") + ")" : "()";
-    const setReturning = name === "media_like_counts";
-    const result = await pool.query(setReturning
-      ? "SELECT * FROM public." + safeName + named
-      : "SELECT public." + safeName + named + " AS value", params);
-    if (setReturning) return { data: result.rows, error: null };
+    const query = buildRpcQuery(name, args);
+    const result = await pool.query(query.sql, query.params);
+    if (query.returnsSet) return { data: result.rows, error: null };
     return { data: result.rows[0]?.value ?? null, error: null };
   } catch (error) {
     return {
