@@ -2262,7 +2262,7 @@ function renderFacultyRegister(root) {
 function renderFacultySuccess(root) {
   const session = loadSession();
   if (!session) {
-    root.innerHTML = `<div class="page"><div class="empty-state"><h2>Your record isn't open in this tab</h2><p>You don't need to register again. Open My Memories and enter the participant ID and private token from your saved pass.</p><a class="btn btn--primary" href="#/memories">Open My Memories</a><a class="link-btn" href="#/">Back to welcome</a></div></div>`;
+    root.innerHTML = `<div class="page"><div class="empty-state"><h2>Your record isn't open in this tab</h2><p>You don't need to register again. Open My Memories and enter your participant ID and 4-digit PIN. Older accounts can use their recovery key.</p><a class="btn btn--primary" href="#/memories">Open My Memories</a><a class="link-btn" href="#/">Back to welcome</a></div></div>`;
     return;
   }
   root.innerHTML = `<div class="page"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Preparing your recognition…</p></div></div>`;
