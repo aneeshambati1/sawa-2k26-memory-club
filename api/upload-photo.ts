@@ -256,6 +256,8 @@ export async function handle(request: Request) {
       const now = Date.now();
       for (const intent of intents) {
         if (intent.consumed_at) {
+          const cleanupErrors = await cleanupUploadedIntents(supabase, intents, BUCKET);
+          if (cleanupErrors.length) console.error("Other upload cleanup after consumed intent failed:", cleanupErrors);
           return response({ error: "An upload session was already used. Please refresh My Memories and try again." }, 409);
         }
         if (new Date(intent.expires_at).getTime() <= now ||
@@ -307,7 +309,15 @@ export async function handle(request: Request) {
         return response({ error: "Unknown upload mode." }, 400);
       }
 
-      const usage = await usageOf(supabase, me.id);
+      let usage;
+      try {
+        usage = await usageOf(supabase, me.id);
+      } catch (error) {
+        const cleanupErrors = await cleanupUploadedIntents(supabase, intents, BUCKET);
+        if (cleanupErrors.length) console.error("Upload cleanup after quota lookup failure failed:", cleanupErrors);
+        console.error("Participant storage quota lookup failed:", error);
+        return response({ error: "We couldn't check your storage allowance. Please try again." }, 503);
+      }
       const totalIncomingBytes = intents.reduce((n: number, intent: any) => n + Number(intent.size_bytes || 0), 0);
       if (kind === "gallery" && wouldExceedQuota(
         usage.bytes_used, totalIncomingBytes, settings.participant_quota_bytes,
@@ -320,22 +330,21 @@ export async function handle(request: Request) {
         const { data: oldRows, error: oldError } = await supabase.from("media")
           .select("id, storage_path, size_bytes, bucket").eq("participant_id", me.id)
           .in("purpose", ["portrait", "staff_portrait"]);
-        if (oldRows === null && oldError) {
+        if (oldError) {
+          const cleanupErrors = await cleanupUploadedIntents(supabase, intents, BUCKET);
+          if (cleanupErrors.length) console.error("Portrait upload cleanup after old-photo lookup failure failed:", cleanupErrors);
           return response({ error: "We couldn't check your current portrait storage. Please try again." }, 503);
         }
         const old = oldRows || [];
         const freed = old.reduce((n: number, row: any) => n + Number(row.size_bytes || 0), 0);
         if (wouldExceedQuota(usage.bytes_used, totalIncomingBytes, settings.participant_quota_bytes, freed)) {
-          await removeStoredRows(supabase, intents.map((i: any) => ({ bucket: i.bucket, storage_path: i.storage_path })));
-          await supabase.from("upload_intents").delete().in("id", intentIds);
+          const cleanupErrors = await cleanupUploadedIntents(supabase, intents, BUCKET);
+          if (cleanupErrors.length) console.error("Portrait upload cleanup after quota rejection failed:", cleanupErrors);
           return response({ error: "This portrait would exceed your 1 GB storage allowance." }, 413);
         }
-        if (old.length) {
-          const removeError = await removeStoredRows(supabase, old);
-          if (removeError) return response({ error: "Could not replace the previous photo. Please try again." }, 500);
-          await supabase.from("media").delete().eq("participant_id", me.id)
-            .in("purpose", ["portrait", "staff_portrait"]);
-        }
+
+        // Save the replacement before removing the old portrait. A failed new
+        // insert must never destroy the member's last working profile image.
         const intent = intents[0];
         const { error: insertError } = await supabase.from("media").insert({
           id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
@@ -344,8 +353,27 @@ export async function handle(request: Request) {
           mime_type: intent.mime_type, caption: intent.caption, campus: me.campus, cohort: me.cohort
         });
         if (insertError) {
-          await supabase.storage.from(storageBucket(intent.bucket)).remove([intent.storage_path]);
+          const cleanupErrors = await cleanupUploadedIntents(supabase, intents, BUCKET);
+          if (cleanupErrors.length) console.error("Portrait upload cleanup after insert failure failed:", cleanupErrors);
           return response({ error: "Couldn't save your portrait. Please try again." }, 500);
+        }
+
+        if (old.length) {
+          const { error: oldDeleteError } = await supabase.from("media").delete().eq("participant_id", me.id)
+            .in("purpose", ["portrait", "staff_portrait"]);
+          if (oldDeleteError) {
+            await supabase.from("media").delete().eq("id", intent.media_id);
+            const cleanupErrors = await cleanupUploadedIntents(supabase, intents, BUCKET);
+            if (cleanupErrors.length) console.error("Portrait replacement rollback failed:", cleanupErrors);
+            console.error("Previous portrait rows were not removed:", oldDeleteError.message);
+            return response({ error: "Couldn't finish replacing your portrait. Your previous photo is still saved." }, 500);
+          }
+          const oldStorageError = await removeStoredRows(supabase, old);
+          if (oldStorageError) {
+            // The new portrait is active and the old media rows are gone. Log
+            // any private orphan for later cleanup rather than undoing success.
+            console.error("Old portrait object cleanup failed:", oldStorageError.message);
+          }
         }
         await writeUsage(supabase, me.id, Math.max(0, usage.bytes_used - freed) + Number(intent.size_bytes),
           Math.max(0, usage.file_count - old.length) + 1);
@@ -360,7 +388,8 @@ export async function handle(request: Request) {
           });
           if (insertError) {
             await supabase.from("media").delete().in("id", intents.map((i: any) => i.media_id));
-            await removeStoredRows(supabase, intents.map((i: any) => ({ bucket: i.bucket, storage_path: i.storage_path })));
+            const cleanupErrors = await cleanupUploadedIntents(supabase, intents, BUCKET);
+            if (cleanupErrors.length) console.error("Gallery batch rollback cleanup failed:", cleanupErrors);
             return response({ error: "Couldn't save this upload batch. Please try again." }, 500);
           }
         }
