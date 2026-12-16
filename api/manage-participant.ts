@@ -107,24 +107,21 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
   if (typeof code !== "string" || !CODE_PATTERN.test(code)) return null;
   if (typeof token !== "string" || !TOKEN_PATTERN.test(token)) return null;
   const hash = await sha256Hex(token);
-  const { data } = await supabase
+  const { data: recoveryData } = await supabase
     .from("participants")
     .select("*")
     .eq("participant_code", code)
+    .eq("manage_token_hash", hash)
     .maybeSingle();
-  let participant = data;
-  if (!participant) {
-    const { data: sessionData } = await supabase
-      .from("participants")
-      .select("*")
-      .eq("participant_code", code)
-      .eq("manage_session_token_hash", hash)
-      .maybeSingle();
-    participant = sessionData;
-  }
-  return participant || null;
-/*
-  return data || null;
+  if (recoveryData) return recoveryData;
+
+  const { data: sessionData } = await supabase
+    .from("participants")
+    .select("*")
+    .eq("participant_code", code)
+    .eq("manage_session_token_hash", hash)
+    .maybeSingle();
+  return sessionData || null;
 }
 
 // Bring older uploads into line with the participant's current explicit choices.
