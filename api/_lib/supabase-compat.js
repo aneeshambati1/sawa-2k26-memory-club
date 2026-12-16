@@ -90,6 +90,17 @@ export function parseNotFilter(column, operator, value) {
   ident(column);
   return { column, op: "IS NOT", value: null };
 }
+
+export function buildUpsertConflictSql(conflict, columns, ignoreDuplicates = false) {
+  const conflictColumns = (conflict || "id").split(",").map((column) => column.trim());
+  const target = conflictColumns.map((column) => ident(column)).join(", ");
+  const updateColumns = columns.filter((column) => !conflictColumns.includes(column));
+  if (ignoreDuplicates || !updateColumns.length) {
+    return " ON CONFLICT (" + target + ") DO NOTHING";
+  }
+  return " ON CONFLICT (" + target + ") DO UPDATE SET " +
+    updateColumns.map((column) => ident(column) + " = EXCLUDED." + ident(column)).join(", ");
+}
 function splitTopLevel(input) {
   const out = [];
   let depth = 0, start = 0;
@@ -192,6 +203,7 @@ class QueryBuilder {
     this.values = null;
     this.updateValues = null;
     this.conflict = null;
+    this.ignoreDuplicates = false;
   }
   select(columns = "*", options = {}) {
     this.selection = columns || "*";
@@ -202,7 +214,13 @@ class QueryBuilder {
   }
   insert(values) { this.operation = "insert"; this.values = Array.isArray(values) ? values : [values]; return this; }
   update(values) { this.operation = "update"; this.updateValues = values || {}; return this; }
-  upsert(values, options = {}) { this.operation = "upsert"; this.values = Array.isArray(values) ? values : [values]; this.conflict = options.onConflict || null; return this; }
+  upsert(values, options = {}) {
+    this.operation = "upsert";
+    this.values = Array.isArray(values) ? values : [values];
+    this.conflict = options.onConflict || null;
+    this.ignoreDuplicates = options.ignoreDuplicates === true;
+    return this;
+  }
   delete() { this.operation = "delete"; return this; }
   eq(column, value) { this.filters.push({ column, op: value === null ? "IS" : "=", value }); return this; }
   neq(column, value) { this.filters.push({ column, op: value === null ? "IS NOT" : "<>", value }); return this; }
@@ -307,11 +325,7 @@ class QueryBuilder {
     }).join(", ") + ")").join(", ");
     let conflict = "";
     if (this.operation === "upsert") {
-      const target = (this.conflict || "id").split(",").map((x) => ident(x.trim())).join(", ");
-      const updateCols = columns.filter((column) => !this.conflict?.split(",").includes(column));
-      conflict = updateCols.length
-        ? " ON CONFLICT (" + target + ") DO UPDATE SET " + updateCols.map((column) => ident(column) + " = EXCLUDED." + ident(column)).join(", ")
-        : " ON CONFLICT (" + target + ") DO NOTHING";
+      conflict = buildUpsertConflictSql(this.conflict, columns, this.ignoreDuplicates);
     }
     const returning = this.returning ? " RETURNING " + (this.selection === "*" ? "*" : this.selection.split(",").map((x) => ident(x.trim())).join(", ")) : " RETURNING *";
     const result = await pool.query("INSERT INTO " + ident(this.table) + " (" + columns.map(ident).join(", ") + ") VALUES " + valueSql + conflict + returning, params);
