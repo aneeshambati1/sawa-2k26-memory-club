@@ -283,17 +283,30 @@ async function copyText(text, label) {
 /* ---------- SESSION ---------- */
 const SESSION_KEY = "sawa.session";
 function saveSession(code, token) {
-  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ code, token })); } catch { /* unavailable */ }
+  const value = JSON.stringify({ code, token });
+  // Keep the memory pass on this device so My Memories opens directly next time.
+  // The visible Sign out action clears both stores on shared devices.
+  try { localStorage.setItem(SESSION_KEY, value); } catch { /* storage unavailable */ }
+  try { sessionStorage.setItem(SESSION_KEY, value); } catch { /* storage unavailable */ }
 }
 function loadSession() {
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
+    const persistent = localStorage.getItem(SESSION_KEY);
+    const raw = persistent || sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const p = JSON.parse(raw);
-    return p && typeof p.code === "string" && typeof p.token === "string" ? p : null;
+    if (!p || typeof p.code !== "string" || typeof p.token !== "string") return null;
+    // Migrate existing tab-only sessions to persistent same-device access.
+    if (!persistent) {
+      try { localStorage.setItem(SESSION_KEY, raw); } catch { /* storage unavailable */ }
+    }
+    return p;
   } catch { return null; }
 }
-function clearSession() { try { sessionStorage.removeItem(SESSION_KEY); } catch { /* unavailable */ } }
+function clearSession() {
+  try { localStorage.removeItem(SESSION_KEY); } catch { /* unavailable */ }
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* unavailable */ }
+}
 
 /* ---------- TOASTS ---------- */
 let toastRegion = null;
@@ -1041,7 +1054,7 @@ function passPanelHTML({ code, heading, blurb }) {
 
 function wirePassPanel(root, { code, token, profileLines, filename }) {
   root.querySelector('[data-copy="code"]')?.addEventListener("click", () => copyText(code, "Participant ID"));
-  root.querySelector('[data-copy="token"]')?.addEventListener("click", () => copyText(token, "Secret token"));
+  root.querySelector('[data-copy="token"]')?.addEventListener("click", () => copyText(token, "Private pass key"));
   const text = root.querySelector("[data-token-text]");
   const btn = root.querySelector("[data-reveal-token]");
   btn?.addEventListener("click", () => {
@@ -1054,9 +1067,9 @@ function wirePassPanel(root, { code, token, profileLines, filename }) {
     downloadText(filename, [
       "UNVI 2K26 — THE MEMORY CLUB", "Your memory pass", "================================",
       ...profileLines, "",
-      `Secret token:    ${token}`, "",
+      `Private pass key: ${token}`, "",
       "Keep this file private. The participant ID is public and can be shared",
-      "so friends can link you in group photos. The secret token is yours only —",
+      "so friends can link you in group photos. The private pass key is yours only —",
       "it unlocks your photo, your permissions and your deletion request.", "",
       BRAND.years
     ].join("\n"));
@@ -1071,7 +1084,7 @@ function renderGate(root, returnPath) {
     <div class="page-head">
       <p class="eyebrow reveal">YOUR PRIVATE KEY</p>
       <h1 class="page-title reveal">Open your <em>shelf.</em></h1>
-      <p class="page-sub reveal">Enter the participant ID and secret token from your memory pass. Nothing here is stored beyond this browser tab.</p>
+      <p class="page-sub reveal">Your memory opens automatically on a device where you've already registered. If you're using a new device, enter your participant ID and private pass key from your memory pass.</p>
     </div>
     <form class="panel gate reveal" id="gate">
       <div class="field" data-field="code">
@@ -1080,13 +1093,13 @@ function renderGate(root, returnPath) {
         <p class="error-text" data-error="code"></p>
       </div>
       <div class="field" data-field="token">
-        <label class="field-label" for="g-token">Secret token</label>
+        <label class="field-label" for="g-token">Private pass key</label>
         <input class="input" id="g-token" name="token" placeholder="unvi_mt_…" autocomplete="off" />
         <p class="error-text" data-error="token"></p>
       </div>
       <p class="form-error" id="gateError" role="alert"></p>
       <button class="btn-submit" type="submit" id="gateBtn"><span id="gateLabel">Open my shelf</span></button>
-      <p class="submit-note">Lost your pass? The fest team can verify you and restore access.</p>
+      <p class="submit-note">This pass key is only needed on a new device or after clearing this browser's saved data. Keep it private.</p>
     </form>
   </div>`;
 
@@ -1110,7 +1123,7 @@ function renderGate(root, returnPath) {
       bad = true;
     }
     if (!TOKEN_RE.test(token)) {
-      root.querySelector('[data-error="token"]').textContent = "Paste the full secret token from your pass.";
+      root.querySelector('[data-error="token"]').textContent = "Paste the private pass key from your memory pass.";
       root.querySelector('[data-field="token"]').classList.add("has-error");
       bad = true;
     }
@@ -2155,6 +2168,7 @@ const GALLERY_TABS = [
 ];
 
 function renderGallery(root) {
+  // Lead with the public gallery: consented registration portraits and community uploads.
   let tab = "gallery";
   let campus = "";
   let batch = "";

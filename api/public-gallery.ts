@@ -19,11 +19,11 @@ const knownCohorts = new Set([
 ]);
 
 const mediaPurposes: Record<string, string[]> = {
-  gallery: ["gallery_photo", "gallery_video"],
-  gallery_photos: ["gallery_photo"],
+  gallery: ["gallery_photo", "gallery_video", "portrait", "staff_portrait"],
+  gallery_photos: ["gallery_photo", "portrait", "staff_portrait"],
   gallery_videos: ["gallery_video"],
-  campus: ["fest_photo", "staff_team", "gallery_photo"],
-  batch: ["fest_photo", "gallery_photo"],
+  campus: ["fest_photo", "staff_team", "gallery_photo", "portrait", "staff_portrait"],
+  batch: ["fest_photo", "gallery_photo", "portrait"],
   fest_photos: ["fest_photo"],
   fest_videos: ["fest_video"],
   staff_team: ["staff_team"],
@@ -91,47 +91,30 @@ function signedPathKey(bucket: string | null | undefined, path: string) {
 // publishing without exposing media from participants who have not opted in.
 async function autoPublishConsentedUploads(supabase: any): Promise<void> {
   const now = new Date().toISOString();
-  const { data: commonOwners, error: commonError } = await supabase
-    .from("participants").select("id")
-    .eq("status", "active").eq("consent_common_gallery", true);
-  if (commonError) {
-    console.error("Common Gallery consent lookup failed:", commonError.message);
-    return;
-  }
-  const commonIds = [...new Set((commonOwners || []).map((row: any) => row.id).filter(Boolean))];
-  if (commonIds.length) {
-    const { error } = await supabase.from("media").update({
-      moderation_status: "approved", reviewed_at: now, rejection_reason: null,
-    }).in("participant_id", commonIds)
-      .in("purpose", ["portrait", "staff_portrait"])
-      .eq("moderation_status", "pending").is("removed_at", null);
-    if (error) console.error("Consented portrait auto-publish failed:", error.message);
-  }
-
-  // Query each consent separately: the lightweight Neon compatibility
-  // QueryBuilder intentionally supports simple filters, not Supabase .or().
-  const [commonGalleryResult, festGalleryResult] = await Promise.all([
+  // Query each explicit consent separately because the lightweight Neon
+  // compatibility layer intentionally does not implement Supabase .or().
+  const [commonOwners, festOwners] = await Promise.all([
     supabase.from("participants").select("id")
       .eq("status", "active").eq("consent_common_gallery", true),
     supabase.from("participants").select("id")
       .eq("status", "active").eq("consent_gallery", true),
   ]);
-  if (commonGalleryResult.error || festGalleryResult.error) {
+  if (commonOwners.error || festOwners.error) {
     console.error("Gallery consent lookup failed:",
-      commonGalleryResult.error?.message || festGalleryResult.error?.message);
+      commonOwners.error?.message || festOwners.error?.message);
     return;
   }
-  const galleryIds = [...new Set([
-    ...(commonGalleryResult.data || []),
-    ...(festGalleryResult.data || []),
+  const eligibleIds = [...new Set([
+    ...(commonOwners.data || []),
+    ...(festOwners.data || []),
   ].map((row: any) => row.id).filter(Boolean))];
-  if (galleryIds.length) {
+  if (eligibleIds.length) {
     const { error } = await supabase.from("media").update({
       moderation_status: "approved", reviewed_at: now, rejection_reason: null,
-    }).in("participant_id", galleryIds)
-      .in("purpose", ["gallery_photo", "gallery_video"])
+    }).in("participant_id", eligibleIds)
+      .in("purpose", ["portrait", "staff_portrait", "gallery_photo", "gallery_video"])
       .eq("moderation_status", "pending").is("removed_at", null);
-    if (error) console.error("Consented gallery auto-publish failed:", error.message);
+    if (error) console.error("Consented media auto-publish failed:", error.message);
   }
 }
 

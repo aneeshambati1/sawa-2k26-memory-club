@@ -117,10 +117,10 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
 // Publication is automatic only when the participant has opted into the exact
 // destination used by the public gallery. Missing consent keeps the object private.
 function autoApproveForConsent(purpose: string, participant: any): boolean {
-  if (purpose === "portrait" || purpose === "staff_portrait") {
-    return participant?.consent_common_gallery === true;
-  }
-  if (purpose === "gallery_photo" || purpose === "gallery_video") {
+  // Registration portraits use the same explicit gallery-sharing choices as
+  // later uploads. Common Gallery consent also grants public gallery display.
+  if (purpose === "portrait" || purpose === "staff_portrait" ||
+      purpose === "gallery_photo" || purpose === "gallery_video") {
     return participant?.consent_gallery === true || participant?.consent_common_gallery === true;
   }
   return false;
