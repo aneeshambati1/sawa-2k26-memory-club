@@ -48,10 +48,13 @@ function encodeBase64Url(bytes: Uint8Array): string {
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function decodeBase64Url(value: string): Uint8Array {
+function decodeBase64Url(value: string): ArrayBuffer {
   const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
   const binary = atob(base64);
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return buffer;
 }
 
 async function hashMemoryPassword(password: string): Promise<string> {
@@ -62,7 +65,7 @@ async function hashMemoryPassword(password: string): Promise<string> {
   const bits = await crypto.subtle.deriveBits({
     name: "PBKDF2", salt, iterations: PASSWORD_KDF_ITERATIONS, hash: "SHA-256",
   }, key, 256);
-  return `pbkdf2-sha256${PASSWORD_KDF_ITERATIONS}${encodeBase64Url(salt)}${encodeBase64Url(new Uint8Array(bits))}`;
+  return ["pbkdf2-sha256", PASSWORD_KDF_ITERATIONS, encodeBase64Url(salt), encodeBase64Url(new Uint8Array(bits))].join("$");
 }
 
 async function verifyMemoryPassword(password: string, stored: string): Promise<boolean> {
@@ -72,15 +75,16 @@ async function verifyMemoryPassword(password: string, stored: string): Promise<b
   try {
     const salt = decodeBase64Url(rawSalt);
     const expected = decodeBase64Url(rawExpected);
-    if (salt.length !== 16 || expected.length !== 32) return false;
+    if (salt.byteLength !== 16 || expected.byteLength !== 32) return false;
     const key = await crypto.subtle.importKey(
       "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"],
     );
     const bits = new Uint8Array(await crypto.subtle.deriveBits({
       name: "PBKDF2", salt, iterations, hash: "SHA-256",
     }, key, 256));
-    let difference = bits.length ^ expected.length;
-    for (let i = 0; i < bits.length; i++) difference |= bits[i] ^ expected[i];
+    const expectedBytes = new Uint8Array(expected);
+    let difference = bits.length ^ expectedBytes.length;
+    for (let i = 0; i < bits.length; i++) difference |= bits[i] ^ expectedBytes[i];
     return difference === 0;
   } catch {
     return false;
