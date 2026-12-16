@@ -188,3 +188,11 @@ test("replacing a portrait frees the prior portrait bytes before quota check", a
   assert.equal(wouldExceedQuota(950, 200, 1000, 300), false);
   assert.equal(wouldExceedQuota(950, 400, 1000, 300), true);
 });
+
+
+test("participant gallery upload requires either documented gallery-sharing consent", async () => {
+  const { canUploadParticipantGallery } = await import("../api/_lib/participant-consent.js");
+  assert.equal(canUploadParticipantGallery({ consent_gallery: true, consent_common_gallery: false }), true);
+  assert.equal(canUploadParticipantGallery({ consent_gallery: false, consent_common_gallery: true }), true);
+  assert.equal(canUploadParticipantGallery({ consent_gallery: false, consent_common_gallery: false }), false);
+});
