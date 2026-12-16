@@ -39,44 +39,49 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-      - name: Verify Common Gallery auto-publish and private image delivery
-        if: github.head_ref == 'ux/simple-memory-experience' || github.ref == 'refs/heads/ux/simple-memory-experience'
+      - name: Verify registration portraits appear in public galleries
+        if: github.head_ref == 'ux/simple-memory-experience' || github.ref == 'refs/heads/ux/simple-memory-experience' || github.head_ref == 'fix/unvi-memory-gallery-flow' || github.ref == 'refs/heads/fix/unvi-memory-gallery-flow'
         env:
-          UNVI_PREVIEW_URL: https://sawa-2k26-memory-club-git-ux-simple-memory-experience-apex-k.vercel.app
+          UNVI_PREVIEW_URL: ${{ github.head_ref == 'fix/unvi-memory-gallery-flow' || github.ref == 'refs/heads/fix/unvi-memory-gallery-flow' && 'https://sawa-2k26-memory-club-git-fix-unvi-memory-gallery-flow-apex-k.vercel.app' || 'https://sawa-2k26-memory-club-git-ux-simple-memory-experience-apex-k.vercel.app' }}
         run: |
           node --input-type=module <<'NODE'
           const base = process.env.UNVI_PREVIEW_URL;
           const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-          let lastError = "Preview API did not return a published portrait.";
+          let lastError = "Public gallery did not return a consented registration portrait.";
           for (let attempt = 1; attempt <= 8; attempt++) {
             try {
-              const response = await fetch(base + "/api/public-gallery", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ type: "common", limit: 20 }),
-                signal: AbortSignal.timeout(12000)
-              });
-              const payload = await response.json();
-              if (!response.ok || payload.success !== true || !Array.isArray(payload.items)) {
-                throw new Error("Gallery API returned " + response.status + ": " + JSON.stringify(payload));
+              const checks = [
+                { type: "common", urlField: "photo_url", label: "Common Gallery" },
+                { type: "gallery", urlField: "media_url", label: "Public Gallery" },
+              ];
+              for (const check of checks) {
+                const response = await fetch(base + "/api/public-gallery", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ type: check.type, limit: 20 }),
+                  signal: AbortSignal.timeout(12000)
+                });
+                const payload = await response.json();
+                if (!response.ok || payload.success !== true || !Array.isArray(payload.items)) {
+                  throw new Error(check.label + " API returned " + response.status + ": " + JSON.stringify(payload));
+                }
+                const photo = payload.items.find((item) => typeof item[check.urlField] === "string" && item[check.urlField]);
+                if (!photo) throw new Error(check.label + " has no consented registration portrait with a signed image URL yet.");
+                const image = await fetch(photo[check.urlField], { signal: AbortSignal.timeout(12000) });
+                if (!image.ok) throw new Error(check.label + " signed image request returned HTTP " + image.status + ".");
+                const contentType = image.headers.get("content-type") || "";
+                if (!contentType.startsWith("image/")) throw new Error(check.label + " signed URL returned non-image content (" + contentType + ").");
+                const bytes = await image.arrayBuffer();
+                if (bytes.byteLength === 0) throw new Error(check.label + " signed image response was empty.");
+                console.log(check.label + " E2E passed: signed portrait delivered " + bytes.byteLength + " bytes.");
               }
-              const photo = payload.items.find((item) => typeof item.photo_url === "string" && item.photo_url);
-              if (!photo) throw new Error("Common Gallery has no consented portrait with a signed image URL yet.");
-              console.log("Gallery returned a signed portrait URL; checking private object delivery.");
-              const image = await fetch(photo.photo_url, { signal: AbortSignal.timeout(12000) });
-              if (!image.ok) throw new Error("Signed image request returned HTTP " + image.status + ".");
-              const type = image.headers.get("content-type") || "";
-              if (!type.startsWith("image/")) throw new Error("Signed media URL did not return an image (" + type + ").");
-              const bytes = await image.arrayBuffer();
-              if (bytes.byteLength === 0) throw new Error("Signed image response was empty.");
-              console.log("Common Gallery E2E passed: " + payload.items.length + " portraits; signed image delivered " + bytes.byteLength + " bytes.");
               process.exit(0);
             } catch (error) {
               lastError = error instanceof Error ? error.message : String(error);
               if (attempt < 8) await sleep(5000);
             }
           }
-          throw new Error("Common Gallery E2E failed after bounded retries: " + lastError);
+          throw new Error("Public gallery E2E failed after bounded retries: " + lastError);
           NODE
 
       - name: Upload deployable frontend bundle
