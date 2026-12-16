@@ -44,7 +44,12 @@ AS $function$
         FROM public.participants AS p
         WHERE p.id = m.participant_id
           AND p.status = 'active'
-          AND (p.consent_common_gallery IS TRUE OR p.consent_gallery IS TRUE)
+          AND (
+            (m.purpose IN ('portrait', 'staff_portrait') AND p.consent_common_gallery IS TRUE)
+            OR
+            (m.purpose IN ('gallery_photo', 'gallery_video')
+              AND (p.consent_common_gallery IS TRUE OR p.consent_gallery IS TRUE))
+          )
       )
     )
   GROUP BY m.id
