@@ -195,4 +195,7 @@ test("participant gallery upload requires either documented gallery-sharing cons
   assert.equal(canUploadParticipantGallery({ consent_gallery: true, consent_common_gallery: false }), true);
   assert.equal(canUploadParticipantGallery({ consent_gallery: false, consent_common_gallery: true }), true);
   assert.equal(canUploadParticipantGallery({ consent_gallery: false, consent_common_gallery: false }), false);
+  const { canPublishParticipantPortrait } = await import("../api/_lib/participant-consent.js");
+  assert.equal(canPublishParticipantPortrait({ consent_gallery: true, consent_common_gallery: false }), false);
+  assert.equal(canPublishParticipantPortrait({ consent_common_gallery: true }), true);
 });
