@@ -87,7 +87,7 @@ async function hashMemoryPassword(password: string): Promise<string> {
   const bits = await crypto.subtle.deriveBits({
     name: "PBKDF2", salt, iterations: PASSWORD_KDF_ITERATIONS, hash: "SHA-256",
   }, key, 256);
-  return `pbkdf2-sha256${PASSWORD_KDF_ITERATIONS}${encodeBase64Url(salt)}${encodeBase64Url(new Uint8Array(bits))}`;
+  return ["pbkdf2-sha256", PASSWORD_KDF_ITERATIONS, encodeBase64Url(salt), encodeBase64Url(new Uint8Array(bits))].join("$");
 }
 
 export async function handle(request: Request) {
