@@ -86,17 +86,62 @@ function campusChoices(id) {
     <span class="error-text" data-error="campus" role="alert"></span>
   </fieldset>`;
 }
-function journeyRail(sections, orientation = "vertical") {
-  return `<nav class="step-rail step-rail--${orientation}" aria-label="Registration journey" data-journey-progress="0">
-    <span class="step-rail-title">YOUR JOURNEY</span>
-    <svg class="step-trail step-trail--vertical" viewBox="0 0 30 100" preserveAspectRatio="none" aria-hidden="true"><path d="M15 2 C2 22 28 38 15 53 S2 79 15 98" fill="none"/></svg>
-    <svg class="step-trail step-trail--horizontal" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d="M2 10 C22 0 38 20 52 10 S80 0 98 10" fill="none"/></svg>
-    <svg class="journey-rocket" viewBox="0 0 36 36" aria-hidden="true"><path d="M18 3 31 32l-13-7L5 32 18 3Z" fill="#FFFDF7" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m18 25 13-22M18 25l-1 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-    ${sections.map((section, index) => `<button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled=\"true\"" : ""}>
-      <b>0${index + 1}</b><span>${esc(section.label)}</span>
-    </button>`).join("")}
+function journeyRail(sections) {
+  return `<nav class="step-rail step-rail--cards" data-journey aria-label="Registration steps">
+    <svg class="journey-track" aria-hidden="true" focusable="false">
+      <path class="journey-track-base" data-journey-base></path>
+      <path class="journey-track-progress" data-journey-progress></path>
+    </svg>
+    <span class="journey-rocket" data-journey-rocket aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none">
+        <path d="M3 11.4 21 3l-7.7 18-2.2-7.2L3 11.4Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="m11.1 13.8 4.2-4.2M8.2 15.1l-2.5 2.5M9 18.1l-1.1 2.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+    </span>
+    ${sections.map((section, index) => `
+      <button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled='true'" : ""}>
+        <b>0${index + 1}</b><span>${esc(section.label)}</span>
+      </button>`).join("")}
   </nav>`;
 }
+
+function updateJourneyRail(root, step) {
+  const rail = root.querySelector("[data-journey]");
+  if (!rail) return;
+  const items = [...rail.querySelectorAll(".step-item")];
+  const base = rail.querySelector("[data-journey-base]");
+  const progress = rail.querySelector("[data-journey-progress]");
+  const rocket = rail.querySelector("[data-journey-rocket]");
+  if (!base || !progress || !rocket || !items.length) return;
+
+  const bounds = rail.getBoundingClientRect();
+  const points = items.map((item) => {
+    const r = item.getBoundingClientRect();
+    return { x: r.left - bounds.left + r.width / 2, y: r.top - bounds.top + r.height / 2 };
+  });
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    d += ` C ${a.x + dx * .48} ${a.y + dy * .08}, ${a.x + dx * .52} ${b.y - dy * .08}, ${b.x} ${b.y}`;
+  }
+  base.setAttribute("d", d);
+  progress.setAttribute("d", d);
+
+  const length = base.getTotalLength();
+  const fraction = items.length > 1 ? Math.max(0, Math.min(1, step / (items.length - 1))) : 0;
+  const distance = length * fraction;
+  const point = base.getPointAtLength(distance);
+  const before = base.getPointAtLength(Math.max(0, distance - 3));
+  const angle = Math.atan2(point.y - before.y, point.x - before.x) * 180 / Math.PI;
+  progress.style.strokeDasharray = String(length);
+  progress.style.strokeDashoffset = String(length - distance);
+  const active = items[Math.max(0, Math.min(step, items.length - 1))].getBoundingClientRect();
+  rocket.style.left = `${active.right - bounds.left - 16}px`;
+  rocket.style.top = `${active.top - bounds.top + 16}px`;
+  rocket.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
+}
+
 function fmtDate(iso) {
   try { return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }); }
   catch { return ""; }
@@ -199,6 +244,7 @@ function showRegistrationResult(root, registration) {
       ${demo ? '<p class="registration-demo-warning">DEMO ONLY · This sample ID is not registered, cannot be used to log in and will not appear in the live directory.</p>' : ""}
     </section>`;
   slot.hidden = false;
+  syncNav(currentPath());
   slot.querySelector("[data-copy-registration-code]")?.addEventListener("click", () => copyText(code, demo ? "Demo participant ID" : "Participant ID"));
   slot.querySelector("[data-download-registration-certificate]")?.addEventListener("click", () => {
     const safeCode = String(code).replace(/[^A-Za-z0-9-]/g, "");
@@ -324,13 +370,21 @@ async function presignAndUpload(uploadKind, files, metadata = {}) {
   if (uploads.length !== files.length) throw new Error("The upload service returned an incomplete batch.");
   const results = await Promise.all(uploads.map(async (upload, index) => {
     const file = files[index];
-    const put = await fetch(upload.upload_url, {
-      method: upload.method || "PUT",
-      headers: upload.headers || { "Content-Type": file.type },
-      body: file,
-      mode: "cors",
-      credentials: "omit"
-    });
+    let put;
+    try {
+      put = await fetch(upload.upload_url, {
+        method: upload.method || "PUT",
+        headers: upload.headers || { "Content-Type": file.type },
+        body: file,
+        mode: "cors",
+        credentials: "omit"
+      });
+    } catch (error) {
+      const reason = error?.name === "TypeError"
+        ? "The browser could not complete the direct-storage request. Check your connection and try again."
+        : (error?.message || "The storage request was interrupted.");
+      throw new Error(`${file.name || "File"} could not reach private storage. ${reason}`);
+    }
     if (!put.ok) {
       let detail = "";
       try { detail = await put.text(); } catch { /* empty */ }
@@ -352,25 +406,64 @@ const api = {
   },
   removePortrait: ({ code, token }) => invoke("upload-photo", { action: "remove", participant_code: code, manage_token: token }),
   gallery: (params) => invoke("public-gallery", params),
-  stats: async () => {
-    if (!configured) return null;
-    try { return (await invoke("public-gallery", { type: "stats" }))?.stats ?? null; } catch { return null; }
-  },
+
   manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
   staffWall: (payload) => invoke("staff-wall", payload),
-  createGroup: async ({ code, token, file, caption, codes }) => {
-    const prepared = await presignAndUpload("group", [file], {
-      participant_code: code, manage_token: token, caption: caption || "", codes: codes || []
-    });
-    return invoke("group-photos", {
-      action: "confirm_create", participant_code: code, manage_token: token,
-      intent_id: prepared.uploads[0].intent_id
-    });
+  createGroup: async ({ code, token, files, caption, codes, photoPeople }) => {
+    const saved = [];
+    const failures = [];
+    for (const file of files) {
+      try {
+        const prepared = await presignAndUpload("group", [file], {
+          participant_code: code, manage_token: token, caption: caption || "",
+          codes: codes || [], photo_people: photoPeople || []
+        });
+        const result = await invoke("group-photos", {
+          action: "confirm_create", participant_code: code, manage_token: token,
+          intent_id: prepared.uploads[0].intent_id
+        });
+        saved.push({ name: file.name, ...result });
+      } catch (error) {
+        failures.push({ name: file.name, message: error?.message || "Upload failed." });
+      }
+    }
+    if (!saved.length) throw new Error(failures[0]?.message || "Couldn't save the group photos.");
+    return {
+      success: true,
+      saved: saved.length,
+      total: files.length,
+      invited: Math.max(0, ...saved.map((item) => Number(item.invited || 0))),
+      failures
+    };
   },
   group: ({ code, token, ...rest }) => invoke("group-photos", { participant_code: code, manage_token: token, ...rest }),
   like: (media_id, visitor_key) => invoke("public-gallery", { action: "like", media_id, visitor_key }),
   unlike: (media_id, visitor_key) => invoke("public-gallery", { action: "unlike", media_id, visitor_key }),
   report: ({ media_id, reason, details, visitor_key }) => invoke("public-gallery", { action: "report", media_id, reason, details, visitor_key }),
+  communityUpload: async ({ files, caption, name, consentToPublish }) => {
+    const prepared = await invoke("community-upload", {
+      action: "prepare", name: name || "", caption: caption || "",
+      consent_to_publish: consentToPublish === true,
+      files: files.map((file) => ({ name: file.name, type: file.type, size: file.size }))
+    });
+    const uploads = prepared.uploads || [];
+    if (uploads.length !== files.length) throw new Error("The upload service returned an incomplete batch.");
+    await Promise.all(uploads.map(async (upload, index) => {
+      const file = files[index];
+      let result;
+      try {
+        result = await fetch(upload.upload_url, {
+          method: upload.method || "PUT",
+          headers: upload.headers || { "Content-Type": file.type },
+          body: file, mode: "cors", credentials: "omit"
+        });
+      } catch {
+        throw new Error(file.name + " couldn't reach private storage. Check your connection and try again.");
+      }
+      if (!result.ok) throw new Error(file.name + " couldn't be uploaded (" + result.status + ").");
+    }));
+    return invoke("community-upload", { action: "confirm", intent_ids: uploads.map((upload) => upload.intent_id) });
+  },
   uploadGalleryBatch: async ({ code, token, files, caption }) => {
     const prepared = await presignAndUpload("gallery", files, {
       participant_code: code, manage_token: token, caption: caption || ""
@@ -418,18 +511,7 @@ function revealWords(el) {
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add("is-revealed")));
 }
 
-function countUp(el, target, duration = 1200) {
-  if (!el) return;
-  if (reduced()) { el.textContent = String(target); return; }
-  const start = performance.now();
-  const tick = (now) => {
-    if (!el.isConnected) return;
-    const p = Math.min((now - start) / duration, 1);
-    el.textContent = String(Math.round(target * (1 - Math.pow(1 - p, 3))));
-    if (p < 1) requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
+
 
 let parallaxItems = [];
 let parallaxReady = false;
@@ -461,77 +543,8 @@ function wireImages(scope) {
   });
 }
 
-/* ---------- ROCKET ANIMATION ---------- */
-function animateRocket(rail, fromStep, toStep) {
-  if (reduced()) {
-    rail.dataset.journeyProgress = String(toStep);
-    return;
-  }
-  
-  const steps = rail.querySelectorAll(".step-item");
-  if (toStep >= steps.length) return;
-  
-  const rocket = rail.querySelector(".journey-rocket");
-  const verticalTrail = rail.querySelector(".step-trail--vertical");
-  const horizontalTrail = rail.querySelector(".step-trail--horizontal");
-  const useVerticalTrail = verticalTrail && getComputedStyle(verticalTrail).display !== "none";
-  const trail = useVerticalTrail ? verticalTrail : horizontalTrail;
-  if (!rocket || !trail) return;
-  
-  const isVertical = trail.classList.contains("step-trail--vertical");
-  const path = trail.querySelector("path");
-  if (!path) return;
-  
-  const pathLength = path.getTotalLength();
-  const fromProgress = fromStep / (steps.length - 1);
-  const toProgress = toStep / (steps.length - 1);
-  
-  const duration = 1200;
-  const start = performance.now();
-  
-  rocket.style.transition = "none";
-  
-  function tick(now) {
-    const elapsed = now - start;
-    const progress = Math.min(elapsed / duration, 1);
-    const eased = 1 - Math.pow(1 - progress, 3);
-    
-    const currentProgress = fromProgress + (toProgress - fromProgress) * eased;
-    const point = path.getPointAtLength(currentProgress * pathLength);
-    
-    const direction = toProgress >= fromProgress ? 1 : -1;
-    const tangentProgress = Math.max(0, Math.min(1, currentProgress + direction * 0.01));
-    const nextPoint = path.getPointAtLength(tangentProgress * pathLength);
-    const angle = Math.atan2(nextPoint.y - point.y, nextPoint.x - point.x) * 180 / Math.PI;
-    
-    if (isVertical) {
-      const railRect = rail.getBoundingClientRect();
-      const trailRect = trail.getBoundingClientRect();
-      const x = trailRect.left - railRect.left + point.x * (trailRect.width / 30);
-      const y = trailRect.top - railRect.top + point.y * (trailRect.height / 100);
-      rocket.style.left = `${x}px`;
-      rocket.style.top = `${y}px`;
-      rocket.style.transform = `translate(-50%, -50%) rotate(${angle + 90}deg)`;
-    } else {
-      const railRect = rail.getBoundingClientRect();
-      const trailRect = trail.getBoundingClientRect();
-      const x = trailRect.left - railRect.left + point.x * (trailRect.width / 100);
-      const y = trailRect.top - railRect.top + point.y * (trailRect.height / 20);
-      rocket.style.left = `${x}px`;
-      rocket.style.top = `${y}px`;
-      rocket.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
-    }
-    
-    if (progress < 1) {
-      requestAnimationFrame(tick);
-    } else {
-      rail.dataset.journeyProgress = String(toStep);
-    }
-  }
-  
-  requestAnimationFrame(tick);
-}
-
+/* ---------- STEP CARDS ---------- */
+function animateRocket() {}
 /* ---------- ART ---------- */
 const ART = {
   polaroid: `<svg viewBox="0 0 80 92" class="keepsake-art" aria-hidden="true"><rect x="6" y="10" width="68" height="78" rx="6" fill="#FFFDF7" stroke="rgba(67,56,47,.16)"/><rect x="14" y="18" width="52" height="50" rx="3" fill="#F2CDD3"/><circle cx="34" cy="38" r="8" fill="#C4838F" opacity=".55"/><path d="M14 60 L30 48 L44 58 L56 46 L66 54 L66 68 L14 68 Z" fill="#E9DCC8"/><rect x="26" y="2" width="28" height="10" rx="2" fill="#F5EBDD" transform="rotate(-4 40 7)"/></svg>`,
@@ -608,8 +621,7 @@ function buildFooter() {
     <a href="#/gallery">Galleries</a>
     <a href="#/groups">Group Photos</a>
     <a href="#/staff-wall">Appreciation Wall</a>
-    <a href="#/memories">My Memories</a>
-    <a href="#/admin">Admin</a>`;
+    <a href="#/memories">My Memories</a>`;
   f.appendChild(nav);
   const note = document.createElement("p");
   note.className = "footer-note";
@@ -645,6 +657,25 @@ function buildNav() {
 function syncNav(path) {
   const base = path.startsWith("/student") ? "/student" : path.startsWith("/faculty") ? "/faculty" : path;
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("is-active", a.dataset.nav === base));
+
+  // Once a participant has registered, never send them back through registration
+  // when they use the prominent navigation action.
+  const cta = document.querySelector(".nav-cta");
+  if (cta) {
+    const hasSession = Boolean(loadSession());
+    const registrationRoute = path.startsWith("/student") || path.startsWith("/faculty");
+    if (hasSession) {
+      cta.href = "#/memories";
+      cta.textContent = "My Memories";
+      cta.hidden = false;
+    } else if (registrationRoute) {
+      cta.hidden = true;
+    } else {
+      cta.href = "#/student";
+      cta.textContent = "Join the club";
+      cta.hidden = false;
+    }
+  }
 }
 
 /* ---------- ROUTER ---------- */
@@ -686,8 +717,10 @@ async function renderRoute() {
 }
 
 /* ---------- PHOTO PICKER ---------- */
-function createPhotoPicker({ variant = "student", multiple = false } = {}) {
-  const ACCEPT = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime"];
+function createPhotoPicker({ variant = "student", multiple = false, credit = "", allowVideo = multiple } = {}) {
+  const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+  const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
+  const ACCEPT = allowVideo ? [...PHOTO_TYPES, ...VIDEO_TYPES] : PHOTO_TYPES;
   const formal = variant === "faculty";
   let files = [];
   let urls = [];
@@ -701,7 +734,7 @@ function createPhotoPicker({ variant = "student", multiple = false } = {}) {
       <div class="envelope-empty" data-p="empty">
         ${formal ? ART.portrait : ART.sleeve}
         <p class="envelope-title">${formal ? "Add a portrait for the staff gallery" : (multiple ? "Slip photos into your memory sleeve" : "Slip a photo into your memory sleeve")}</p>
-        <p class="envelope-hint">${multiple ? "Up to 5 photos or videos · JPG, PNG, WebP, MP4, WebM, MOV" : "JPG, PNG or WebP · up to 50 MB · optional"}</p>
+        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 files per batch · send as many batches as you like · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : "JPG, PNG or WebP · up to 50 MB · optional"}</p>
         <div class="envelope-actions">
           <button type="button" class="btn btn--soft" data-act="device">${multiple ? "Choose photos" : "Choose from device"}</button>
           ${!multiple ? `<button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>` : ""}
@@ -719,13 +752,14 @@ function createPhotoPicker({ variant = "student", multiple = false } = {}) {
             <button type="button" class="link-btn link-btn--danger" data-act="remove">Remove</button>
           </div>
         </div>
+        <p class="photo-credit-line" data-p="credit" hidden></p>
       </div>
       <div class="envelope-busy" data-p="busy" hidden>
         <span class="spinner spinner--dark" aria-hidden="true"></span><span>Sending your photo…</span>
       </div>
       <p class="envelope-error" data-p="err" role="alert"></p>
     </div></div>
-    <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" data-r="device" ${multiple ? "multiple" : ""} hidden />
+    <input type="file" accept="${ACCEPT.join(",")}" data-r="device" ${multiple ? "multiple" : ""} hidden />
     ${!multiple ? `<input type="file" accept="image/*" capture="environment" data-r="camera" hidden />` : ""}`;
 
   const p = {
@@ -735,9 +769,20 @@ function createPhotoPicker({ variant = "student", multiple = false } = {}) {
     previewContainer: root.querySelector('[data-p="previewContainer"]'),
     name: root.querySelector('[data-p="name"]'),
     err: root.querySelector('[data-p="err"]'),
+    credit: root.querySelector('[data-p="credit"]'),
     device: root.querySelector('[data-r="device"]'),
     camera: root.querySelector('[data-r="camera"]')
   };
+
+  if (multiple) p.previewContainer.classList.add("envelope-preview-grid");
+
+  let creditLabel = String(credit || "").trim();
+  function updateCredit() {
+    if (!p.credit) return;
+    p.credit.textContent = creditLabel ? "— " + creditLabel : "";
+    p.credit.hidden = !creditLabel;
+  }
+  updateCredit();
 
   const size = (b) => b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`;
   
@@ -761,22 +806,33 @@ function createPhotoPicker({ variant = "student", multiple = false } = {}) {
       const isVideo = f.type.startsWith("video/");
       return isVideo 
         ? `<video src="${url}" controls preload="metadata" playsinline style="max-height:280px;width:100%;object-fit:cover;border-radius:2px;margin-bottom:8px"></video>`
-        : `<img src="${url}" alt="Preview ${i + 1}" style="max-height:280px;width:100%;object-fit:cover;border-radius:2px;margin-bottom:8px" />`;
+        : `<img class="is-in" src="${url}" alt="Preview ${i + 1}" style="max-height:280px;width:100%;object-fit:cover;border-radius:2px;margin-bottom:8px" />`;
     }).join("");
     p.name.textContent = files.length === 1 ? `${files[0].name} · ${size(files[0].size)}` : `${files.length} files · ${size(files.reduce((n, f) => n + f.size, 0))}`;
     state("preview");
     p.err.textContent = "";
+    updateCredit();
   }
 
   function pick(selected) {
     if (!selected || selected.length === 0) return;
     files = Array.from(selected);
-    if (files.length > 5) { p.err.textContent = "Maximum 5 files per batch."; return; }
+    const reject = (message) => {
+      files = [];
+      revoke();
+      p.previewContainer.innerHTML = "";
+      p.name.textContent = "";
+      p.device.value = "";
+      if (p.camera) p.camera.value = "";
+      state("empty");
+      p.err.textContent = message;
+    };
+    if (files.length > 5) { reject("Maximum 5 files per batch. You can send another batch right after."); return; }
     for (const f of files) {
-      if (!ACCEPT.includes(f.type)) { p.err.textContent = `${f.name}: unsupported file type.`; files = []; return; }
-      if (f.size === 0) { p.err.textContent = `${f.name}: that file is empty.`; files = []; return; }
-      if (f.type.startsWith("image/") && f.size > 52428800) { p.err.textContent = `${f.name}: photos must be under 50 MB.`; files = []; return; }
-      if (f.type.startsWith("video/") && f.size > 209715200) { p.err.textContent = `${f.name}: videos must be under 200 MB.`; files = []; return; }
+      if (!ACCEPT.includes(f.type)) { reject(`${f.name}: unsupported file type.`); return; }
+      if (f.size === 0) { reject(`${f.name}: that file is empty.`); return; }
+      if (f.type.startsWith("image/") && f.size > 52428800) { reject(`${f.name}: photos must be under 50 MB.`); return; }
+      if (f.type.startsWith("video/") && f.size > 209715200) { reject(`${f.name}: videos must be under 200 MB.`); return; }
     }
     showPreview();
   }
@@ -808,6 +864,7 @@ function createPhotoPicker({ variant = "student", multiple = false } = {}) {
     getFiles: () => files,
     clear: reset,
     setBusy: (b) => state(b ? "busy" : (files.length > 0 ? "preview" : "empty")),
+    setCredit: (value) => { creditLabel = String(value || "").trim(); updateCredit(); },
     destroy: revoke
   };
 }
@@ -1101,25 +1158,23 @@ function railObserver(root, sections) {
 /* ---------- PAGE: WELCOME ---------- */
 function renderWelcome(root) {
   const line = CAMPUSES.map((c) => `<span>${esc(c)}</span><i>✦</i>`).join("");
+  const hasSession = Boolean(loadSession());
   root.innerHTML = `
   <div class="page">
     <section class="hero">
-      <span class="keepsake keepsake--polaroid" data-depth="22">${ART.polaroid}</span>
-      <span class="keepsake keepsake--ticket" data-depth="14">${ART.ticket}</span>
-      <span class="keepsake keepsake--sparkle" data-depth="30">${ART.sparkle}</span>
-      <span class="keepsake keepsake--plane" data-depth="18">${ART.plane}</span>
+      <span class="hero-mark" aria-hidden="true">UNVI · 2K26</span>
       <p class="eyebrow reveal">FOUR CAMPUSES · ONE THOUSAND STORIES</p>
       <h1 class="hero-title">
         <span class="hero-line" id="hl1">UNVI 2K26</span>
         <span class="hero-line hero-line--italic" id="hl2">The Memory Club.</span>
       </h1>
       <p class="hero-tagline reveal">Four campuses. A thousand stories.<br/>Zero chance we're forgetting this.</p>
-      <p class="stats-chip reveal"><span class="stats-dot" aria-hidden="true"></span><span id="statsText">Opening the album…</span></p>
+      <p class="stats-chip reveal"><span class="stats-dot" aria-hidden="true"></span><span>Four campuses. One shared album.</span></p>
       <div class="choice-grid">
-        <a class="choice choice--student reveal" href="#/student">
+        <a class="choice choice--student reveal" href="${hasSession ? "#/memories" : "#/student"}">
           <span class="choice-art">${ART.polaroid}</span>
-          <span class="choice-title">I'm a Student</span>
-          <span class="choice-copy">Your card, your photo, your people.</span>
+          <span class="choice-title">${hasSession ? "My Memories" : "I'm a Student"}</span>
+          <span class="choice-copy">${hasSession ? "Open your pass, photos and certificate." : "Your card, your photo, your people."}</span>
           <span class="choice-arrow" aria-hidden="true">→</span>
         </a>
         <a class="choice choice--faculty reveal" href="#/faculty">
@@ -1131,50 +1186,23 @@ function renderWelcome(root) {
       </div>
     </section>
 
-    <div class="campus-marquee reveal" aria-label="Our campuses"><div class="marquee-track">${line}${line}</div></div>
-
-    <section class="inside" id="inside">
-      <p class="eyebrow reveal">WHAT'S INSIDE</p>
-      <h2 class="inside-title reveal">A club made of <em>small, keepsake things.</em></h2>
-      <div class="inside-grid">
-        <article class="inside-block inside-block--a reveal">
-          <span class="inside-num">01</span><span class="inside-art">${ART.card}</span>
-          <h3>The Identity Card</h3>
-          <p>Register, and the club hands you a title you didn't choose — THE MAIN CHARACTER, THE PLOT TWIST, THE DAY ONE — sealed into your memory pouch.</p>
-        </article>
-        <article class="inside-block inside-block--b reveal">
-          <span class="inside-num">02</span><span class="inside-art">${ART.sleeve}</span>
-          <h3>The Photo Envelope</h3>
-          <p>No boring upload box. Your photo slips into a paper sleeve, gets reviewed by the team, and only then joins the wall.</p>
-        </article>
-        <article class="inside-block inside-block--c reveal">
-          <span class="inside-num">03</span><span class="inside-art">${ART.gallery}</span>
-          <h3>The Common Gallery</h3>
-          <p>Opt in, and your name, campus, batch and Instagram become a door for your batchmates to find you. Opt out, and you're invisible. Your call, always.</p>
-        </article>
-      </div>
-      <div class="next-grid reveal" style="margin-top:40px">
-        <a class="next-link" href="#/gallery"><strong>Galleries</strong><span>Students, staff, campuses, batches and fest days.</span></a>
-        <a class="next-link" href="#/groups"><strong>Group photos</strong><span>One photo, many stories — everyone approves their place.</span></a>
-        <a class="next-link" href="#/staff-wall"><strong>Appreciation wall</strong><span>Notes of thanks for the people who made it possible.</span></a>
-      </div>
-    </section>
-  </div>`;
+    <section class="home-sections" aria-label="Explore the memory club">
+      <a class="home-section-card home-section-card--wide" href="#/gallery">
+        <span class="home-section-index">01 / THE ALBUM</span>
+        <h2>Find your people.<br/><em>Find your moments.</em></h2>
+        <span class="home-section-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="home-section-card" href="${hasSession ? "#/memories" : "#/student"}"><span class="home-section-index">${hasSession ? "02 / YOUR SHELF" : "02 / JOIN"}</span><h3>${hasSession ? "Open My Memories" : "Your memory card"}</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
+      <a class="home-section-card" href="#/groups"><span class="home-section-index">03 / TOGETHER</span><h3>People in the frame</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
+      <a class="home-section-card" href="#/staff-wall"><span class="home-section-index">04 / GRATITUDE</span><h3>The appreciation wall</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
+    </section>  </div>`;
 
   revealWords(root.querySelector("#hl1"));
   revealWords(root.querySelector("#hl2"));
   initReveals(root);
   initParallax(root);
 
-  const el = root.querySelector("#statsText");
-  api.stats().then((s) => {
-    if (!el.isConnected) return;
-    if (s && s.total > 0) {
-      el.innerHTML = `<strong id="statsCount">0</strong>&nbsp;memories already inside`;
-      countUp(root.querySelector("#statsCount"), s.total);
-    } else if (s) el.textContent = "The album is open — be the first memory.";
-    else el.textContent = "The album opens soon.";
-  });
+
 }
 
 /* ---------- PAGE: STUDENT REGISTER ---------- */
@@ -1203,25 +1231,6 @@ function renderStudentRegister(root) {
             <p class="error-text" data-error="name"></p>
           </div>
           ${campusChoices("student")}
-          <div class="field">
-            <label class="consent-item">
-              <span class="switch"><input type="checkbox" name="under_18" id="f-under18" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>I'm under 18</strong>
-              <p>If this is you, we need confirmation that a parent or guardian has given permission for you to participate. It's a legal requirement, and it protects you.</p></span>
-            </label>
-          </div>
-          <div class="guardian-box" id="guardianBox" hidden>
-            <h4>Parent / guardian permission</h4>
-            <p>Confirm that you have discussed this with a parent or guardian and they agree to your participation.</p>
-            <div class="field" data-field="minor_permission_confirmed">
-              <label class="consent-item">
-                <span class="switch"><input type="checkbox" name="minor_permission_confirmed" /><span class="switch-track"></span></span>
-                <span class="consent-copy"><strong>Permission confirmed</strong>
-                <p>I confirm that a parent or guardian has given permission for me to participate in The Memory Club.</p></span>
-              </label>
-              <p class="error-text" data-error="minor_permission_confirmed"></p>
-            </div>
-          </div>
           <div class="pass-actions" style="margin-top:20px">
             <button type="button" class="btn btn--soft" id="nextBtn1">Next →</button>
           </div>
@@ -1341,8 +1350,6 @@ function renderStudentRegister(root) {
   const cohortSel = root.querySelector("#f-cohort");
   const streamField = root.querySelector("#streamField");
   const cohortField = root.querySelector("#cohortField");
-  const under18 = root.querySelector("#f-under18");
-  const guardianBox = root.querySelector("#guardianBox");
   const igInput = root.querySelector("#f-instagram");
   const commonSwitch = root.querySelector("#f-common");
   const commonNote = root.querySelector("#commonNote");
@@ -1350,12 +1357,19 @@ function renderStudentRegister(root) {
   const socialNote = root.querySelector("#socialNote");
 
   const picker = createPhotoPicker();
+  const syncPhotoCredit = () => {
+    const handle = igInput.value.trim().replace(/^@/, "");
+    const name = root.querySelector("#f-name").value.trim();
+    picker.setCredit(handle ? "@" + handle : name);
+  };
+  igInput.addEventListener("input", syncPhotoCredit);
+  root.querySelector("#f-name").addEventListener("input", syncPhotoCredit);
+  syncPhotoCredit();
   root.querySelector("#pickerSlot").appendChild(picker.element);
 
   const sections = ["sec-you", "sec-batch", "sec-social", "sec-photo", "sec-consent", "sec-review"];
   
   function showStep(step) {
-    const previousStep = currentStep;
     sections.forEach((id, i) => {
       root.querySelector(`#${id}`).hidden = i !== step;
     });
@@ -1367,7 +1381,7 @@ function renderStudentRegister(root) {
         item.classList.toggle("is-active", index === step);
         item.classList.toggle("is-complete", index < step);
       });
-      if (previousStep !== step) animateRocket(rail, previousStep, step);
+      requestAnimationFrame(() => updateJourneyRail(root, step));
     }
     if (step === 5) buildReview();
   }
@@ -1377,8 +1391,6 @@ function renderStudentRegister(root) {
     const summary = {
       name: d.get("name"),
       campus: d.get("campus"),
-      under_18: d.get("under_18") === "on",
-      minor_permission_confirmed: d.get("minor_permission_confirmed") === "on",
       level: d.get("level"),
       stream: d.get("stream"),
       cohort: d.get("cohort"),
@@ -1396,7 +1408,6 @@ function renderStudentRegister(root) {
       <div class="panel" style="margin-top:0">
         <p><strong>Name:</strong> ${esc(summary.name)}</p>
         <p><strong>Campus:</strong> ${esc(summary.campus)}</p>
-        ${summary.under_18 ? `<p><strong>Under 18:</strong> Yes (permission ${summary.minor_permission_confirmed ? "confirmed" : "NOT confirmed"})</p>` : ""}
         ${summary.level ? `<p><strong>Category:</strong> ${esc(summary.level)}</p>` : ""}
         ${summary.stream ? `<p><strong>Stream:</strong> ${esc(summary.stream)}</p>` : ""}
         ${summary.cohort ? `<p><strong>Batch:</strong> ${esc(summary.cohort)}</p>` : ""}
@@ -1426,7 +1437,6 @@ function renderStudentRegister(root) {
     cohortField.hidden = list.length === 0;
     if (!list.length) cohortSel.value = "";
   });
-  under18.addEventListener("change", () => { guardianBox.hidden = !under18.checked; h.syncSwitches(); });
 
   function refreshConsentNotes() {
     const has = igInput.value.trim().replace(/^@/, "").length > 0;
@@ -1468,7 +1478,6 @@ function renderStudentRegister(root) {
     h.clearErrors();
 
     const d = new FormData(form);
-    const under = d.get("under_18") === "on";
     const p = {
       name: String(d.get("name") || "").trim(),
       participant_type: "Student",
@@ -1483,8 +1492,6 @@ function renderStudentRegister(root) {
       consent_social: d.get("consent_social") === "on",
       consent_directory: d.get("consent_directory") === "on",
       consent_participation: d.get("consent_participation") === "on",
-      under_18: under,
-      minor_permission_confirmed: under ? d.get("minor_permission_confirmed") === "on" : false,
       website: String(d.get("website") || ""),
       form_seconds: Math.round((Date.now() - mountedAt) / 1000)
     };
@@ -1499,7 +1506,6 @@ function renderStudentRegister(root) {
     if (!p.cohort || !allowed.includes(p.cohort)) errors.push(["cohort", "Choose the batch that matches your category and stream."]);
     if (p.instagram && !/^[A-Za-z0-9._]+$/.test(p.instagram.replace(/^@/, ""))) errors.push(["instagram", "Use only letters, numbers, dots and underscores."]);
     if (p.consent_social && !p.instagram) errors.push(["instagram", "Social attribution needs your Instagram username."]);
-    if (under && !p.minor_permission_confirmed) errors.push(["minor_permission_confirmed", "Please confirm that permission has been given."]);
     if (errors.length) {
       errors.forEach(([n, m]) => h.fieldError(n, m));
       h.formError.textContent = "A few things need fixing before we can seal this.";
@@ -1549,8 +1555,11 @@ function renderStudentRegister(root) {
     toast("You're in. Welcome to the club.", "success", 4000);
   });
 
+  const refreshJourney = () => updateJourneyRail(root, currentStep);
+  window.addEventListener("resize", refreshJourney);
+  requestAnimationFrame(refreshJourney);
   initReveals(root);
-  return () => { picker.destroy(); };
+  return () => { picker.destroy(); window.removeEventListener("resize", refreshJourney); };
 }
 
 /* ---------- PAGE: STUDENT SUCCESS ---------- */
@@ -1558,9 +1567,10 @@ function renderStudentSuccess(root) {
   const session = loadSession();
   if (!session) {
     root.innerHTML = `<div class="page"><div class="empty-state">
-      <h2>No memory pass here yet</h2>
-      <p>This page opens right after you register. Already joined? Open My Memories and enter your participant ID and secret token.</p>
-      <a class="btn btn--primary" href="#/student">Join the club</a>
+      <h2>Your memory pass isn't open in this tab</h2>
+      <p>You don't need to register again. Open My Memories and enter the participant ID and private token from your saved pass.</p>
+      <a class="btn btn--primary" href="#/memories">Open My Memories</a>
+      <a class="link-btn" href="#/">Back to welcome</a>
     </div></div>`;
     return;
   }
@@ -1794,12 +1804,19 @@ function renderFacultyRegister(root) {
   const socialNote = root.querySelector("#socialNote");
 
   const picker = createPhotoPicker({ variant: "faculty" });
+  const syncPhotoCredit = () => {
+    const handle = igInput.value.trim().replace(/^@/, "");
+    const name = root.querySelector("#s-name").value.trim();
+    picker.setCredit(handle ? "@" + handle : name);
+  };
+  igInput.addEventListener("input", syncPhotoCredit);
+  root.querySelector("#s-name").addEventListener("input", syncPhotoCredit);
+  syncPhotoCredit();
   root.querySelector("#pickerSlot").appendChild(picker.element);
 
   const sections = ["sec-campus", "sec-details", "sec-details-social", "sec-portrait", "sec-visibility", "sec-review"];
   
   function showStep(step) {
-    const previousStep = currentStep;
     sections.forEach((id, i) => {
       root.querySelector(`#${id}`).hidden = i !== step;
     });
@@ -1811,7 +1828,7 @@ function renderFacultyRegister(root) {
         item.classList.toggle("is-active", index === step);
         item.classList.toggle("is-complete", index < step);
       });
-      if (previousStep !== step) animateRocket(rail, previousStep, step);
+      requestAnimationFrame(() => updateJourneyRail(root, step));
     }
     if (step === 5) buildReview();
   }
@@ -1963,15 +1980,18 @@ function renderFacultyRegister(root) {
     toast("Thank you. Your place in the club is recorded.", "success", 4500);
   });
 
+  const refreshJourney = () => updateJourneyRail(root, currentStep);
+  window.addEventListener("resize", refreshJourney);
+  requestAnimationFrame(refreshJourney);
   initReveals(root);
-  return () => picker.destroy();
+  return () => { picker.destroy(); window.removeEventListener("resize", refreshJourney); };
 }
 
 /* ---------- PAGE: FACULTY SUCCESS ---------- */
 function renderFacultySuccess(root) {
   const session = loadSession();
   if (!session) {
-    root.innerHTML = `<div class="page"><div class="empty-state"><h2>Nothing recorded in this tab</h2><p>This page opens right after staff registration.</p><a class="btn btn--primary" href="#/faculty">Faculty &amp; staff registration</a></div></div>`;
+    root.innerHTML = `<div class="page"><div class="empty-state"><h2>Your record isn't open in this tab</h2><p>You don't need to register again. Open My Memories and enter the participant ID and private token from your saved pass.</p><a class="btn btn--primary" href="#/memories">Open My Memories</a><a class="link-btn" href="#/">Back to welcome</a></div></div>`;
     return;
   }
   root.innerHTML = `<div class="page"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Preparing your recognition…</p></div></div>`;
@@ -2054,28 +2074,36 @@ const GALLERY_TABS = [
 ];
 
 function renderGallery(root) {
-  let tab = "common";
+  let tab = "gallery";
   let campus = "";
   let batch = "";
+  let level = "";
+  let stream = "";
   let offset = 0;
+  let visibleCount = 0;
   let loading = false;
   let alive = true;
   const visitorKey = `unvi_v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   const shareSession = loadSession();
 
   root.innerHTML = `
-  <div class="page">
-    <div class="page-head">
-      <p class="eyebrow reveal">THE GALLERIES</p>
-      <h1 class="page-title reveal">A thousand faces, <em>one wall.</em></h1>
-      <p class="page-sub reveal">Everyone here chose to be seen. Only approved photographs and explicit permissions appear — no phone numbers, no private details, ever.</p>
+  <div class="page gallery-page">
+    <div class="gallery-topbar">
+      <div>
+        <p class="eyebrow reveal">THE MEMORY ALBUM</p>
+        <h1 class="page-title reveal">Top <em>Gallery</em></h1>
+        <p class="page-sub reveal">A little window into the moments shared across our campuses.</p>
+      </div>
+      <button type="button" class="gallery-filter-toggle" id="filterToggle" aria-expanded="false" aria-controls="filters">
+        <span aria-hidden="true">☷</span> Filters <span class="gallery-filter-count" id="filterCount" hidden></span>
+      </button>
     </div>
-    <section class="panel reveal" style="margin-top:0" id="shareMemoryPanel">
-      <h3>Share a memory with the club</h3>
-      <p>Send up to five photos or videos in one batch. Your files stay private until the team approves them. You can send another batch any time.</p>
-      ${shareSession ? `
-        <p class="section-hint">Switch on <strong>Common Gallery</strong> in My Memories before uploading. Instagram is optional. Photos can be up to 50 MB and videos up to 200 MB each.</p>
-        <p><a class="link-btn" href="#/memories">Manage my sharing permissions →</a></p>
+    ${shareSession ? `
+      <details class="panel gallery-share-card">
+        <summary><strong>Share a memory</strong><span> · Add photos or videos for review</span></summary>
+        <p class="section-hint">Up to five files per batch. Your uploads stay private until the team approves them. Common Gallery permission must be enabled in My Memories.</p>
+        <p class="section-hint">Adding a group shot? <a class="link-btn" href="#/groups">Open Group Photos to invite participants and add photo credits →</a></p>
+        <p><a class="link-btn" href="#/memories">Manage sharing permissions →</a></p>
         <form id="shareMemoryForm" novalidate>
           <div id="shareMemoryPicker"></div>
           <div class="field" style="margin-top:14px">
@@ -2085,22 +2113,53 @@ function renderGallery(root) {
           <p class="form-error" id="shareMemoryError" role="alert"></p>
           <button class="btn btn--soft" type="submit" id="shareMemorySubmit">Send to review</button>
         </form>
-      ` : `
-        <p>Community uploads use a participant pass to prevent anonymous spam and keep permissions attached to the uploader.</p>
-        <div class="pass-actions">
-          <a class="btn btn--soft" href="#/memories">Open My Memories</a>
-          <a class="btn btn--ghost" href="#/student">Register</a>
-        </div>
-      `}
+      </details>
+    ` : `
+      <section class="gallery-share-card gallery-share-card--quiet">
+        <div><strong>Have a memory to add?</strong><p>Open your private shelf to share photos and videos with the club.</p></div>
+        <div class="pass-actions"><a class="btn btn--soft" href="#/memories">Open My Memories</a><a class="link-btn" href="#/student">Register</a></div>
+      </section>
+    `}
+    <section class="gallery-filter-panel" id="filters" hidden aria-label="Gallery filters">
+      <div class="gallery-filter-grid" id="galleryFilterGrid"></div>
+      <div class="gallery-filter-footer">
+        <span>Choose a collection, then narrow it by campus or student details.</span>
+        <button type="button" class="link-btn" id="clearFilters">Clear filters</button>
+      </div>
     </section>
-    <div class="tab-bar" id="tabs">
-      ${GALLERY_TABS.map((t) => `<button class="chip${t.key === "common" ? " is-active" : ""}" data-tab="${t.key}">${t.label}</button>`).join("")}
+    <section class="gallery-wall">
+      <div class="gallery-wall-head"><div><p class="eyebrow">THE OPEN ALBUM</p><h2 id="galleryHeading">Community uploads</h2></div><p class="gallery-count" id="count"></p></div>
+      <div id="grid"></div>
+      <div class="load-more"><button class="btn btn--primary" id="more" hidden>Load more</button></div>
+      <div id="stateSlot"></div>
+    </section>
+    <button type="button" class="gallery-add-fab" id="galleryAddFab" aria-label="Add photos or videos" title="Add photos or videos"><span aria-hidden="true">+</span><small>Add memory</small></button>
+    <div class="community-upload-overlay" id="communityUploadOverlay" hidden>
+      <section class="community-upload-dialog" role="dialog" aria-modal="true" aria-labelledby="communityUploadTitle">
+        <button type="button" class="community-upload-close" id="communityUploadClose" aria-label="Close upload form">×</button>
+        <p class="eyebrow">YOUR MOMENT BELONGS HERE</p>
+        <h2 id="communityUploadTitle">Add to the album <span>＋</span></h2>
+        <p class="community-upload-intro">Share photos and videos from the fest. No registration needed. Send as many batches as you like.</p>
+        <form id="communityUploadForm" novalidate>
+          <div id="communityUploadPicker"></div>
+          <div class="field community-upload-name">
+            <label class="field-label" for="communityUploaderName">Your name <span>(optional)</span></label>
+            <input class="input" id="communityUploaderName" maxlength="60" placeholder="What should we call you?" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="communityUploadCaption">Caption <span>(optional)</span></label>
+            <input class="input" id="communityUploadCaption" maxlength="200" placeholder="Add a little context to this memory…" />
+          </div>
+          <label class="community-upload-consent" for="communityUploadConsent">
+            <input type="checkbox" id="communityUploadConsent" required />
+            <span>I have permission from everyone shown to share these files publicly in the UNVI gallery.</span>
+          </label>
+          <p class="community-upload-note">Photos up to 50 MB · Videos up to 200 MB · Up to 10 files per batch. Unlimited repeat batches. Every upload is checked by the team before it appears publicly.</p>
+          <p class="form-error" id="communityUploadError" role="alert"></p>
+          <button class="btn btn--primary community-upload-submit" type="submit" id="communityUploadSubmit">Send to the memory club ↗</button>
+        </form>
+      </section>
     </div>
-    <div class="filter-bar" id="filters"></div>
-    <p class="gallery-count" id="count"></p>
-    <div id="grid"></div>
-    <div class="load-more"><button class="btn btn--primary" id="more" hidden>Load more</button></div>
-    <div id="stateSlot"></div>
   </div>`;
 
   const grid = root.querySelector("#grid");
@@ -2108,7 +2167,64 @@ function renderGallery(root) {
   const moreBtn = root.querySelector("#more");
   const stateSlot = root.querySelector("#stateSlot");
   const countEl = root.querySelector("#count");
+  const heading = root.querySelector("#galleryHeading");
+  const filterToggle = root.querySelector("#filterToggle");
   let sharePicker = null;
+  filterToggle?.addEventListener("click", () => {
+    filters.hidden = !filters.hidden;
+    filterToggle.setAttribute("aria-expanded", String(!filters.hidden));
+    filterToggle.classList.toggle("is-open", !filters.hidden);
+  });
+
+
+  const communityOverlay = root.querySelector("#communityUploadOverlay");
+  const communityPicker = createPhotoPicker({ multiple: true });
+  root.querySelector("#communityUploadPicker").appendChild(communityPicker.element);
+  const closeCommunityUpload = () => { communityOverlay.hidden = true; document.body.classList.remove("modal-open"); };
+  root.querySelector("#galleryAddFab").addEventListener("click", () => {
+    communityOverlay.hidden = false;
+    document.body.classList.add("modal-open");
+    root.querySelector("#communityUploadError").textContent = "";
+    root.querySelector("#communityUploaderName").focus();
+  });
+  root.querySelector("#communityUploadClose").addEventListener("click", closeCommunityUpload);
+  communityOverlay.addEventListener("click", (event) => { if (event.target === communityOverlay) closeCommunityUpload(); });
+  root.querySelector("#communityUploadForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errorEl = root.querySelector("#communityUploadError");
+    const submit = root.querySelector("#communityUploadSubmit");
+    const files = communityPicker.getFiles();
+    const consentToPublish = root.querySelector("#communityUploadConsent").checked;
+    errorEl.textContent = "";
+    if (!files.length) { errorEl.textContent = "Choose at least one photo or video first."; return; }
+    if (!consentToPublish) {
+      errorEl.textContent = "Please confirm that you have permission to share these files publicly.";
+      return;
+    }
+    submit.disabled = true;
+    submit.textContent = "Sending your memories…";
+    communityPicker.setBusy(true);
+    try {
+      const result = await api.communityUpload({
+        files,
+        name: root.querySelector("#communityUploaderName").value.trim(),
+        caption: root.querySelector("#communityUploadCaption").value.trim(),
+        consentToPublish
+      });
+      communityPicker.clear();
+      root.querySelector("#communityUploaderName").value = "";
+      root.querySelector("#communityUploadCaption").value = "";
+      root.querySelector("#communityUploadConsent").checked = false;
+      closeCommunityUpload();
+      toast(result.message || "Your memories were received for review.", "success", 5500);
+    } catch (error) {
+      errorEl.textContent = error.message || "Couldn't upload those memories. Please try again.";
+      communityPicker.setBusy(false);
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Send to the memory club ↗";
+    }
+  });
 
   if (shareSession) {
     sharePicker = createPhotoPicker({ multiple: true });
@@ -2119,29 +2235,21 @@ function renderGallery(root) {
       const submit = root.querySelector("#shareMemorySubmit");
       errorEl.textContent = "";
       const files = sharePicker.getFiles();
-      if (!files.length) {
-        errorEl.textContent = "Choose at least one photo or video first.";
-        return;
-      }
+      if (!files.length) { errorEl.textContent = "Choose at least one photo or video first."; return; }
       const activeSession = loadSession();
-      if (!activeSession) {
-        errorEl.textContent = "Your participant pass is unavailable. Open My Memories and enter your pass again.";
-        return;
-      }
+      if (!activeSession) { errorEl.textContent = "Your participant pass is unavailable. Open My Memories and enter your pass again."; return; }
       const count = files.length;
       submit.disabled = true;
       submit.textContent = "Sending to review…";
       sharePicker.setBusy(true);
       try {
         const result = await api.uploadGalleryBatch({
-          code: activeSession.code,
-          token: activeSession.token,
-          files,
+          code: activeSession.code, token: activeSession.token, files,
           caption: root.querySelector("#shareMemoryCaption").value.trim()
         });
         sharePicker.clear();
         root.querySelector("#shareMemoryCaption").value = "";
-        toast(result.message || `${count} ${count === 1 ? "file" : "files"} sent for review. They appear after approval.`, "success", 5000);
+        toast(result.message || `${count} ${count === 1 ? "file" : "files"} sent for review.`, "success", 4500);
       } catch (err) {
         errorEl.textContent = err.message;
         toast(err.message, "error", 5000);
@@ -2155,58 +2263,119 @@ function renderGallery(root) {
 
   const isPeople = () => tab === "common" || tab === "staff";
 
+  function updateFilterBadge() {
+    const badge = root.querySelector("#filterCount");
+    if (!badge) return;
+    const activeCount = [campus, level, stream, batch].filter(Boolean).length;
+    badge.hidden = activeCount === 0;
+    badge.textContent = activeCount ? String(activeCount) : "";
+  }
+
   function renderFilters() {
-    const needsCampus = tab === "campus";
-    const needsBatch = tab === "batch";
-    filters.innerHTML = `
-      ${needsBatch ? "" : `<select class="select" id="campusSel">${opts(CAMPUSES, needsCampus ? "Choose a campus" : "All campuses")}</select>`}
-      ${needsBatch ? `<select class="select" id="batchSel">${opts(ALL_BATCHES, "Choose a batch")}</select>` : ""}`;
-    const cs = filters.querySelector("#campusSel");
-    if (cs) {
-      cs.value = campus;
-      cs.addEventListener("change", () => { campus = cs.value; load(true); });
+    const filterGrid = filters.querySelector("#galleryFilterGrid");
+    filterGrid.replaceChildren();
+
+    const addSelect = (labelText, id, choices, selected, placeholder, disabled, onChange) => {
+      const field = document.createElement("label");
+      field.className = "gallery-filter-field";
+
+      const label = document.createElement("span");
+      label.textContent = labelText;
+
+      const select = document.createElement("select");
+      select.className = "select";
+      select.id = id;
+      select.disabled = disabled;
+      if (placeholder !== null) select.add(new Option(placeholder, ""));
+      choices.forEach(([value, title]) => select.add(new Option(title, value)));
+      select.value = selected || "";
+      select.addEventListener("change", () => onChange(select.value));
+
+      field.append(label, select);
+      filterGrid.appendChild(field);
+    };
+
+    addSelect("Collection", "collectionSel",
+      GALLERY_TABS.map((item) => [item.key, item.label]), tab, null, false, (value) => {
+        tab = value;
+        campus = "";
+        batch = "";
+        level = "";
+        stream = "";
+        heading.textContent = GALLERY_TABS.find((item) => item.key === tab)?.label || "Top Gallery";
+        renderFilters();
+        load(true);
+      });
+
+    addSelect("Campus", "campusSel", CAMPUSES.map((name) => [name, name]), campus,
+      tab === "campus" ? "Choose a campus" : "All campuses", false, (value) => {
+        campus = value;
+        load(true);
+      });
+
+    addSelect("Category", "levelSel",
+      ["Junior", "Senior", "Long Term"].map((name) => [name, name]),
+      level, "All categories", tab !== "common", (value) => {
+        level = value;
+        load(true);
+      });
+
+    addSelect("Stream", "streamSel", ["MPC", "BiPC"].map((name) => [name, name]),
+      stream, "All streams", tab !== "common", (value) => {
+        stream = value;
+        load(true);
+      });
+
+    addSelect("Batch", "batchSel", ALL_BATCHES.map((name) => [name, name]),
+      batch, tab === "batch" ? "Choose a batch" : "All batches",
+      !["common", "batch"].includes(tab), (value) => {
+        batch = value;
+        load(true);
+      });
+
+    const clearFiltersButton = root.querySelector("#clearFilters");
+    if (clearFiltersButton) {
+      clearFiltersButton.onclick = () => {
+        campus = "";
+        batch = "";
+        level = "";
+        stream = "";
+        renderFilters();
+        load(true);
+      };
     }
-    const bs = filters.querySelector("#batchSel");
-    if (bs) {
-      bs.value = batch;
-      bs.addEventListener("change", () => { batch = bs.value; load(true); });
-    }
+
+    updateFilterBadge();
+    stateSlot.innerHTML = "";
   }
 
   function personTile(item) {
     const meta = [item.campus, item.batch || item.role].filter(Boolean).map(esc).join(" · ");
     return `
       <figure class="tile" data-media-id="${esc(item.media_id || "")}">
-        <span class="tile-tape" aria-hidden="true"></span>
         <div class="tile-photo"><img src="${esc(item.photo_url)}" alt="${esc(item.name)}" loading="lazy" decoding="async" /></div>
         <figcaption>
-          <p class="tile-name">${esc(item.name)}</p>
-          <p class="tile-meta">${meta}</p>
-          ${item.instagram ? `<a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">${ART.ig}@${esc(item.instagram)}</a>` : ""}
+          <p class="tile-name">${esc(item.name)}</p><p class="tile-meta">${meta}</p>
+          ${item.instagram ? `<a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">@${esc(item.instagram)}</a>` : ""}
         </figcaption>
       </figure>`;
   }
 
   function mediaTile(item) {
-    const meta = [item.campus, item.batch, fmtDate(item.created_at)].filter(Boolean).map(esc).join(" · ");
+    const meta = [item.campus, item.batch || fmtDate(item.created_at)].filter(Boolean).map(esc).join(" · ");
     const frame = item.media_type === "video"
       ? `<video src="${esc(item.media_url)}" controls preload="metadata" playsinline></video>`
       : `<img src="${esc(item.media_url)}" alt="${esc(item.caption || "Fest photograph")}" loading="lazy" decoding="async" />`;
-    const likeCount = item.like_count || 0;
-    const liked = item.liked || false;
     return `
       <figure class="media-tile" data-media-id="${esc(item.media_id)}">
         <div class="media-frame">${frame}</div>
         <figcaption class="media-cap">
-          ${item.caption ? `<p>${esc(item.caption)}</p>` : ""}
+          <p class="gallery-card-name">${esc(item.contributor_name || "UNVI team")}</p>
+          ${item.caption ? `<p class="gallery-card-caption">${esc(item.caption)}</p>` : ""}
           <span>${meta}</span>
           <div class="media-actions">
-            <button class="link-btn like-btn${liked ? " is-liked" : ""}" data-act="like">
-              ${ART.heart} <span class="like-count">${likeCount}</span>
-            </button>
-            <button class="link-btn report-btn" data-act="report">
-              ${ART.flag}
-            </button>
+            <button class="link-btn like-btn${item.liked ? " is-liked" : ""}" data-act="like">${ART.heart}<span class="like-count">${item.like_count || 0}</span></button>
+            <button class="link-btn report-btn" data-act="report">${ART.flag}</button>
           </div>
         </figcaption>
       </figure>`;
@@ -2214,120 +2383,103 @@ function renderGallery(root) {
 
   async function load(reset) {
     if (loading) return;
-    if (tab === "campus" && !campus) {
-      grid.innerHTML = ""; grid.className = ""; countEl.textContent = ""; moreBtn.hidden = true;
-      stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>Choose a campus</h2><p>Pick one of the four campuses above to open its gallery.</p></div>`;
-      return;
-    }
-    if (tab === "batch" && !batch) {
-      grid.innerHTML = ""; grid.className = ""; countEl.textContent = ""; moreBtn.hidden = true;
-      stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>Choose a batch</h2><p>Select a batch above to see photographs tagged to it.</p></div>`;
-      return;
-    }
-
+    if (tab === "campus" && !campus) return showChooseState("Choose a campus","Pick Benz Circle, HT Line, Novotel or Edupugallu.");
+    if (tab === "batch" && !batch) return showChooseState("Choose your batch","Select the batch you belong to to open its memory wall.");
     loading = true;
     moreBtn.hidden = true;
     stateSlot.innerHTML = "";
-    if (reset) {
-      offset = 0;
-      grid.className = isPeople() ? "scrapbook" : "media-grid";
-      grid.innerHTML = Array.from({ length: 6 }, (_, i) =>
-        isPeople()
-          ? `<div class="skeleton" style="height:${[300, 360, 280, 340][i % 4]}px"></div>`
-          : `<div class="skeleton" style="height:260px;margin:0"></div>`).join("");
-    } else moreBtn.textContent = "Loading…";
-
+    if (reset) { offset = 0; visibleCount = 0; grid.className = "gallery-cards-grid"; grid.innerHTML = `<div class="gallery-card-skeleton"></div>`.repeat(6); }
+    else moreBtn.textContent = "Loading…";
     try {
-      const params = { type: tab, limit: 24, offset, visitor_key: visitorKey };
-      if (campus && tab !== "batch") params.campus = campus;
+      const params = { type: tab, limit: 6, offset, visitor_key: visitorKey };
+      if (campus) params.campus = campus;
+      if (tab === "common") {
+        if (level) params.level = level;
+        if (stream) params.stream = stream;
+        if (batch) params.cohort = batch;
+      }
       if (tab === "batch") params.cohort = batch;
       const data = await api.gallery(params);
       if (!alive || !root.isConnected) return;
       const items = data.items || [];
       if (reset) grid.innerHTML = "";
-
       if (items.length) {
         const wrap = document.createElement("div");
         wrap.innerHTML = items.map(isPeople() ? personTile : mediaTile).join("");
         Array.from(wrap.children).forEach((n) => grid.appendChild(n));
         wireImages(grid);
-        offset += items.length;
       }
-      const exhausted = items.length < 24;
-      countEl.textContent = offset > 0 ? `${offset} ${offset === 1 ? "entry" : "entries"} shown` : "";
-
-      if (offset === 0) {
-        const label = GALLERY_TABS.find((t) => t.key === tab)?.label || "gallery";
-        grid.innerHTML = "";
-        stateSlot.innerHTML = `<div class="empty-state empty-state--inline">
-          <h2>Nothing here yet</h2>
-          <p>${esc(label)} fills up as people register, opt in and have their photographs approved. Check back soon.</p>
-          <a class="btn btn--primary" href="#/student">Join the club</a>
-        </div>`;
-      } else if (!exhausted) {
-        moreBtn.hidden = false;
-        moreBtn.textContent = "Load more";
+      visibleCount += items.length;
+      const nextOffset = Number(data.next_offset);
+      offset = Number.isFinite(nextOffset) && nextOffset >= offset ? nextOffset : offset + items.length;
+      const hasMore = typeof data.has_more === "boolean" ? data.has_more : items.length === 6;
+      countEl.textContent = visibleCount ? `${visibleCount} ${visibleCount === 1 ? "entry" : "entries"}` : "";
+      if (!visibleCount && !hasMore) {
+        const title = GALLERY_TABS.find((item) => item.key === tab)?.label || "Gallery";
+        stateSlot.innerHTML = `<div class="gallery-empty"><h3>No approved memories yet</h3><p>${esc(title)} will appear here as uploads are approved.</p></div>`;
+      } else if (!visibleCount && hasMore) {
+        stateSlot.innerHTML = `<div class="gallery-empty"><p>Checking more approved memories… Use Load more to continue.</p></div>`;
       }
+      if (hasMore) { moreBtn.hidden = false; moreBtn.textContent = "Load more"; }
     } catch (err) {
       if (!alive || !root.isConnected) return;
       grid.innerHTML = "";
-      stateSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>This gallery couldn't open</h2><p>${esc(err.message)}</p><button class="btn btn--primary" id="retry">Try again</button></div>`;
+      stateSlot.innerHTML = `<div class="gallery-empty"><h3>Couldn't load this section</h3><p>${esc(err.message)}</p><button class="btn btn--primary" id="retry">Try again</button></div>`;
       stateSlot.querySelector("#retry")?.addEventListener("click", () => load(true));
     } finally { loading = false; }
   }
 
-  grid.addEventListener("click", async (e) => {
-    const likeBtn = e.target.closest(".like-btn");
-    const reportBtn = e.target.closest(".report-btn");
+  function showChooseState(title, message) {
+    grid.innerHTML = ""; grid.className = ""; countEl.textContent = ""; moreBtn.hidden = true;
+    stateSlot.innerHTML = `<div class="gallery-empty"><h3>${esc(title)}</h3><p>${esc(message)}</p></div>`;
+  }
+
+  grid.addEventListener("click", async (event) => {
+    const likeBtn = event.target.closest(".like-btn");
+    const reportBtn = event.target.closest(".report-btn");
     if (likeBtn) {
-      const tile = likeBtn.closest("[data-media-id]");
-      const mediaId = tile.dataset.mediaId;
-      const isLiked = likeBtn.classList.contains("is-liked");
+      const mediaId = likeBtn.closest("[data-media-id]").dataset.mediaId;
+      const wasLiked = likeBtn.classList.contains("is-liked");
       likeBtn.disabled = true;
       try {
-        const res = isLiked ? await api.unlike(mediaId, visitorKey) : await api.like(mediaId, visitorKey);
-        const countEl = likeBtn.querySelector(".like-count");
-        if (countEl) countEl.textContent = String(res.like_count);
-        likeBtn.classList.toggle("is-liked", res.liked);
-      } catch (err) {
-        toast(err.message, "error", 4000);
-      } finally {
-        likeBtn.disabled = false;
-      }
+        const result = wasLiked ? await api.unlike(mediaId, visitorKey) : await api.like(mediaId, visitorKey);
+        likeBtn.querySelector(".like-count").textContent = String(result.like_count);
+        likeBtn.classList.toggle("is-liked", result.liked);
+      } catch (err) { toast(err.message, "error", 4000); }
+      finally { likeBtn.disabled = false; }
     }
     if (reportBtn) {
-      const tile = reportBtn.closest("[data-media-id]");
-      const mediaId = tile.dataset.mediaId;
+      const mediaId = reportBtn.closest("[data-media-id]").dataset.mediaId;
       const reason = prompt("Why are you reporting this? (inappropriate, not_me, no_consent, spam, other)");
       if (!reason) return;
       const details = prompt("Additional details (optional):") || null;
       reportBtn.disabled = true;
-      try {
-        await api.report({ media_id: mediaId, reason, details, visitor_key: visitorKey });
-        toast("Report sent. The team will review this.", "success", 4000);
-      } catch (err) {
-        toast(err.message, "error", 5000);
-      } finally {
-        reportBtn.disabled = false;
-      }
+      try { await api.report({ media_id: mediaId, reason, details, visitor_key: visitorKey }); toast("Report sent for review.", "success", 3500); }
+      catch (err) { toast(err.message, "error", 5000); }
+      finally { reportBtn.disabled = false; }
     }
   });
 
-  root.querySelector("#tabs").addEventListener("click", (e) => {
-    const chip = e.target.closest("[data-tab]");
-    if (!chip || loading) return;
-    root.querySelectorAll("[data-tab]").forEach((c) => c.classList.remove("is-active"));
-    chip.classList.add("is-active");
-    tab = chip.dataset.tab;
-    renderFilters();
-    load(true);
-  });
-
   moreBtn.addEventListener("click", () => load(false));
+  // Seamless infinite scroll in six-item batches, with the button retained as an accessible fallback.
+  const moreObserver = typeof IntersectionObserver !== "undefined"
+    ? new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !moreBtn.hidden && !loading && alive) {
+          load(false);
+        }
+      }, { root: null, rootMargin: "420px 0px", threshold: 0 })
+    : null;
+  moreObserver?.observe(moreBtn);
+
   renderFilters();
+  heading.textContent = "Community uploads";
   load(true);
   initReveals(root);
-  return () => { alive = false; if (sharePicker) sharePicker.destroy(); };
+  return () => {
+    alive = false;
+    moreObserver?.disconnect();
+    if (sharePicker) sharePicker.destroy();
+  };
 }
 
 /* ---------- PAGE: STAFF WALL ---------- */
@@ -2560,6 +2712,8 @@ function renderGroups(root) {
 
   let alive = true;
   let codes = [];
+  const codePeople = new Map();
+  let photoPeople = [];
   let openDetail = null;
 
   root.innerHTML = `
@@ -2567,23 +2721,35 @@ function renderGroups(root) {
     <div class="page-head">
       <p class="eyebrow reveal">GROUP MEMORIES</p>
       <h1 class="page-title reveal">One photo, <em>many stories.</em></h1>
-      <p class="page-sub reveal">Link the people in a photograph by their UNVI IDs. Each person approves their own place before it enters their collection.</p>
+      <p class="page-sub reveal">Add up to five group photos together. Registered friends can approve each photo; anyone else can be included as a photo credit.</p>
     </div>
 
     <div class="mem-grid" style="grid-template-columns:1fr;max-width:820px">
       <section class="panel reveal" style="margin-top:0">
-        <h3>Add a group photograph</h3>
-        <p>You are automatically part of any photo you upload. Everyone else is asked to approve. There is no limit on how many people you can link.</p>
+        <h3>Add group photographs</h3>
+        <p>You are included automatically. Add friends using only their UNVI participant IDs — they never need to share a private pass or token with you. Friends who allow group-photo links will be shown by their name or opted-in Instagram handle.</p>
         <div id="groupPicker"></div>
+        <div class="field" style="margin-top:18px">
+          <label class="field-label" for="g-people">Also pictured <span>(optional)</span></label>
+          <div class="field-row">
+            <input class="input" id="g-people" placeholder="Name or Instagram username" maxlength="60" />
+            <button type="button" class="btn btn--soft" id="addPhotoPerson">Add</button>
+          </div>
+          <div class="group-people-list" id="photoPeople"></div>
+          <p class="group-credit-note">These are photo credits only. Approval requests are sent only to registered participants added by their UNVI ID.</p>
+        </div>
         <div class="field" style="margin-top:18px" data-field="caption">
-          <label class="field-label" for="g-cap">Caption <span>(optional)</span></label>
-          <input class="input" id="g-cap" maxlength="200" placeholder="Where was this? Who remembers it?" />
+          <label class="field-label" for="g-cap">Name this group <span>(optional)</span></label>
+          <input class="input" id="g-cap" maxlength="200" placeholder="The Chaos Crew · Bench Buddies · Room 204" />
         </div>
         <div class="field">
-          <label class="field-label" for="g-code">Link people by participant ID</label>
+          <label class="field-label" for="g-code">Add your friends</label>
           <div class="chips" id="chips"></div>
-          <input class="input" id="g-code" placeholder="UNVI-260001 — press Enter to add" autocapitalize="characters" />
-          <p class="field-help">Ask your friends for their UNVI ID. Previously issued participant IDs remain valid during the transition.</p>
+          <div class="group-code-row">
+            <input class="input" id="g-code" placeholder="Enter a friend's UNVI ID" autocapitalize="characters" />
+            <button type="button" class="group-add-friend" id="addFriendCode" aria-label="Add friend by participant ID" title="Add friend">+</button>
+          </div>
+          <p class="field-help">Tap + after each ID. Their name or opted-in Instagram handle will appear below. They only need to approve the photo — never share their private pass.</p>
           <p class="error-text" id="codeError"></p>
         </div>
         <p class="form-error" id="groupError" role="alert"></p>
@@ -2606,7 +2772,7 @@ function renderGroups(root) {
     </div>
   </div>`;
 
-  const picker = createPhotoPicker();
+  const picker = createPhotoPicker({ multiple: true, allowVideo: false });
   root.querySelector("#groupPicker").appendChild(picker.element);
 
   const chipsEl = root.querySelector("#chips");
@@ -2615,42 +2781,119 @@ function renderGroups(root) {
   const groupError = root.querySelector("#groupError");
   const createBtn = root.querySelector("#createBtn");
   const createLabel = root.querySelector("#createLabel");
+  const photoPeopleEl = root.querySelector("#photoPeople");
+  const photoPersonInput = root.querySelector("#g-people");
   const invitesEl = root.querySelector("#invites");
   const memoriesEl = root.querySelector("#memories");
   const detailSlot = root.querySelector("#detailSlot");
 
+  function renderPhotoPeople() {
+    photoPeopleEl.innerHTML = photoPeople.map((person, index) =>
+      `<span class="group-person-chip">${esc(person)}<button type="button" data-remove-person="${index}" aria-label="Remove ${esc(person)}">×</button></span>`
+    ).join("");
+    const previewNames = photoPeople.slice(0, 3).join(" · ");
+    const remainder = photoPeople.length > 3 ? ` +${photoPeople.length - 3} more` : "";
+    picker.setCredit(previewNames ? `Also pictured · ${previewNames}${remainder}` : "");
+  }
+  root.querySelector("#addPhotoPerson").addEventListener("click", () => {
+    const raw = photoPersonInput.value.trim();
+    if (!raw) return;
+    const value = raw.startsWith("@") ? raw.slice(1) : raw;
+    const isHandle = /^[A-Za-z0-9._]{1,30}$/.test(value) && (raw.startsWith("@") || value.includes("_") || value.includes("."));
+    const label = isHandle ? "@" + value : value;
+    if (label.length > 60 || !/^[A-Za-z0-9@._ -]{1,60}$/.test(label)) {
+      groupError.textContent = "Use a name or Instagram username (not a full profile URL).";
+      return;
+    }
+    if (photoPeople.some((person) => person.toLowerCase() === label.toLowerCase())) {
+      groupError.textContent = "That credit is already added.";
+      return;
+    }
+    if (photoPeople.length >= 20) {
+      groupError.textContent = "You can add up to 20 photo credits.";
+      return;
+    }
+    photoPeople.push(label);
+    groupError.textContent = "";
+    photoPersonInput.value = "";
+    renderPhotoPeople();
+  });
+  photoPeopleEl.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove-person]");
+    if (!button) return;
+    photoPeople.splice(Number(button.dataset.removePerson), 1);
+    renderPhotoPeople();
+  });
+
   function renderChips() {
-    chipsEl.innerHTML = codes.map((c) => `<span class="code-chip">${esc(c)}<button type="button" data-remove="${esc(c)}" aria-label="Remove ${esc(c)}">×</button></span>`).join("");
+    chipsEl.innerHTML = codes.map((code) => {
+      const friend = codePeople.get(code);
+      const displayName = friend?.display_name || "Checking participant ID…";
+      return `<span class="code-chip group-friend-chip">
+        <span class="group-friend-meta"><strong>${esc(displayName)}</strong><small>${esc(code)}</small></span>
+        <button type="button" data-remove="${esc(code)}" aria-label="Remove ${esc(displayName)}">×</button>
+      </span>`;
+    }).join("");
   }
   chipsEl.addEventListener("click", (e) => {
     const b = e.target.closest("[data-remove]");
     if (!b) return;
-    codes = codes.filter((c) => c !== b.dataset.remove);
+    codes = codes.filter((code) => code !== b.dataset.remove);
+    codePeople.delete(b.dataset.remove);
     renderChips();
   });
 
-  function addCode(raw) {
-    const c = String(raw || "").trim().toUpperCase();
+  async function addCode(raw) {
+    const code = String(raw || "").trim().toUpperCase();
     codeError.textContent = "";
-    if (!c) return;
-    if (!CODE_RE.test(c)) { codeError.textContent = "IDs look like UNVI-260001."; return; }
-    if (c === session.code) { codeError.textContent = "That's your own ID — you're already in the photo."; return; }
-    if (codes.includes(c)) { codeError.textContent = "That ID is already added."; return; }
-    codes.push(c);
+    if (!code) return false;
+    if (!CODE_RE.test(code)) { codeError.textContent = "IDs look like UNVI-260001."; return false; }
+    if (code === session.code) { codeError.textContent = "That's your own ID — you're already included."; return false; }
+    if (codes.includes(code)) { codeError.textContent = "That ID is already added."; return false; }
+    codes.push(code);
+    codePeople.set(code, null);
     renderChips();
+    try {
+      const result = await api.group({ ...session, action: "lookup_codes", codes: [code] });
+      const friend = (result.people || []).find((person) => person.participant_code === code);
+      if (!friend) throw new Error("That participant couldn't be added. Check the ID and try again.");
+      codePeople.set(code, friend);
+      renderChips();
+      return true;
+    } catch (error) {
+      codes = codes.filter((item) => item !== code);
+      codePeople.delete(code);
+      renderChips();
+      codeError.textContent = error?.message || "Couldn't look up that participant ID.";
+      return false;
+    }
   }
 
-  codeInput.addEventListener("keydown", (e) => {
+  async function addCurrentFriend() {
+    const raw = codeInput.value;
+    if (!raw.trim()) return;
+    const button = root.querySelector("#addFriendCode");
+    button.disabled = true;
+    button.textContent = "…";
+    await addCode(raw);
+    codeInput.value = "";
+    button.disabled = false;
+    button.textContent = "+";
+    codeInput.focus();
+  }
+
+  root.querySelector("#addFriendCode").addEventListener("click", addCurrentFriend);
+  codeInput.addEventListener("keydown", async (e) => {
     if (e.key === "Enter" || e.key === "," || e.key === " ") {
       e.preventDefault();
-      addCode(codeInput.value);
-      codeInput.value = "";
+      await addCurrentFriend();
     } else if (e.key === "Backspace" && codeInput.value === "" && codes.length) {
-      codes.pop();
+      const last = codes.pop();
+      codePeople.delete(last);
       renderChips();
     }
   });
-  codeInput.addEventListener("blur", () => { if (codeInput.value.trim()) { addCode(codeInput.value); codeInput.value = ""; } });
+
 
   async function loadLists() {
     invitesEl.innerHTML = `<div class="loading-state" style="margin:16px auto"><span class="spinner spinner--dark"></span><p>Checking for invitations…</p></div>`;
@@ -2664,9 +2907,9 @@ function renderGroups(root) {
       invitesEl.innerHTML = invites.length
         ? `<div class="invite-list">${invites.map((i) => `
             <article class="invite-card">
-              <div class="invite-thumb">${i.photo_url ? `<img src="${esc(i.photo_url)}" alt="Group photograph invitation" loading="lazy" />` : ""}</div>
+              <div class="invite-thumb">${i.photo_url ? `<img src="${esc(i.photo_url)}" alt="Group photo invitation" loading="lazy" />` : ""}</div>
               <div class="invite-body">
-                <p>${esc(i.caption || "A group photograph")}</p>
+                <p>${esc(i.caption || "Group photo")}</p>
                 <span>Linked by ${esc(i.uploaded_by)} · ${esc(fmtDate(i.created_at))}</span>
                 <div class="pass-actions">
                   <button class="btn btn--soft btn--sm" data-respond="approve" data-id="${esc(i.media_id)}">Approve</button>
@@ -2679,13 +2922,14 @@ function renderGroups(root) {
       memoriesEl.innerHTML = memories.length
         ? `<div class="memory-grid">${memories.map((m) => `
             <button class="memory-card" data-open="${esc(m.media_id)}">
-              <div class="memory-thumb">${m.photo_url ? `<img src="${esc(m.photo_url)}" alt="${esc(m.caption || "Group photograph")}" loading="lazy" />` : ""}</div>
+              <div class="memory-thumb">${m.photo_url ? `<img src="${esc(m.photo_url)}" alt="${esc(m.caption || "Group photo")}" loading="lazy" />` : ""}</div>
               <div class="memory-info">
-                <p>${esc(m.caption || "Group photograph")}</p>
+                <p>${esc(m.caption || "Group photo")}</p>
                 <span>${m.is_owner ? "Uploaded by you" : `By ${esc(m.uploaded_by)}`} · ${esc(fmtDate(m.created_at))}</span>
+                ${m.people?.length ? `<p class="photo-credit-line">In this photo · ${m.people.map((person) => esc(String(person || "").trim())).join(" · ")}</p>` : ""}
               </div>
             </button>`).join("")}</div>`
-        : `<div class="empty-state empty-state--inline"><h2>No group memories yet</h2><p>Upload a photograph above and link the people in it. Once they approve, it lives here.</p></div>`;
+        : `<div class="empty-state empty-state--inline"><h2>No group memories yet</h2><p>Upload a group photo above, give it a name, and add friends by their participant IDs.</p></div>`;
 
       wireImages(root);
     } catch (err) {
@@ -2726,13 +2970,20 @@ function renderGroups(root) {
       <section class="detail-panel">
         <div class="detail-head">
           <div>
-            <h3>${esc(photo.caption || "Group photograph")}</h3>
+            <h3>${esc(photo.caption || "Group photo")}</h3>
             <p style="margin:4px 0 0;font-size:12px;color:var(--ink-soft)">${esc(fmtDate(photo.created_at))} · ${members.length} ${members.length === 1 ? "person" : "people"} linked</p>
           </div>
           <button class="link-btn" id="closeDetail">Close</button>
         </div>
         <div class="detail-layout">
-          <div class="detail-photo">${photo.photo_url ? `<img src="${esc(photo.photo_url)}" alt="${esc(photo.caption || "Group photograph")}" />` : ""}</div>
+          <div class="detail-photo">
+            ${photo.photo_url ? `<img src="${esc(photo.photo_url)}" alt="${esc(photo.caption || "Group photo")}" />` : ""}
+            ${photo.people?.length ? `<p class="photo-credit-line">In this photo · ${photo.people.map((person) => {
+              const value = String(person || "").trim();
+              const handle = value.match(/^@([A-Za-z0-9._]{1,30})$/);
+              return handle ? `<a href="https://www.instagram.com/${handle[1]}/" target="_blank" rel="noopener noreferrer">${esc(value)}</a>` : esc(value);
+            }).join(" · ")}</p>` : ""}
+          </div>
           <div>
             <span class="pass-label">EVERYONE IN THIS PHOTO</span>
             <div class="member-list">
@@ -2742,6 +2993,7 @@ function renderGroups(root) {
                   <span class="dot dot--${esc(m.approval_status)}" title="${esc(m.approval_status)}"></span>
                 </div>`).join("")}
             </div>
+
             ${photo.is_owner ? `
               <div class="field" style="margin-top:16px">
                 <label class="field-label" for="inviteCode">Invite someone else</label>
@@ -2837,12 +3089,14 @@ function renderGroups(root) {
 
   createBtn.addEventListener("click", async () => {
     groupError.textContent = "";
-    const file = picker.getFile();
-    if (!file) { groupError.textContent = "Choose a photograph first."; return; }
-    if (codeInput.value.trim()) { addCode(codeInput.value); codeInput.value = ""; }
+    const files = picker.getFiles();
+    if (!files.length) { groupError.textContent = "Choose at least one group photo."; return; }
+    if (files.length > 5) { groupError.textContent = "Choose up to five group photos at a time."; return; }
+    if (codeInput.value.trim()) await addCurrentFriend();
+    if (codeError.textContent || codes.some((code) => !codePeople.get(code))) return;
 
     createBtn.disabled = true;
-    createLabel.textContent = "Saving your group memory…";
+    createLabel.textContent = `Saving ${files.length} group ${files.length === 1 ? "photo" : "photos"}…`;
     const spin = document.createElement("span");
     spin.className = "spinner";
     createBtn.prepend(spin);
@@ -2851,15 +3105,26 @@ function renderGroups(root) {
     try {
       const res = await api.createGroup({
         ...session,
-        file,
+        files,
         caption: root.querySelector("#g-cap").value.trim(),
-        codes
+        codes,
+        photoPeople
       });
-      toast(`Group memory saved. ${res.invited || 0} ${res.invited === 1 ? "person" : "people"} invited to approve.`, "success", 5000);
-      codes = [];
-      renderChips();
-      picker.clear();
-      root.querySelector("#g-cap").value = "";
+      if (res.failures?.length) {
+        const failedNames = res.failures.map((item) => item.name).join(", ");
+        groupError.textContent = `Saved ${res.saved} of ${res.total} photos. These did not upload: ${failedNames}. Choose only those photos to retry; your people and credits are still here.`;
+        toast(`Saved ${res.saved} group photos. Some files need to be retried.`, "error", 6500);
+        picker.clear();
+      } else {
+        toast(`Saved ${res.saved} group ${res.saved === 1 ? "photo" : "photos"}. ${res.invited || 0} ${res.invited === 1 ? "participant was" : "participants were"} invited to approve each photo.`, "success", 5500);
+        codes = [];
+        codePeople.clear();
+        photoPeople = [];
+        renderChips();
+        renderPhotoPeople();
+        picker.clear();
+        root.querySelector("#g-cap").value = "";
+      }
       loadLists();
     } catch (err) {
       groupError.textContent = err.message;
@@ -2868,11 +3133,12 @@ function renderGroups(root) {
       picker.setBusy(false);
       spin.remove();
       createBtn.disabled = false;
-      createLabel.textContent = "Save this group memory";
+      createLabel.textContent = "Save group photos";
     }
   });
 
   renderChips();
+  renderPhotoPeople();
   loadLists();
   initReveals(root);
   return () => { alive = false; picker.destroy(); };

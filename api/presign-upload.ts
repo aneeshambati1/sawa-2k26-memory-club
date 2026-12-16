@@ -11,6 +11,7 @@ const videoExt = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": 
 const campuses = ["Benz Circle", "HT Line", "Novotel", "Edupugallu"];
 const knownCohorts = new Set(["NRG", "Mains", "Advanced", "MPC Long Term", "Bio Long Term", "Bio First Year Mains", "Bio Second Year Mains"]);
 const staffPurposes = ["staff_team"];
+const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
 
 function response(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -122,7 +123,7 @@ async function handle(request) {
   }
   const replacedBytes = previousPortrait.reduce((total, row) => total + Number(row.size_bytes || 0), 0);
   const totalBytes = files.reduce((total, file) => total + Number(file?.size || 0), 0);
-  if (kind !== "admin" && Number(usage.bytes_used || 0) - replacedBytes + totalBytes > settings.participant_quota_bytes) {
+  if (kind === "portrait" && Number(usage.bytes_used || 0) - replacedBytes + totalBytes > settings.participant_quota_bytes) {
     return response({ error: "This upload would exceed your storage limit. Remove an older upload first." }, 413);
   }
 
@@ -134,6 +135,10 @@ async function handle(request) {
 
   const groupCodes = Array.isArray(body.codes)
     ? body.codes.map((value) => String(value).trim().toUpperCase()).filter(Boolean).slice(0, 50)
+    : [];
+  const photoPeople = Array.isArray(body.photo_people)
+    ? body.photo_people.map((value) => String(value).trim()).filter(Boolean).slice(0, 20)
+        .filter((value) => value.length <= 60 && /^[A-Za-z0-9@._ -]+$/.test(value))
     : [];
   const prepared = [];
   for (const file of files) {
@@ -170,7 +175,7 @@ async function handle(request) {
       purpose: filePurpose,
       media_type: isVideo ? "video" : "photo",
       storage_path: path,
-      bucket: "memory-media",
+      bucket: BUCKET,
       file_name: name,
       size_bytes: size,
       mime_type: type,
@@ -178,11 +183,11 @@ async function handle(request) {
       campus: body.campus ? String(body.campus) : participant?.campus || null,
       cohort: body.cohort ? String(body.cohort) : participant?.cohort || null,
       batch_id: batchId,
-      extra: { kind, codes: groupCodes, admin_role: adminRole },
+      extra: { kind, codes: groupCodes, photo_people: kind === "group" ? photoPeople : [], admin_role: adminRole },
     };
     const saved = await db.from("upload_intents").insert(item).select("id, media_id, storage_path").single();
     if (saved.error || !saved.data) return response({ error: "Couldn't prepare the upload. Please try again." }, 500);
-    const signed = await db.storage.from("memory-media").createSignedUploadUrl(path, type, 600);
+    const signed = await db.storage.from(BUCKET).createSignedUploadUrl(path, type, 600);
     if (signed.error || !signed.data?.signedURL) return response({ error: "Couldn't create a secure upload link." }, 503);
     prepared.push({
       intent_id: item.id,

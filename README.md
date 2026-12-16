@@ -10,8 +10,10 @@ A memory, registration and keepsake experience for UNVI 2K26 across four campuse
 - Offline demo preview that is clearly marked and never presented as a saved registration
 - Optional Instagram and private participant portrait uploads
 - Required participation agreement stored with a timestamp, separate from optional photo, group-photo, social attribution and directory permissions
-- Private participant storage with quota tracking, 50 MB photo / 200 MB video defaults, and batches of up to five files
-- Community photo/video batch uploads (five files per batch), moderated galleries, likes, reports, group-photo approvals and staff appreciation wall
+- Private participant portrait storage; gallery and group uploads do not have a cumulative per-participant quota
+- Public community photo/video submissions without registration, using the floating + Add memory action in the gallery
+- Repeat community upload batches (up to 10 files per batch), 50 MB photo / 200 MB video per-file safety caps, private storage and approval moderation
+- Moderated galleries, likes, reports, group-photo approvals and staff appreciation wall
 - Role-gated administration for registrations, consent history, photo moderation, reports and deletion requests
 - Contact-free participant registration; no phone number or guardian identity collection
 
@@ -80,3 +82,8 @@ Deploy the `main` branch only after the Neon-backed branch has passed build and 
 - Under-18 participation uses a permission attestation without collecting guardian identity.
 - Media stays in a private bucket until moderated. Public views use short-lived signed download URLs.
 - Admin endpoints verify Neon Auth JWTs and check the application role on every request.
+
+
+## Cloudflare Pages deployment
+
+This branch is deployed from the GitHub repository using Cloudflare Pages. Build command: `npm run build`. Output directory: `dist`. Production branch: `design/gallery-groups-cleanup`. The public browser configuration is supplied through Cloudflare Pages build environment variables; server-side API credentials remain on the existing Vercel API.

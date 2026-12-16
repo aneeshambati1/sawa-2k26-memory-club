@@ -1,0 +1,60 @@
+name: Preview build check
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - design/gallery-groups-cleanup
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Transpile API routes
+        run: |
+          npx esbuild api/upload-photo.ts --platform=node --format=esm --outfile=/tmp/upload-photo-check.mjs
+          npx esbuild api/community-upload.ts --platform=node --format=esm --outfile=/tmp/community-upload-check.mjs
+          npx esbuild api/public-gallery.ts --platform=node --format=esm --outfile=/tmp/public-gallery-check.mjs
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Smoke-test the live UNVI API bridge
+        run: |
+          node --input-type=module <<'NODE'
+          const response = await fetch("https://unvi26-memory-club.apexkbot.workers.dev/api/public-gallery", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ type: "stats" })
+          });
+          const data = await response.json();
+          if (!response.ok || data.success !== true || !data.stats) {
+            throw new Error(`Live API smoke test failed (${response.status}): ${JSON.stringify(data)}`);
+          }
+          console.log("UNVI API bridge is live. Active registrations:", data.stats.total);
+          NODE
+
+      - name: Upload deployable frontend bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: unvi-2k26-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1

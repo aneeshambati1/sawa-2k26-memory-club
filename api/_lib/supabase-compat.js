@@ -3,23 +3,44 @@ import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, Head
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
-const connectionString = process.env.DATABASE_URL;
-if (!connectionString) throw new Error("DATABASE_URL is not configured.");
+const connectionString = String(process.env.DATABASE_URL || "").trim();
+let poolInstance = null;
 
-const pool = new Pool({
-  connectionString,
-  max: 5,
-  idleTimeoutMillis: 10_000,
-  connectionTimeoutMillis: 8_000,
-  allowExitOnIdle: true,
-});
-pool.on("error", (error) => console.error("[UNVI] Neon pool error", error.message));
+// Create the database pool on first query, not while a serverless module is
+// loading. A missing preview/production variable should return a handled API
+// error instead of making the entire function exit during cold start.
+function getPool() {
+  if (!connectionString) {
+    const error = new Error("DATABASE_URL is not configured for this deployment.");
+    error.code = "DB_CONFIG_MISSING";
+    throw error;
+  }
+  if (!poolInstance) {
+    poolInstance = new Pool({
+      connectionString,
+      max: 5,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 8_000,
+      allowExitOnIdle: true,
+    });
+    poolInstance.on("error", (error) => console.error("[UNVI] Neon pool error", error.message));
+  }
+  return poolInstance;
+}
 
-const bucketDefault = "memory-media";
+const pool = {
+  query(...args) {
+    return getPool().query(...args);
+  },
+};
+
+const bucketDefault = process.env.NEON_STORAGE_BUCKET || "memory-media";
 const s3 = new S3Client({
   region: process.env.AWS_REGION || "us-east-2",
   endpoint: process.env.AWS_ENDPOINT_URL_S3,
   forcePathStyle: true,
+  // Neon Object Storage presigned PUTs must not sign a checksum for an empty body.
+  requestChecksumCalculation: "WHEN_REQUIRED",
   credentials: process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY
     ? { accessKeyId: process.env.AWS_ACCESS_KEY_ID, secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY }
     : undefined,
@@ -71,6 +92,7 @@ function parseFields(input) {
 }
 const RELATIONS = {
   "media.participants": ["media", "participant_id", "participants", "id"],
+  "participants.media": ["participants", "id", "media", "participant_id"],
   "media_reports.media": ["media_reports", "media_id", "media", "id"],
   "group_photo_members.media": ["group_photo_members", "media_id", "media", "id"],
   "staff_messages.participants": ["staff_messages", "staff_participant_id", "participants", "id"],
@@ -270,16 +292,27 @@ class QueryBuilder {
 }
 
 async function rpc(name, args = {}) {
-  const safeName = ident(name);
-  const entries = Object.entries(args || {});
-  const params = entries.map(([, value]) => value);
-  const named = entries.length ? "(" + entries.map(([key], i) => ident(key) + " => $" + (i + 1)).join(", ") + ")" : "()";
-  const setReturning = name === "media_like_counts";
-  const result = await pool.query(setReturning
-    ? "SELECT * FROM public." + safeName + named
-    : "SELECT public." + safeName + named + " AS value", params);
-  if (setReturning) return { data: result.rows, error: null };
-  return { data: result.rows[0]?.value ?? null, error: null };
+  try {
+    const safeName = ident(name);
+    const entries = Object.entries(args || {});
+    const params = entries.map(([, value]) => value);
+    const named = entries.length ? "(" + entries.map(([key], i) => ident(key) + " => $" + (i + 1)).join(", ") + ")" : "()";
+    const setReturning = name === "media_like_counts";
+    const result = await pool.query(setReturning
+      ? "SELECT * FROM public." + safeName + named
+      : "SELECT public." + safeName + named + " AS value", params);
+    if (setReturning) return { data: result.rows, error: null };
+    return { data: result.rows[0]?.value ?? null, error: null };
+  } catch (error) {
+    return {
+      data: null,
+      error: {
+        message: error.message || "Database request failed.",
+        code: error.code || "DB_ERROR",
+        details: error.detail || null,
+      },
+    };
+  }
 }
 
 function authClient() {

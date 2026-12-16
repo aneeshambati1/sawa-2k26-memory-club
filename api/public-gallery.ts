@@ -6,7 +6,7 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const BUCKET = "memory-media";
+const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
 const SIGNED_URL_SECONDS = 600;
 
 const campuses = ["Benz Circle", "HT Line", "Novotel", "Edupugallu"];
@@ -51,21 +51,37 @@ function clientIp(request: Request): string {
 }
 
 // deno-lint-ignore no-explicit-any
-async function signPaths(supabase: any, paths: string[]) {
-  const unique = [...new Set(paths.filter(Boolean))];
-  if (unique.length === 0) return new Map<string, string>();
-  const { data, error } = await supabase.storage
-    .from(BUCKET)
-    .createSignedUrls(unique, SIGNED_URL_SECONDS);
-  if (error) {
-    console.error("Signed URL creation failed:", error.message);
-    return new Map<string, string>();
+async function signPaths(supabase: any, refs: Array<{ path?: string | null; bucket?: string | null } | string>) {
+  // Sign objects from the bucket recorded on each row. This supports older
+  // rows as well as deployments whose configured storage bucket has a suffix.
+  const grouped = new Map<string, Set<string>>();
+  for (const ref of refs) {
+    const path = typeof ref === "string" ? ref : ref?.path;
+    if (!path) continue;
+    const bucket = typeof ref === "string" ? BUCKET : (ref.bucket || BUCKET);
+    if (!grouped.has(bucket)) grouped.set(bucket, new Set<string>());
+    grouped.get(bucket)!.add(path);
   }
-  const map = new Map<string, string>();
-  for (const item of data || []) {
-    if (item.path && item.signedURL) map.set(item.path, item.signedURL);
+
+  const urls = new Map<string, string>();
+  for (const [bucket, pathSet] of grouped) {
+    const paths = [...pathSet];
+    const { data, error } = await supabase.storage
+      .from(bucket)
+      .createSignedUrls(paths, SIGNED_URL_SECONDS);
+    if (error) {
+      console.error(`Signed URL creation failed for bucket ${bucket}:`, error.message);
+      continue;
+    }
+    for (const item of data || []) {
+      if (item.path && item.signedURL) urls.set(`${bucket}::${item.path}`, item.signedURL);
+    }
   }
-  return map;
+  return urls;
+}
+
+function signedPathKey(bucket: string | null | undefined, path: string) {
+  return `${bucket || BUCKET}::${path}`;
 }
 
 // deno-lint-ignore no-explicit-any
@@ -218,11 +234,15 @@ async function handle(request: Request) {
   const type = String(body.type || "");
   const campus = typeof body.campus === "string" ? body.campus : null;
   const cohort = typeof body.cohort === "string" ? body.cohort : null;
+  const level = typeof body.level === "string" ? body.level : null;
+  const stream = typeof body.stream === "string" ? body.stream : null;
   const limit = Math.min(Math.max(Number(body.limit) || 24, 1), 60);
   const offset = Math.min(Math.max(Number(body.offset) || 0, 0), 10000);
 
   if (campus && !campuses.includes(campus)) return response({ error: "Unknown campus." }, 400);
   if (cohort && !knownCohorts.has(cohort)) return response({ error: "Unknown batch." }, 400);
+  if (level && !["Junior", "Senior", "Long Term"].includes(level)) return response({ error: "Unknown student category." }, 400);
+  if (stream && !["MPC", "BiPC"].includes(stream)) return response({ error: "Unknown student stream." }, 400);
 
   if (type === "stats") {
     const { data, error } = await supabase.rpc("get_public_stats");
@@ -238,7 +258,7 @@ async function handle(request: Request) {
     const isStudent = type === "common";
     let query = supabase
       .from("participants")
-      .select("full_name, campus, cohort, role, department, instagram, consent_social, media!inner(storage_path, bucket, removed_at)")
+      .select("full_name, campus, level, stream, cohort, role, department, instagram, consent_social, media!inner(storage_path, bucket, removed_at)")
       .eq("participant_type", isStudent ? "Student" : "Staff")
       .eq("status", "active")
       .eq("consent_common_gallery", true)
@@ -246,9 +266,12 @@ async function handle(request: Request) {
       .eq("media.moderation_status", "approved")
       .is("media.removed_at", null)
       .order("created_at", { ascending: false })
-      .range(offset, offset + limit - 1);
+      .range(offset, offset + limit); // fetch one extra row to detect another page
 
     if (campus) query = query.eq("campus", campus);
+    if (isStudent && level) query = query.eq("level", level);
+    if (isStudent && stream) query = query.eq("stream", stream);
+    if (isStudent && cohort) query = query.eq("cohort", cohort);
 
     const { data, error } = await query;
     if (error) {
@@ -257,20 +280,25 @@ async function handle(request: Request) {
     }
 
     // deno-lint-ignore no-explicit-any
-    const rows = (data || []) as any[];
+    const sourceRows = (data || []) as any[];
+    const pageRows = sourceRows.slice(0, limit);
+    const hasMore = sourceRows.length > limit;
+    const rows = pageRows;
     const urls = await signPaths(supabase, rows.map((r) => {
       const m = Array.isArray(r.media) ? r.media[0] : r.media;
-      return m?.storage_path;
+      return { path: m?.storage_path, bucket: m?.bucket };
     }));
 
     const items = rows.map((row) => {
       const media = Array.isArray(row.media) ? row.media[0] : row.media;
-      const photoUrl = media ? urls.get(media.storage_path) : undefined;
+      const photoUrl = media ? urls.get(signedPathKey(media.bucket, media.storage_path)) : undefined;
       if (!photoUrl) return null;
       const showSocial = row.consent_social === true && Boolean(row.instagram);
       return {
         name: row.full_name,
         campus: row.campus,
+        level: isStudent ? row.level : null,
+        stream: isStudent ? row.stream : null,
         batch: isStudent ? row.cohort : null,
         role: isStudent ? null : row.role,
         department: isStudent ? null : row.department,
@@ -280,7 +308,7 @@ async function handle(request: Request) {
       };
     }).filter(Boolean);
 
-    return response({ success: true, items, next_offset: offset + rows.length });
+    return response({ success: true, items, next_offset: offset + pageRows.length, has_more: hasMore });
   }
 
   /* ---------- MEDIA GALLERIES ---------- */
@@ -290,12 +318,12 @@ async function handle(request: Request) {
 
   let mediaQuery = supabase
     .from("media")
-    .select("id, storage_path, bucket, caption, campus, cohort, created_at, media_type, mime_type, participant_id")
+    .select("id, storage_path, bucket, caption, campus, cohort, created_at, media_type, mime_type, participant_id, photo_credits")
     .eq("moderation_status", "approved")
     .is("removed_at", null)
     .in("purpose", mediaPurposes[type])
     .order("created_at", { ascending: false })
-    .range(offset, offset + limit - 1);
+    .range(offset, offset + limit);
 
   if (campus) mediaQuery = mediaQuery.eq("campus", campus);
   if (type === "batch") mediaQuery = mediaQuery.eq("cohort", cohort);
@@ -306,16 +334,21 @@ async function handle(request: Request) {
     return response({ error: "The gallery is temporarily unavailable." }, 503);
   }
 
+  // Keep pagination based on source rows, even when revoked consent hides some items.
   // deno-lint-ignore no-explicit-any
-  let rows = (mediaRows || []) as any[];
+  const sourceRows = (mediaRows || []) as any[];
+  const pageRows = sourceRows.slice(0, limit);
+  const hasMore = sourceRows.length > limit;
+  let rows = pageRows;
 
   // Community uploads stay visible only while the owner still consents.
   const ownerIds = [...new Set(rows.map((r) => r.participant_id).filter(Boolean))];
   const consentById = new Map<string, boolean>();
+  const ownerById = new Map<string, any>();
   if (ownerIds.length > 0) {
     const { data: owners } = await supabase
       .from("participants")
-      .select("id, consent_common_gallery, consent_gallery, status")
+      .select("id, full_name, campus, cohort, consent_common_gallery, consent_gallery, status")
       .in("id", ownerIds);
     // deno-lint-ignore no-explicit-any
     for (const o of (owners || []) as any[]) {
@@ -323,15 +356,16 @@ async function handle(request: Request) {
         ? o.consent_common_gallery === true
         : (o.consent_common_gallery === true || o.consent_gallery === true);
       consentById.set(o.id, o.status === "active" && sharingAllowed);
+      ownerById.set(o.id, o);
     }
   }
   rows = rows.filter((r) => !r.participant_id || consentById.get(r.participant_id) === true);
 
-  const urls = await signPaths(supabase, rows.map((r) => r.storage_path));
+  const urls = await signPaths(supabase, rows.map((r) => ({ path: r.storage_path, bucket: r.bucket })));
   const { counts, liked } = await likeInfo(supabase, rows.map((r) => r.id), visitorKey);
 
   const items = rows.map((row) => {
-    const url = urls.get(row.storage_path);
+    const url = urls.get(signedPathKey(row.bucket, row.storage_path));
     if (!url) return null;
     return {
       media_id: row.id,
@@ -339,15 +373,16 @@ async function handle(request: Request) {
       media_type: row.media_type,
       mime_type: row.mime_type,
       caption: row.caption,
-      campus: row.campus,
-      batch: row.cohort,
+      contributor_name: row.participant_id ? (ownerById.get(row.participant_id)?.full_name || "UNVI team") : (row.photo_credits?.[0]?.name || "Community member"),
+      campus: row.campus || (row.participant_id ? ownerById.get(row.participant_id)?.campus : null) || null,
+      batch: row.cohort || (row.participant_id ? ownerById.get(row.participant_id)?.cohort : null) || null,
       created_at: row.created_at,
       like_count: counts.get(row.id) || 0,
       liked: liked.has(row.id),
     };
   }).filter(Boolean);
 
-  return response({ success: true, items, next_offset: offset + rows.length });
+  return response({ success: true, items, next_offset: offset + pageRows.length, has_more: hasMore });
 }
 
 import { Readable } from "node:stream";

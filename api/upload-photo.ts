@@ -6,7 +6,56 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const BUCKET = "memory-media";
+const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
+
+// Keep each file tied to the bucket saved with its upload intent/media row.
+// Preview and production deployments may use different private buckets.
+function storageBucket(value: unknown): string {
+  // Older media rows may not have a bucket column value; keep them on the
+  // deployment's configured default while newer rows stay explicitly scoped.
+  const name = typeof value === "string" ? value.trim() : "";
+  return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}$/.test(name) ? name : BUCKET;
+}
+
+async function removeStoredRows(supabase: any, rows: any[]) {
+  const grouped = new Map<string, string[]>();
+  for (const row of rows || []) {
+    const path = typeof row?.storage_path === "string" ? row.storage_path : "";
+    if (!path) continue;
+    const bucket = storageBucket(row.bucket);
+    if (!grouped.has(bucket)) grouped.set(bucket, []);
+    grouped.get(bucket)!.push(path);
+  }
+  for (const [bucket, paths] of grouped) {
+    const { error } = await supabase.storage.from(bucket).remove(paths);
+    if (error) return error;
+  }
+  return null;
+}
+
+async function signStoredRows(supabase: any, rows: any[], expiresIn = 900) {
+  const grouped = new Map<string, string[]>();
+  for (const row of rows || []) {
+    const path = typeof row?.storage_path === "string" ? row.storage_path : "";
+    if (!path) continue;
+    const bucket = storageBucket(row.bucket);
+    if (!grouped.has(bucket)) grouped.set(bucket, []);
+    grouped.get(bucket)!.push(path);
+  }
+  const urls = new Map<string, string>();
+  for (const [bucket, paths] of grouped) {
+    const { data, error } = await supabase.storage.from(bucket).createSignedUrls(paths, expiresIn);
+    if (error) {
+      console.error("Signed URL creation failed:", bucket, error.message);
+      continue;
+    }
+    for (const item of data || []) {
+      const signedURL = item.signedURL || item.signedUrl;
+      if (item.path && signedURL) urls.set(`${bucket}::${item.path}`, signedURL);
+    }
+  }
+  return urls;
+}
 const CODE_RE = /^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
 const TOKEN_RE = /^(?:unvi|sawa)_mt_[A-Za-z0-9_-]{32}$/;
 
@@ -198,9 +247,21 @@ async function handle(request: Request) {
             !["portrait", "staff_portrait", "gallery_photo", "gallery_video"].includes(intent.purpose)) {
           return response({ error: "An upload session expired or was already used. Please upload again." }, 409);
         }
-        const { data: object, error: headError } = await supabase.storage.from(BUCKET).headObject(intent.storage_path);
-        if (headError || !object || Number(object.sizeBytes) !== Number(intent.size_bytes) ||
-            (object.contentType && object.contentType.toLowerCase() !== String(intent.mime_type).toLowerCase())) {
+        const intentBucket = storageBucket(intent.bucket);
+        const { data: object, error: headError } = await supabase.storage.from(intentBucket).headObject(intent.storage_path);
+        const sizeMismatch = Boolean(object && Number(object.sizeBytes) !== Number(intent.size_bytes));
+        const typeMismatch = Boolean(object?.contentType &&
+          object.contentType.toLowerCase() !== String(intent.mime_type).toLowerCase());
+        if (headError || !object || sizeMismatch || typeMismatch) {
+          console.error("Upload confirmation could not verify stored object:", {
+            bucket: intentBucket,
+            media_id: intent.media_id,
+            reason: headError?.message || (!object ? "object_not_found" : sizeMismatch ? "size_mismatch" : "content_type_mismatch"),
+            expected_bytes: Number(intent.size_bytes),
+            actual_bytes: object ? Number(object.sizeBytes) : null,
+            expected_mime: String(intent.mime_type),
+            actual_mime: object?.contentType || null,
+          });
           return response({ error: intent.file_name + ": the file did not finish uploading. Please try again." }, 409);
         }
       }
@@ -217,42 +278,41 @@ async function handle(request: Request) {
       const usage = await usageOf(supabase, me.id);
       if (kind === "portrait") {
         const { data: oldRows } = await supabase.from("media")
-          .select("id, storage_path, size_bytes").eq("participant_id", me.id)
+          .select("id, storage_path, size_bytes, bucket").eq("participant_id", me.id)
           .in("purpose", ["portrait", "staff_portrait"]);
         const old = oldRows || [];
         const freed = old.reduce((n: number, row: any) => n + Number(row.size_bytes || 0), 0);
-        const oldPaths = old.map((row: any) => row.storage_path);
-        if (oldPaths.length) await supabase.storage.from(BUCKET).remove(oldPaths);
-        if (old.length) await supabase.from("media").delete().eq("participant_id", me.id)
-          .in("purpose", ["portrait", "staff_portrait"]);
+        if (old.length) {
+          const removeError = await removeStoredRows(supabase, old);
+          if (removeError) return response({ error: "Could not replace the previous photo. Please try again." }, 500);
+          await supabase.from("media").delete().eq("participant_id", me.id)
+            .in("purpose", ["portrait", "staff_portrait"]);
+        }
         const intent = intents[0];
         const { error: insertError } = await supabase.from("media").insert({
           id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
-          bucket: BUCKET, media_type: "photo", purpose: intent.purpose,
+          bucket: storageBucket(intent.bucket), media_type: "photo", purpose: intent.purpose,
           moderation_status: "pending", size_bytes: intent.size_bytes,
           mime_type: intent.mime_type, caption: intent.caption, campus: me.campus, cohort: me.cohort
         });
         if (insertError) {
-          await supabase.storage.from(BUCKET).remove([intent.storage_path]);
+          await supabase.storage.from(storageBucket(intent.bucket)).remove([intent.storage_path]);
           return response({ error: "Couldn't save your portrait. Please try again." }, 500);
         }
         await writeUsage(supabase, me.id, Math.max(0, usage.bytes_used - freed) + Number(intent.size_bytes),
           Math.max(0, usage.file_count - old.length) + 1);
       } else {
         const totalBytes = intents.reduce((n: number, i: any) => n + Number(i.size_bytes), 0);
-        if (usage.bytes_used + totalBytes > settings.participant_quota_bytes) {
-          return response({ error: "This batch would exceed your storage limit. Remove an older upload first." }, 413);
-        }
         for (const intent of intents) {
           const { error: insertError } = await supabase.from("media").insert({
             id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
-            bucket: BUCKET, media_type: intent.media_type, purpose: intent.purpose,
+            bucket: storageBucket(intent.bucket), media_type: intent.media_type, purpose: intent.purpose,
             moderation_status: "pending", size_bytes: intent.size_bytes, mime_type: intent.mime_type,
             caption: intent.caption, campus: me.campus, cohort: me.cohort, batch_id: intent.batch_id
           });
           if (insertError) {
             await supabase.from("media").delete().in("id", intents.map((i: any) => i.media_id));
-            await supabase.storage.from(BUCKET).remove(intents.map((i: any) => i.storage_path));
+            await removeStoredRows(supabase, intents.map((i: any) => ({ bucket: i.bucket, storage_path: i.storage_path })));
             return response({ error: "Couldn't save this upload batch. Please try again." }, 500);
           }
         }
@@ -270,7 +330,7 @@ async function handle(request: Request) {
     if (action === "remove") {
       const { data: existing, error: listError } = await supabase
         .from("media")
-        .select("id, storage_path, size_bytes")
+        .select("id, storage_path, size_bytes, bucket")
         .eq("participant_id", me.id)
         .in("purpose", ["portrait", "staff_portrait"]);
       if (listError) {
@@ -280,7 +340,7 @@ async function handle(request: Request) {
       const rows = existing || [];
       const paths = rows.map((r: { storage_path: string }) => r.storage_path);
       if (paths.length > 0) {
-        const { error: removeError } = await supabase.storage.from(BUCKET).remove(paths);
+        const removeError = await removeStoredRows(supabase, rows);
         if (removeError) {
           console.error("Storage removal failed:", removeError.message);
           return response({ error: "Couldn't remove your photo. Please try again." }, 500);
@@ -298,7 +358,7 @@ async function handle(request: Request) {
     if (action === "list_mine") {
       const { data, error } = await supabase
         .from("media")
-        .select("id, purpose, media_type, moderation_status, caption, created_at, size_bytes, rejection_reason, batch_id, removed_at")
+        .select("id, purpose, media_type, moderation_status, caption, created_at, size_bytes, rejection_reason, batch_id, removed_at, storage_path, bucket")
         .eq("participant_id", me.id)
         .order("created_at", { ascending: false })
         .limit(200);
@@ -308,25 +368,7 @@ async function handle(request: Request) {
       }
       // deno-lint-ignore no-explicit-any
       const rows = (data || []).filter((r: any) => !r.removed_at);
-      const paths: string[] = [];
-      const { data: pathRows } = await supabase
-        .from("media")
-        .select("id, storage_path")
-        .eq("participant_id", me.id)
-        .is("removed_at", null);
-      const pathById = new Map<string, string>(
-        // deno-lint-ignore no-explicit-any
-        (pathRows || []).map((r: any) => [r.id, r.storage_path]),
-      );
-      for (const r of rows) {
-        const p = pathById.get(r.id);
-        if (p) paths.push(p);
-      }
-      const { data: signed } = await supabase.storage.from(BUCKET).createSignedUrls(paths, 900);
-      const urlByPath = new Map<string, string>(
-        // deno-lint-ignore no-explicit-any
-        (signed || []).map((s: any) => [s.path, s.signedURL]),
-      );
+      const urlByBucketPath = await signStoredRows(supabase, rows, 900);
       const usage = await usageOf(supabase, me.id);
       return response({
         success: true,
@@ -341,7 +383,7 @@ async function handle(request: Request) {
           size_bytes: Number(r.size_bytes || 0),
           rejection_reason: r.rejection_reason,
           batch_id: r.batch_id,
-          media_url: urlByPath.get(pathById.get(r.id) || "") || null,
+          media_url: urlByBucketPath.get(`${storageBucket(r.bucket)}::${r.storage_path || ""}`) || null,
         })),
         usage: {
           bytes_used: usage.bytes_used,
@@ -357,13 +399,13 @@ async function handle(request: Request) {
       if (!mediaId) return response({ error: "Please choose an item to remove." }, 400);
       const { data: row } = await supabase
         .from("media")
-        .select("id, storage_path, size_bytes, participant_id")
+        .select("id, storage_path, size_bytes, participant_id, bucket")
         .eq("id", mediaId)
         .maybeSingle();
       if (!row || row.participant_id !== me.id) {
         return response({ error: "That upload isn't yours." }, 403);
       }
-      const { error: storageError } = await supabase.storage.from(BUCKET).remove([row.storage_path]);
+      const { error: storageError } = await supabase.storage.from(storageBucket(row.bucket)).remove([row.storage_path]);
       if (storageError) console.error("Storage removal failed:", storageError.message);
       const { error: deleteError } = await supabase.from("media").delete().eq("id", mediaId);
       if (deleteError) {
@@ -435,13 +477,13 @@ async function handle(request: Request) {
 
     const { data: existing } = await supabase
       .from("media")
-      .select("id, storage_path, size_bytes")
+      .select("id, storage_path, size_bytes, bucket")
       .eq("participant_id", me.id)
       .in("purpose", ["portrait", "staff_portrait"]);
     const oldRows = existing || [];
-    const oldPaths = oldRows.map((r: { storage_path: string }) => r.storage_path);
-    if (oldPaths.length > 0) {
-      await supabase.storage.from(BUCKET).remove(oldPaths);
+    if (oldRows.length > 0) {
+      const removeError = await removeStoredRows(supabase, oldRows);
+      if (removeError) return response({ error: "Could not replace the previous photo. Please try again." }, 500);
       await supabase.from("media").delete().eq("participant_id", me.id)
         .in("purpose", ["portrait", "staff_portrait"]);
     }
@@ -502,11 +544,6 @@ async function handle(request: Request) {
 
     const usage = await usageOf(supabase, me.id);
     const total = files.reduce((n, f) => n + f.size, 0);
-    if (usage.bytes_used + total > settings.participant_quota_bytes) {
-      return response({
-        error: `This batch would pass your storage limit of ${mb(settings.participant_quota_bytes)}. Remove an older upload or send fewer files.`,
-      }, 413);
-    }
 
     for (const file of files) {
       const isVideo = settings.allowed_video_types.includes(file.type);
