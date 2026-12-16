@@ -7,6 +7,7 @@ on:
       - design/gallery-groups-cleanup
   push:
     branches:
+      - main
       - design/gallery-groups-cleanup
       - ux/simple-memory-experience
 
@@ -29,6 +30,9 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Run API compatibility tests
+        run: npm test
+
       - name: Transpile API routes
         run: |
           for file in api/*.ts; do
@@ -39,10 +43,12 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-      - name: Verify Common Gallery auto-publish and private image delivery
-        if: github.head_ref == 'ux/simple-memory-experience' || github.ref == 'refs/heads/ux/simple-memory-experience'
+      - name: Verify Preview Common Gallery and private image delivery
+        # Optional live smoke test: configure UNVI_PREVIEW_URL as a repository
+        # Actions variable when a stable preview deployment is available.
+        if: ${{ vars.UNVI_PREVIEW_URL != '' }}
         env:
-          UNVI_PREVIEW_URL: https://sawa-2k26-memory-club-git-ux-simple-memory-experience-apex-k.vercel.app
+          UNVI_PREVIEW_URL: ${{ vars.UNVI_PREVIEW_URL }}
         run: |
           node --input-type=module <<'NODE'
           const base = process.env.UNVI_PREVIEW_URL;

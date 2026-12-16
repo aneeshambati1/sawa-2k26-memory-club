@@ -1,5 +1,6 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
+import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -107,21 +108,7 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
   if (typeof code !== "string" || !CODE_PATTERN.test(code)) return null;
   if (typeof token !== "string" || !TOKEN_PATTERN.test(token)) return null;
   const hash = await sha256Hex(token);
-  const { data: recoveryData } = await supabase
-    .from("participants")
-    .select("*")
-    .eq("participant_code", code)
-    .eq("manage_token_hash", hash)
-    .maybeSingle();
-  if (recoveryData) return recoveryData;
-
-  const { data: sessionData } = await supabase
-    .from("participants")
-    .select("*")
-    .eq("participant_code", code)
-    .eq("manage_session_token_hash", hash)
-    .maybeSingle();
-  return sessionData || null;
+  return await findParticipantByTokenHash(supabase, code, hash);
 }
 
 // Bring older uploads into line with the participant's current explicit choices.
@@ -253,12 +240,12 @@ export async function handle(request: Request) {
       .eq("participant_code", code)
       .maybeSingle();
     if (accountError || !account) {
-      return response({ error: "That participant ID and password were not recognised. Older registrations can use their recovery key." }, 401);
+      return response({ error: "That participant ID and PIN were not recognised. Older registrations can use their recovery key." }, 401);
     }
     if (account.status === "deleted") return response({ error: "This registration has been deleted." }, 410);
     if (typeof account.manage_password_hash !== "string" ||
         !(await verifyMemoryPassword(password, account.manage_password_hash))) {
-      return response({ error: "That participant ID and password were not recognised. Older registrations can use their recovery key." }, 401);
+      return response({ error: "That participant ID and PIN were not recognised. Older registrations can use their recovery key." }, 401);
     }
 
     const manageToken = randomManageToken();
@@ -286,17 +273,17 @@ export async function handle(request: Request) {
       return response({ error: "Choose exactly 4 digits for your PIN." }, 400);
     }
     if (me.status === "deletion_requested") {
-      return response({ error: "Cancel your deletion request before changing your password." }, 409);
+      return response({ error: "Cancel your deletion request before changing your PIN." }, 409);
     }
     const { error: passwordError } = await supabase
       .from("participants")
       .update({ manage_password_hash: await hashMemoryPassword(password) })
       .eq("id", me.id);
     if (passwordError) {
-      console.error("Password update failed:", passwordError.message);
-      return response({ error: "Couldn't save your password. Please try again." }, 500);
+      console.error("PIN update failed:", passwordError.message);
+      return response({ error: "Couldn't save your PIN. Please try again." }, 500);
     }
-    return response({ success: true, message: "Your private password was saved." });
+    return response({ success: true, message: "Your 4-digit PIN was saved." });
   }
 
   /* ---------- LOOKUP / MY MEMORIES ---------- */

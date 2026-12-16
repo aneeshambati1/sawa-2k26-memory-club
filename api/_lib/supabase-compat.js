@@ -3,7 +3,14 @@ import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, Head
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
-const connectionString = String(process.env.DATABASE_URL || "").trim();
+// pg-connection-string now warns that these legacy modes are aliases for
+// verify-full. Normalize them explicitly to keep the current certificate-checking
+// behavior while avoiding one warning per serverless function cold start.
+export function normalizeDatabaseConnectionString(value) {
+  const raw = String(value || "").trim();
+  return raw.replace(/([?&]sslmode=)(?:prefer|require|verify-ca)(?=(&|#|$))/i, "$1verify-full");
+}
+const connectionString = normalizeDatabaseConnectionString(process.env.DATABASE_URL);
 let poolInstance = null;
 
 // Create the database pool on first query, not while a serverless module is
@@ -55,6 +62,45 @@ function ident(value) {
     throw new Error("Invalid SQL identifier.");
   }
   return parts.map((part) => '"' + part.replace(/"/g, '""') + '"').join(".");
+}
+
+// Parse only the small, parameterized PostgREST OR subset used by the admin
+// registration search. Values are always sent as query parameters, never SQL.
+export function parseOrFilter(expression) {
+  const terms = String(expression || "").split(",");
+  if (!terms.length || terms.some((term) => !term.trim())) {
+    throw new Error("Invalid OR filter.");
+  }
+  const allowedColumns = new Set(["full_name", "participant_code"]);
+  return terms.map((term) => {
+    const match = term.trim().match(/^([a-zA-Z_][a-zA-Z0-9_]*)\.ilike\.(.+)$/i);
+    if (!match || !allowedColumns.has(match[1])) {
+      throw new Error("Unsupported OR filter. Only registration name and participant-code search is supported.");
+    }
+    return { column: match[1], op: "ILIKE", value: match[2] };
+  });
+}
+  
+// The admin dashboard uses only .not(column, "is", null). Keep that
+// supported shape explicit rather than accepting arbitrary PostgREST operators.
+export function parseNotFilter(column, operator, value) {
+  if (String(operator).toLowerCase() !== "is" || value !== null) {
+    throw new Error("Unsupported NOT filter. Only not(column, is, null) is supported.");
+  }
+  // Validate/quote the identifier before it is stored in a query predicate.
+  ident(column);
+  return { column, op: "IS NOT", value: null };
+}
+
+export function buildUpsertConflictSql(conflict, columns, ignoreDuplicates = false) {
+  const conflictColumns = (conflict || "id").split(",").map((column) => column.trim());
+  const target = conflictColumns.map((column) => ident(column)).join(", ");
+  const updateColumns = columns.filter((column) => !conflictColumns.includes(column));
+  if (ignoreDuplicates || !updateColumns.length) {
+    return " ON CONFLICT (" + target + ") DO NOTHING";
+  }
+  return " ON CONFLICT (" + target + ") DO UPDATE SET " +
+    updateColumns.map((column) => ident(column) + " = EXCLUDED." + ident(column)).join(", ");
 }
 function splitTopLevel(input) {
   const out = [];
@@ -147,6 +193,7 @@ class QueryBuilder {
     this.operation = "select";
     this.selection = "*";
     this.filters = [];
+    this.orGroups = [];
     this.orders = [];
     this.limitValue = null;
     this.offsetValue = 0;
@@ -157,6 +204,7 @@ class QueryBuilder {
     this.values = null;
     this.updateValues = null;
     this.conflict = null;
+    this.ignoreDuplicates = false;
   }
   select(columns = "*", options = {}) {
     this.selection = columns || "*";
@@ -167,7 +215,13 @@ class QueryBuilder {
   }
   insert(values) { this.operation = "insert"; this.values = Array.isArray(values) ? values : [values]; return this; }
   update(values) { this.operation = "update"; this.updateValues = values || {}; return this; }
-  upsert(values, options = {}) { this.operation = "upsert"; this.values = Array.isArray(values) ? values : [values]; this.conflict = options.onConflict || null; return this; }
+  upsert(values, options = {}) {
+    this.operation = "upsert";
+    this.values = Array.isArray(values) ? values : [values];
+    this.conflict = options.onConflict || null;
+    this.ignoreDuplicates = options.ignoreDuplicates === true;
+    return this;
+  }
   delete() { this.operation = "delete"; return this; }
   eq(column, value) { this.filters.push({ column, op: value === null ? "IS" : "=", value }); return this; }
   neq(column, value) { this.filters.push({ column, op: value === null ? "IS NOT" : "<>", value }); return this; }
@@ -177,6 +231,8 @@ class QueryBuilder {
   gte(column, value) { this.filters.push({ column, op: ">=", value }); return this; }
   lt(column, value) { this.filters.push({ column, op: "<", value }); return this; }
   lte(column, value) { this.filters.push({ column, op: "<=", value }); return this; }
+  or(expression) { this.orGroups.push(parseOrFilter(expression)); return this; }
+  not(column, operator, value) { this.filters.push(parseNotFilter(column, operator, value)); return this; }
   order(column, options = {}) { this.orders.push({ column, ascending: options.ascending !== false }); return this; }
   limit(value) { this.limitValue = Math.max(0, Number(value) || 0); return this; }
   range(from, to) { this.offsetValue = Math.max(0, Number(from) || 0); this.limitValue = Math.max(0, Number(to) - this.offsetValue + 1); return this; }
@@ -221,6 +277,15 @@ class QueryBuilder {
         params.push(filter.value);
       }
     }
+    for (const group of this.orGroups) {
+      const terms = group.map((filter) => {
+        const col = qualifyColumn(filter.column, this.table, aliases);
+        const parameter = startAt + params.length;
+        params.push(filter.value);
+        return col + " ILIKE $" + parameter;
+      });
+      clauses.push("(" + terms.join(" OR ") + ")");
+    }
     return { sql: clauses.length ? " WHERE " + clauses.join(" AND ") : "", params };
   }
   async executeSelect() {
@@ -261,11 +326,7 @@ class QueryBuilder {
     }).join(", ") + ")").join(", ");
     let conflict = "";
     if (this.operation === "upsert") {
-      const target = (this.conflict || "id").split(",").map((x) => ident(x.trim())).join(", ");
-      const updateCols = columns.filter((column) => !this.conflict?.split(",").includes(column));
-      conflict = updateCols.length
-        ? " ON CONFLICT (" + target + ") DO UPDATE SET " + updateCols.map((column) => ident(column) + " = EXCLUDED." + ident(column)).join(", ")
-        : " ON CONFLICT (" + target + ") DO NOTHING";
+      conflict = buildUpsertConflictSql(this.conflict, columns, this.ignoreDuplicates);
     }
     const returning = this.returning ? " RETURNING " + (this.selection === "*" ? "*" : this.selection.split(",").map((x) => ident(x.trim())).join(", ")) : " RETURNING *";
     const result = await pool.query("INSERT INTO " + ident(this.table) + " (" + columns.map(ident).join(", ") + ") VALUES " + valueSql + conflict + returning, params);
@@ -291,17 +352,36 @@ class QueryBuilder {
   }
 }
 
+// These PostgreSQL functions return SETOF/table rows. They must be invoked
+// in FROM position; selecting them as a scalar returns a composite value that
+// is not the array shape expected by the Supabase-compatible RPC contract.
+const SET_RETURNING_RPC_NAMES = new Set([
+  "media_like_counts",
+  "media_gallery_ranked",
+]);
+
+export function buildRpcQuery(name, args = {}) {
+  const safeName = ident(name);
+  const entries = Object.entries(args || {});
+  const params = entries.map(([, value]) => value);
+  const named = entries.length
+    ? "(" + entries.map(([key], index) => ident(key) + " => $" + (index + 1)).join(", ") + ")"
+    : "()";
+  const returnsSet = SET_RETURNING_RPC_NAMES.has(String(name));
+  return {
+    sql: returnsSet
+      ? "SELECT * FROM public." + safeName + named
+      : "SELECT public." + safeName + named + " AS value",
+    params,
+    returnsSet,
+  };
+}
+
 async function rpc(name, args = {}) {
   try {
-    const safeName = ident(name);
-    const entries = Object.entries(args || {});
-    const params = entries.map(([, value]) => value);
-    const named = entries.length ? "(" + entries.map(([key], i) => ident(key) + " => $" + (i + 1)).join(", ") + ")" : "()";
-    const setReturning = name === "media_like_counts";
-    const result = await pool.query(setReturning
-      ? "SELECT * FROM public." + safeName + named
-      : "SELECT public." + safeName + named + " AS value", params);
-    if (setReturning) return { data: result.rows, error: null };
+    const query = buildRpcQuery(name, args);
+    const result = await pool.query(query.sql, query.params);
+    if (query.returnsSet) return { data: result.rows, error: null };
     return { data: result.rows[0]?.value ?? null, error: null };
   } catch (error) {
     return {

@@ -1,5 +1,7 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
+import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
+import { cleanupExpiredUploadIntents, cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -45,13 +47,7 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
   if (typeof code !== "string" || !CODE_PATTERN.test(code)) return null;
   if (typeof token !== "string" || !TOKEN_PATTERN.test(token)) return null;
   const hash = await sha256Hex(token);
-  const { data } = await supabase
-    .from("participants")
-    .select("*")
-    .eq("participant_code", code)
-    .eq("manage_token_hash", hash)
-    .maybeSingle();
-  return data || null;
+  return await findParticipantByTokenHash(supabase, code, hash);
 }
 
 // deno-lint-ignore no-explicit-any
@@ -208,6 +204,8 @@ export async function handle(request: Request) {
   if (me.status === "deleted") return response({ error: "This registration has been deleted." }, 410);
 
   const action = String(body.action || "");
+  const expiredCleanupErrors = await cleanupExpiredUploadIntents(supabase, BUCKET);
+  if (expiredCleanupErrors.length) console.error("Expired upload cleanup deferred:", expiredCleanupErrors);
 
   // Return only the names/social handles that each friend has opted to share.
   // A public participant code is enough to link a friend; their private token is never needed.
@@ -239,28 +237,57 @@ export async function handle(request: Request) {
 
   // Complete a private upload after its presigned object PUT succeeds.
   if (action === "confirm_create") {
-    if (me.status !== "active" || me.consent_group !== true) {
-      return response({ error: "Turn on group-photo participation in My Memories before uploading a group photo." }, 403);
-    }
     const intentId = typeof body.intent_id === "string" ? body.intent_id : "";
     if (!intentId) return response({ error: "The upload session is missing." }, 400);
-    const { data: intent } = await supabase.from("upload_intents").select("*")
+    const { data: intent, error: intentLookupError } = await supabase.from("upload_intents").select("*")
       .eq("id", intentId).eq("participant_id", me.id).maybeSingle();
-    if (!intent || intent.consumed_at || new Date(intent.expires_at).getTime() <= Date.now() ||
+    if (intentLookupError) {
+      console.error("Group upload intent lookup failed:", intentLookupError.message);
+      return response({ error: "The upload session is temporarily unavailable. Please try again." }, 503);
+    }
+    if (!intent) return response({ error: "The upload session expired. Please upload the group photo again." }, 409);
+    if (intent.consumed_at) {
+      return response({ error: "This group photo has already been saved." }, 409);
+    }
+    if (me.status !== "active" || me.consent_group !== true) {
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Group upload cleanup failed:", cleanupErrors);
+      return response({ error: "Turn on group-photo participation in My Memories before uploading a group photo." }, 403);
+    }
+    if (new Date(intent.expires_at).getTime() <= Date.now() ||
         intent.extra?.kind !== "group" || intent.purpose !== "group" || intent.media_type !== "photo") {
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Expired group upload cleanup failed:", cleanupErrors);
       return response({ error: "The upload session expired. Please upload the group photo again." }, 409);
     }
     const { data: object, error: headError } = await supabase.storage.from(intent.bucket || BUCKET).headObject(intent.storage_path);
     if (headError || !object || Number(object.sizeBytes) !== Number(intent.size_bytes) ||
         (object.contentType && object.contentType.toLowerCase() !== String(intent.mime_type).toLowerCase())) {
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Invalid group upload cleanup failed:", cleanupErrors);
       return response({ error: "The photo did not finish uploading. Please try again." }, 409);
     }
     const resolved = await resolveCodes(supabase, Array.isArray(intent.extra?.codes) ? intent.extra.codes : [], me.id);
-    if (resolved.error) return response({ error: resolved.error, unknown_codes: resolved.unknown_codes }, 400);
+    if (resolved.error) {
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Group upload cleanup after invalid invitation codes failed:", cleanupErrors);
+      return response({ error: resolved.error, unknown_codes: resolved.unknown_codes }, 400);
+    }
     const limits = await maxPhotoBytes(supabase);
-    const { data: usage } = await supabase.from("storage_usage").select("bytes_used").eq("participant_id", me.id).maybeSingle();
+    const { data: usage, error: usageError } = await supabase.from("storage_usage")
+      .select("bytes_used").eq("participant_id", me.id).maybeSingle();
+    if (usageError) {
+      console.error("Group upload quota lookup failed:", usageError.message);
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Group upload cleanup after quota lookup failure failed:", cleanupErrors);
+      return response({ error: "We couldn't check your storage allowance. Please try again." }, 503);
+    }
     if (Number(usage?.bytes_used || 0) + Number(intent.size_bytes) > limits.quota) {
-      return response({ error: "You've reached your storage limit. Remove an older upload first." }, 413);
+      // The browser already PUT the image to private object storage. Remove
+      // both the object and intent on a quota race so it cannot become orphaned.
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Over-quota group upload cleanup failed:", cleanupErrors);
+      return response({ error: "You've reached your 1 GB storage allowance. Remove an older upload first." }, 413);
     }
     const nowIso = new Date().toISOString();
     const { error: mediaError } = await supabase.from("media").insert({
@@ -270,7 +297,8 @@ export async function handle(request: Request) {
       campus: me.campus, cohort: me.cohort,
     });
     if (mediaError) {
-      await supabase.storage.from(intent.bucket || BUCKET).remove([intent.storage_path]);
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Group media insert cleanup failed:", cleanupErrors);
       return response({ error: "Couldn't save the group photo. Please try again." }, 500);
     }
     const members = [
@@ -297,13 +325,15 @@ export async function handle(request: Request) {
       console.error("Group photo credit save failed:", creditError.message);
       await supabase.from("group_photo_members").delete().eq("media_id", intent.media_id);
       await supabase.from("media").delete().eq("id", intent.media_id);
-      await supabase.storage.from(intent.bucket || BUCKET).remove([intent.storage_path]);
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Group photo credit rollback cleanup failed:", cleanupErrors);
       return response({ error: "Couldn't save the photo credits. Please try again." }, 500);
     }
     const { error: membersError } = await supabase.from("group_photo_members").insert(members);
     if (membersError) {
       await supabase.from("media").delete().eq("id", intent.media_id);
-      await supabase.storage.from(intent.bucket || BUCKET).remove([intent.storage_path]);
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Group membership rollback cleanup failed:", cleanupErrors);
       return response({ error: "Couldn't link participants to the group photo." }, 500);
     }
     const groupFullyApproved = await reconcileGroupApproval(supabase, intent.media_id, nowIso);

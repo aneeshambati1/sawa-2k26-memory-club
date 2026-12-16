@@ -384,7 +384,11 @@ async function currentAccessToken() {
 async function readApiResponse(res, fallback) {
   let data = {};
   try { data = await res.json(); } catch { /* non-JSON response */ }
-  if (!res.ok) throw new Error(data.error || fallback || "Something went wrong. Please try again.");
+  if (!res.ok) {
+    const error = new Error(data.error || fallback || "Something went wrong. Please try again.");
+    error.status = res.status;
+    throw error;
+  }
   return data;
 }
 
@@ -788,7 +792,7 @@ async function renderRoute() {
 }
 
 /* ---------- PHOTO PICKER ---------- */
-function createPhotoPicker({ variant = "student", multiple = false, credit = "", allowVideo = multiple } = {}) {
+function createPhotoPicker({ variant = "student", multiple = false, credit = "", allowVideo = multiple, participantStorage = false } = {}) {
   const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
   const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
   const ACCEPT = allowVideo ? [...PHOTO_TYPES, ...VIDEO_TYPES] : PHOTO_TYPES;
@@ -805,7 +809,7 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
       <div class="envelope-empty" data-p="empty">
         ${formal ? ART.portrait : ART.sleeve}
         <p class="envelope-title">${formal ? (allowVideo ? "Add a portrait or short video" : "Add a portrait for the staff gallery") : (multiple ? (allowVideo ? "Add photos and videos to your memory sleeve" : "Slip photos into your memory sleeve") : (allowVideo ? "Slip a photo or short video into your memory sleeve" : "Slip a photo into your memory sleeve"))}</p>
-        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 files per batch · repeat batches are welcome · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : (allowVideo ? "Photos up to 50 MB · videos up to 200 MB (MP4, WebM, MOV) · optional" : "JPG, PNG or WebP · up to 50 MB · optional")}</p>
+        <p class="envelope-hint">${multiple ? (allowVideo ? (participantStorage ? "Up to 5 files per batch · repeat batches are welcome within your 1 GB personal storage allowance · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 files per batch · repeat batches are welcome · JPG, PNG, WebP, MP4, WebM, MOV") : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : (allowVideo ? "Photos up to 50 MB · videos up to 200 MB (MP4, WebM, MOV) · optional" : "JPG, PNG or WebP · up to 50 MB · optional")}</p>
         ${MEDIA_UPLOADS_PAUSED
           ? `<p class="envelope-hint upload-paused-note" role="status">Photo and video uploads are temporarily paused while private storage is restored. You can still finish registration and receive your participant ID and memory card. Keep your ID so media can be added later in My Memories.</p>`
           : `<div class="envelope-actions">
@@ -1821,7 +1825,7 @@ function renderStudentSuccess(root) {
   if (!session) {
     root.innerHTML = `<div class="page"><div class="empty-state">
       <h2>Your memory pass isn't open in this tab</h2>
-      <p>You don't need to register again. Open My Memories and enter the participant ID and private token from your saved pass.</p>
+      <p>You don't need to register again. Open My Memories and enter your participant ID and 4-digit PIN. Older accounts can use their recovery key.</p>
       <a class="btn btn--primary" href="#/memories">Open My Memories</a>
       <a class="link-btn" href="#/">Back to welcome</a>
     </div></div>`;
@@ -2258,7 +2262,7 @@ function renderFacultyRegister(root) {
 function renderFacultySuccess(root) {
   const session = loadSession();
   if (!session) {
-    root.innerHTML = `<div class="page"><div class="empty-state"><h2>Your record isn't open in this tab</h2><p>You don't need to register again. Open My Memories and enter the participant ID and private token from your saved pass.</p><a class="btn btn--primary" href="#/memories">Open My Memories</a><a class="link-btn" href="#/">Back to welcome</a></div></div>`;
+    root.innerHTML = `<div class="page"><div class="empty-state"><h2>Your record isn't open in this tab</h2><p>You don't need to register again. Open My Memories and enter your participant ID and 4-digit PIN. Older accounts can use their recovery key.</p><a class="btn btn--primary" href="#/memories">Open My Memories</a><a class="link-btn" href="#/">Back to welcome</a></div></div>`;
     return;
   }
   root.innerHTML = `<div class="page"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Preparing your recognition…</p></div></div>`;
@@ -3038,7 +3042,7 @@ function renderGroups(root) {
         </div>
         <section class="panel group-signin-panel">
           <h3>Open your memory card first</h3>
-          <p>Your name and participant ID fill in automatically when your memory is open on this device. No separate password is needed here.</p>
+          <p>Your name and participant ID fill in automatically when your memory is open on this device. No separate PIN is needed here.</p>
           <a class="btn btn--soft" href="#/memories">Open My Memories</a>
         </section>
       </div>`;
@@ -3431,7 +3435,10 @@ function renderMemories(root) {
     try { data = await api.manage({ ...session, action: "lookup" }); }
     catch (err) {
       if (!alive || !root.isConnected) return;
-      clearSession();
+      // Do not erase a valid saved pass for a temporary network, rate-limit,
+      // timeout or server error. Only clear credentials when the API rejects
+      // the session or confirms that the participant record is gone.
+      if (err?.status === 401 || err?.status === 410) clearSession();
       root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't open your shelf</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Try again</a></div></div>`;
       return;
     }
@@ -3561,7 +3568,7 @@ function renderMemories(root) {
       </div>
     </div>`;
 
-    const picker = createPhotoPicker({ variant: isStaff ? "faculty" : "student", allowVideo: true });
+    const picker = createPhotoPicker({ variant: isStaff ? "faculty" : "student", allowVideo: true, participantStorage: true });
     pickerRef = picker;
     root.querySelector("#memPicker").appendChild(picker.element);
 
@@ -3606,7 +3613,7 @@ function renderMemories(root) {
         await api.manage({ ...session, action: "set_password", new_password: password });
         root.querySelector("#m-new-password").value = "";
         root.querySelector("#m-confirm-password").value = "";
-        button.textContent = "Password saved";
+        button.textContent = "PIN saved";
         toast("Your 4-digit PIN has been updated.", "success", 3500);
       } catch (err) {
         error.textContent = err.message;

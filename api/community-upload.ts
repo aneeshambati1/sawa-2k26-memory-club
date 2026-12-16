@@ -1,5 +1,6 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
+import { cleanupExpiredUploadIntents, cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
 import { randomUUID, createHash } from "node:crypto";
 
 const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
@@ -60,6 +61,8 @@ export async function handle(request) {
   if (!(await allow(db, request, "community-upload-" + action))) {
     return response({ error: "Too many upload requests from this connection. Please try again shortly." }, 429);
   }
+  const expiredCleanupErrors = await cleanupExpiredUploadIntents(db, BUCKET);
+  if (expiredCleanupErrors.length) console.error("Expired upload cleanup deferred:", expiredCleanupErrors);
 
   const limits = await settings(db);
   if (action === "prepare") {
@@ -71,7 +74,15 @@ export async function handle(request) {
     const uploaderName = clean(body.name, 60);
     const batchId = randomUUID();
     const uploads = [];
+    const createdIntentIds = [];
+    const cleanupPreparedIntents = async () => {
+      if (!createdIntentIds.length) return;
+      const { error } = await db.from("upload_intents").delete().in("id", createdIntentIds);
+      if (error) console.error("Community upload preparation cleanup failed:", error.message);
+    };
+    const preparedFiles = [];
 
+    // Validate the entire batch before creating any upload intents.
     for (const file of files) {
       const type = String(file?.type || "");
       const size = Number(file?.size || 0);
@@ -85,7 +96,11 @@ export async function handle(request) {
       if (size > max) {
         return response({ error: name + ": maximum size is " + Math.round(max / 1048576) + " MB." }, 413);
       }
+      preparedFiles.push({ type, size, name, isVideo, ext });
+    }
 
+    for (const file of preparedFiles) {
+      const { type, size, name, isVideo, ext } = file;
       const mediaId = randomUUID();
       const path = "community/" + batchId + "/" + mediaId + "." + ext;
       const intent = {
@@ -106,11 +121,14 @@ export async function handle(request) {
       const saved = await db.from("upload_intents").insert(intent).select("id").single();
       if (saved.error || !saved.data) {
         console.error("Community upload intent failed:", saved.error?.message);
+        await cleanupPreparedIntents();
         return response({ error: "Couldn't prepare your upload. Please try again." }, 500);
       }
+      createdIntentIds.push(intent.id);
       const signed = await db.storage.from(BUCKET).createSignedUploadUrl(path, type, 600);
       if (signed.error || !signed.data?.signedURL) {
         console.error("Community signed upload URL failed:", signed.error?.message);
+        await cleanupPreparedIntents();
         return response({ error: "Couldn't create a secure upload link." }, 503);
       }
       uploads.push({
@@ -131,20 +149,37 @@ export async function handle(request) {
   if (!ids.length) return response({ error: "No uploads were ready to confirm." }, 400);
   const { data: intents, error } = await db.from("upload_intents").select("*")
     .is("participant_id", null).in("id", ids);
-  if (error || !intents || intents.length !== ids.length) {
+  if (error) {
+    console.error("Community upload intent lookup failed:", error.message);
+    return response({ error: "Upload sessions are temporarily unavailable. Please try again." }, 503);
+  }
+  if (!intents || intents.length !== ids.length) {
+    if (intents?.length) {
+      const cleanupErrors = await cleanupUploadedIntents(db, intents, BUCKET);
+      if (cleanupErrors.length) console.error("Partial community upload cleanup failed:", cleanupErrors);
+    }
     return response({ error: "An upload session expired. Please select the files again." }, 409);
   }
 
   const now = Date.now();
   for (const intent of intents) {
-    if (intent.consumed_at || new Date(intent.expires_at).getTime() <= now ||
+    if (intent.consumed_at) {
+      const cleanupErrors = await cleanupUploadedIntents(db, intents, BUCKET);
+      if (cleanupErrors.length) console.error("Other community upload cleanup failed:", cleanupErrors);
+      return response({ error: "This upload batch was already used. Please refresh the gallery." }, 409);
+    }
+    if (new Date(intent.expires_at).getTime() <= now ||
         intent.extra?.kind !== "community_guest" || intent.extra?.consent_to_publish !== true ||
         !["gallery_photo", "gallery_video"].includes(intent.purpose)) {
-      return response({ error: "An upload session expired or was already used. Please select the files again." }, 409);
+      const cleanupErrors = await cleanupUploadedIntents(db, intents, BUCKET);
+      if (cleanupErrors.length) console.error("Invalid community upload cleanup failed:", cleanupErrors);
+      return response({ error: "An upload session expired. Please select the files again." }, 409);
     }
     const { data: object, error: headError } = await db.storage.from(intent.bucket || BUCKET).headObject(intent.storage_path);
     if (headError || !object || Number(object.sizeBytes) !== Number(intent.size_bytes) ||
         (object.contentType && object.contentType.toLowerCase() !== String(intent.mime_type).toLowerCase())) {
+      const cleanupErrors = await cleanupUploadedIntents(db, intents, BUCKET);
+      if (cleanupErrors.length) console.error("Incomplete community upload cleanup failed:", cleanupErrors);
       return response({ error: (intent.file_name || "A file") + " did not finish uploading. Please try again." }, 409);
     }
   }
@@ -172,10 +207,16 @@ export async function handle(request) {
   const inserted = await db.from("media").insert(rows);
   if (inserted.error) {
     console.error("Community media insert failed:", inserted.error.message);
-    await Promise.all(intents.map((intent) => db.storage.from(intent.bucket || BUCKET).remove([intent.storage_path])));
+    const cleanupErrors = await cleanupUploadedIntents(db, intents, BUCKET);
+    if (cleanupErrors.length) console.error("Community media insert cleanup failed:", cleanupErrors);
     return response({ error: "Couldn't save these memories. Please try again." }, 500);
   }
-  await db.from("upload_intents").update({ consumed_at: confirmedAt }).in("id", ids);
+  const { error: consumeError } = await db.from("upload_intents").update({ consumed_at: confirmedAt }).in("id", ids);
+  if (consumeError) {
+    // Media rows have already been committed, so preserve the published
+    // objects. Report success while recording that intent bookkeeping failed.
+    console.error("Community upload intent consumption failed:", consumeError.message);
+  }
   return response({
     success: true,
     accepted: rows.length,

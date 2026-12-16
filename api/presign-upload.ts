@@ -1,5 +1,8 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
+import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
+import { wouldExceedQuota } from "./_lib/upload-limits.js";
+import { cleanupExpiredUploadIntents } from "./_lib/upload-cleanup.js";
 import { randomUUID, createHash } from "node:crypto";
 
 const corsHeaders = {
@@ -82,16 +85,22 @@ export async function handle(request) {
     if (!/^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/.test(code) || !/^(?:unvi|sawa)_mt_[A-Za-z0-9_-]{32}$/.test(token)) {
       return response({ error: "We couldn't verify your participant code and token." }, 401);
     }
-    const found = await db.from("participants").select("*").eq("participant_code", code).eq("manage_token_hash", sha256(token)).maybeSingle();
-    participant = found.data;
+    participant = await findParticipantByTokenHash(db, code, sha256(token));
     if (!participant || participant.status !== "active") return response({ error: "This registration can't upload right now." }, 409);
     if (kind === "group" && participant.consent_group !== true) {
       return response({ error: "Turn on group-photo participation in My Memories before uploading a group photo." }, 403);
     }
-    if (kind === "gallery" && participant.consent_common_gallery !== true) {
-      return response({ error: "Turn on Common Gallery sharing in My Memories before uploading community photos or videos." }, 403);
+    if (kind === "gallery" &&
+        participant.consent_common_gallery !== true &&
+        participant.consent_gallery !== true) {
+      return response({
+        error: "Turn on Fest gallery or Common Gallery sharing in My Memories before uploading community photos or videos.",
+      }, 403);
     }
   }
+
+  const expiredCleanupErrors = await cleanupExpiredUploadIntents(db, BUCKET);
+  if (expiredCleanupErrors.length) console.error("Expired upload cleanup deferred:", expiredCleanupErrors);
 
   let purpose = "";
   if (kind === "portrait") {
@@ -111,17 +120,32 @@ export async function handle(request) {
 
   const usageRow = participant
     ? await db.from("storage_usage").select("bytes_used, file_count").eq("participant_id", participant.id).maybeSingle()
-    : { data: { bytes_used: 0, file_count: 0 } };
+    : { data: { bytes_used: 0, file_count: 0 }, error: null };
+  if (participant && usageRow.error) {
+    console.error("Participant storage usage lookup failed:", usageRow.error.message);
+    return response({ error: "We couldn't check your storage allowance. Please try again." }, 503);
+  }
   const usage = usageRow.data || { bytes_used: 0, file_count: 0 };
   let previousPortrait = [];
   if (kind === "portrait") {
     const old = await db.from("media").select("size_bytes").eq("participant_id", participant.id).in("purpose", ["portrait", "staff_portrait"]);
+    if (old.error) {
+      console.error("Previous portrait size lookup failed:", old.error.message);
+      return response({ error: "We couldn't check your storage allowance. Please try again." }, 503);
+    }
     previousPortrait = old.data || [];
   }
   const replacedBytes = previousPortrait.reduce((total, row) => total + Number(row.size_bytes || 0), 0);
   const totalBytes = files.reduce((total, file) => total + Number(file?.size || 0), 0);
-  if (kind === "portrait" && Number(usage.bytes_used || 0) - replacedBytes + totalBytes > settings.participant_quota_bytes) {
-    return response({ error: "This upload would exceed your storage limit. Remove an older upload first." }, 413);
+  if (participant && wouldExceedQuota(
+    usage.bytes_used,
+    totalBytes,
+    settings.participant_quota_bytes,
+    kind === "portrait" ? replacedBytes : 0,
+  )) {
+    return response({
+      error: "This upload would exceed your 1 GB storage allowance. Remove an older upload first.",
+    }, 413);
   }
 
   if (kind !== "gallery" && files.length !== 1) return response({ error: "Upload one file at a time for this action." }, 400);
@@ -184,7 +208,10 @@ export async function handle(request) {
     const saved = await db.from("upload_intents").insert(item).select("id, media_id, storage_path").single();
     if (saved.error || !saved.data) return response({ error: "Couldn't prepare the upload. Please try again." }, 500);
     const signed = await db.storage.from(BUCKET).createSignedUploadUrl(path, type, 600);
-    if (signed.error || !signed.data?.signedURL) return response({ error: "Couldn't create a secure upload link." }, 503);
+    if (signed.error || !signed.data?.signedURL) {
+      await db.from("upload_intents").delete().eq("id", item.id);
+      return response({ error: "Couldn't create a secure upload link." }, 503);
+    }
     prepared.push({
       intent_id: item.id,
       media_id: mediaId,

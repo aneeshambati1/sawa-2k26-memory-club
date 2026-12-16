@@ -1,5 +1,6 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
+import { cleanupExpiredUploadIntents, cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -224,6 +225,8 @@ export async function handle(request: Request) {
     return response({ error: "Your admin role can't perform this action." }, 403);
   }
 
+  const expiredCleanupErrors = await cleanupExpiredUploadIntents(supabase, BUCKET);
+  if (expiredCleanupErrors.length) console.error("Expired upload cleanup deferred:", expiredCleanupErrors);
   const nowIso = new Date().toISOString();
   const isStaffCoordinator = role === "staff_coordinator";
 
@@ -231,18 +234,29 @@ export async function handle(request: Request) {
   if (action === "confirm_upload_fest_media") {
     const intentId = typeof body.intent_id === "string" ? body.intent_id : "";
     if (!intentId) return response({ error: "The upload session is missing." }, 400);
-    const { data: intent } = await supabase.from("upload_intents").select("*")
+    const { data: intent, error: intentError } = await supabase.from("upload_intents").select("*")
       .eq("id", intentId).eq("admin_user_id", user.id).maybeSingle();
-    if (!intent || intent.consumed_at || new Date(intent.expires_at).getTime() <= Date.now() ||
-        intent.extra?.kind !== "admin") {
+    if (intentError) {
+      console.error("Admin upload intent lookup failed:", intentError.message);
+      return response({ error: "The upload session is temporarily unavailable. Please try again." }, 503);
+    }
+    if (!intent) return response({ error: "The upload session expired. Please upload the file again." }, 409);
+    if (intent.consumed_at) return response({ error: "This media upload has already been saved." }, 409);
+    if (new Date(intent.expires_at).getTime() <= Date.now() || intent.extra?.kind !== "admin") {
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Expired admin upload cleanup failed:", cleanupErrors);
       return response({ error: "The upload session expired. Please upload the file again." }, 409);
     }
     if (isStaffCoordinator && intent.purpose !== "staff_team") {
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Unauthorized admin upload cleanup failed:", cleanupErrors);
       return response({ error: "Staff coordinators can only upload staff team media." }, 403);
     }
-    const { data: object, error: headError } = await supabase.storage.from(BUCKET).headObject(intent.storage_path);
+    const { data: object, error: headError } = await supabase.storage.from(intent.bucket || BUCKET).headObject(intent.storage_path);
     if (headError || !object || Number(object.sizeBytes) !== Number(intent.size_bytes) ||
         (object.contentType && object.contentType.toLowerCase() !== String(intent.mime_type).toLowerCase())) {
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Invalid admin upload cleanup failed:", cleanupErrors);
       return response({ error: "The file did not finish uploading. Please try again." }, 409);
     }
     const { error: insertError } = await supabase.from("media").insert({
@@ -253,7 +267,8 @@ export async function handle(request: Request) {
       reviewed_by: user.id, reviewed_at: nowIso,
     });
     if (insertError) {
-      await supabase.storage.from(BUCKET).remove([intent.storage_path]);
+      const cleanupErrors = await cleanupUploadedIntents(supabase, [intent], BUCKET);
+      if (cleanupErrors.length) console.error("Admin media insert cleanup failed:", cleanupErrors);
       return response({ error: "Couldn't save the media record. Please try again." }, 500);
     }
     await supabase.from("upload_intents").update({ consumed_at: nowIso }).eq("id", intent.id);
