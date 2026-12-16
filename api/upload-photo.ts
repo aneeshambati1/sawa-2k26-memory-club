@@ -2,7 +2,10 @@ import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
 import { wouldExceedQuota } from "./_lib/upload-limits.js";
-import { canUploadParticipantGallery } from "./_lib/participant-consent.js";
+import {
+  canPublishParticipantPortrait,
+  canUploadParticipantGallery,
+} from "./_lib/participant-consent.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -114,11 +117,11 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
 // Publication is automatic only when the participant has opted into the exact
 // destination used by the public gallery. Missing consent keeps the object private.
 function autoApproveForConsent(purpose: string, participant: any): boolean {
-  // Registration portraits use the same explicit gallery-sharing choices as
-  // later uploads. Common Gallery consent also grants public gallery display.
-  if (purpose === "portrait" || purpose === "staff_portrait" ||
-      purpose === "gallery_photo" || purpose === "gallery_video") {
-    return participant?.consent_gallery === true || participant?.consent_common_gallery === true;
+  if (purpose === "portrait" || purpose === "staff_portrait") {
+    return canPublishParticipantPortrait(participant);
+  }
+  if (purpose === "gallery_photo" || purpose === "gallery_video") {
+    return canUploadParticipantGallery(participant);
   }
   return false;
 }
