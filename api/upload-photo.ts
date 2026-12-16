@@ -2,6 +2,7 @@ import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
 import { wouldExceedQuota } from "./_lib/upload-limits.js";
+import { canUploadParticipantGallery } from "./_lib/participant-consent.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
