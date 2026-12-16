@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   buildRpcQuery,
   normalizeDatabaseConnectionString,
+  parseOrFilter,
 } from "../api/_lib/supabase-compat.js";
 
 test("media_gallery_ranked is queried as a set-returning function", () => {
@@ -61,4 +62,21 @@ test("legacy PostgreSQL SSL aliases are made explicit without weakening verifica
     normalizeDatabaseConnectionString("postgresql://user:pass@db.example/app"),
     "postgresql://user:pass@db.example/app",
   );
+});
+
+
+test("admin OR search parses parameterized ILIKE alternatives", () => {
+  assert.deepEqual(
+    parseOrFilter("full_name.ilike.%aneesh%,participant_code.ilike.%aneesh%"),
+    [
+      { column: "full_name", op: "ILIKE", value: "%aneesh%" },
+      { column: "participant_code", op: "ILIKE", value: "%aneesh%" },
+    ],
+  );
+});
+
+test("OR search rejects unsupported operators and malformed terms", () => {
+  assert.throws(() => parseOrFilter("full_name.eq.aneesh"));
+  assert.throws(() => parseOrFilter("full_name.ilike.%a%,"));
+  assert.throws(() => parseOrFilter('full_name.ilike.%a%; DROP TABLE participants'));
 });
