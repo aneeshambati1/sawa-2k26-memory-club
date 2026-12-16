@@ -142,8 +142,8 @@ export async function handle(request: Request) {
   }
 
   const memoryPassword = typeof body.memory_password === "string" ? body.memory_password : "";
-  if ([...memoryPassword].length < 10 || [...memoryPassword].length > 128) {
-    return response({ error: "Choose a password between 10 and 128 characters." }, 400);
+  if (!/^\d{4}$/.test(memoryPassword)) {
+    return response({ error: "Choose exactly 4 digits for your PIN." }, 400);
   }
 
   const consentGallery = body.consent_gallery === true;

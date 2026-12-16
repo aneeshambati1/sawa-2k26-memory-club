@@ -215,8 +215,8 @@ export async function handle(request: Request) {
   if (action === "authenticate") {
     const code = typeof body.participant_code === "string" ? body.participant_code.trim().toUpperCase() : "";
     const password = typeof body.password === "string" ? body.password : "";
-    if (!CODE_PATTERN.test(code) || password.length < 1 || password.length > 128) {
-      return response({ error: "Enter a valid participant ID and password." }, 400);
+    if (!CODE_PATTERN.test(code) || !/^\d{4}$/.test(password)) {
+      return response({ error: "Enter a valid participant ID and 4-digit PIN." }, 400);
     }
 
     const passwordRateKey = `password:${await sha256Hex(`${clientIp(request)}:${code}`)}`;
@@ -229,7 +229,22 @@ export async function handle(request: Request) {
       return response({ error: "Sign-in is temporarily unavailable." }, 503);
     }
     if (passwordAllowed !== true) {
-      return response({ error: "Too many password attempts. Please try again later." }, 429);
+      return response({ error: "Too many PIN attempts from this network. Please try again later." }, 429);
+    }
+
+    // A four-digit PIN has a small search space, so also limit attempts per
+    // participant across all source IPs (10 guesses per hour per account).
+    const accountRateKey = `password-account:${await sha256Hex(code)}`;
+    const { data: accountAllowed, error: accountRateError } = await supabase.rpc("allow_action_attempt", {
+      p_rate_key: accountRateKey,
+      p_max: 10,
+    });
+    if (accountRateError) {
+      console.error("Account PIN rate limit failed:", accountRateError.message);
+      return response({ error: "Sign-in is temporarily unavailable." }, 503);
+    }
+    if (accountAllowed !== true) {
+      return response({ error: "Too many PIN attempts for this account. Please try again later." }, 429);
     }
 
     const { data: account, error: accountError } = await supabase
@@ -267,8 +282,8 @@ export async function handle(request: Request) {
   /* ---------- SET / CHANGE PRIVATE PASSWORD ---------- */
   if (action === "set_password") {
     const password = typeof body.new_password === "string" ? body.new_password : "";
-    if ([...password].length < 10 || [...password].length > 128) {
-      return response({ error: "Choose a password between 10 and 128 characters." }, 400);
+    if (!/^\d{4}$/.test(password)) {
+      return response({ error: "Choose exactly 4 digits for your PIN." }, 400);
     }
     if (me.status === "deletion_requested") {
       return response({ error: "Cancel your deletion request before changing your password." }, 409);

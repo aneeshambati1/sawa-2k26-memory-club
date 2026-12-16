@@ -159,7 +159,7 @@ export async function handle(request: Request) {
 
   const ipHash = await sha256Hex(clientIp(request));
   const rawVisitor = typeof body.visitor_key === "string" ? body.visitor_key.slice(0, 64) : "";
-  const visitorKey = rawVisitor ? await sha256Hex(`${rawVisitor}:${ipHash}`) : null;
+  const visitorKey = rawVisitor ? await sha256Hex(rawVisitor) : null;
 
   /* ---------- LIKE / UNLIKE ---------- */
   const action = String(body.action || "");
@@ -189,27 +189,18 @@ export async function handle(request: Request) {
       return response({ error: "That item isn't available." }, 404);
     }
 
-    if (action === "like") {
-      const { error } = await supabase
-        .from("media_likes")
-        .upsert({ media_id: mediaId, visitor_key: visitorKey }, {
-          onConflict: "media_id,visitor_key",
-          ignoreDuplicates: true,
-        });
-      if (error) {
-        console.error("Like insert failed:", error.message);
-        return response({ error: "Couldn't save your like." }, 500);
-      }
-    } else {
-      const { error } = await supabase
-        .from("media_likes")
-        .delete()
-        .eq("media_id", mediaId)
-        .eq("visitor_key", visitorKey);
-      if (error) {
-        console.error("Unlike failed:", error.message);
-        return response({ error: "Couldn't remove your like." }, 500);
-      }
+    if (action === "unlike") {
+      return response({ error: "Likes are one-time keepsakes and can't be removed." }, 409);
+    }
+    const { error } = await supabase
+      .from("media_likes")
+      .upsert({ media_id: mediaId, visitor_key: visitorKey }, {
+        onConflict: "media_id,visitor_key",
+        ignoreDuplicates: true,
+      });
+    if (error) {
+      console.error("Like insert failed:", error.message);
+      return response({ error: "Couldn't save your like." }, 500);
     }
 
     const { counts } = await likeInfo(supabase, [mediaId], visitorKey);
@@ -352,27 +343,22 @@ export async function handle(request: Request) {
   if (type === "campus" && !campus) return response({ error: "Please choose a campus." }, 400);
   if (type === "batch" && !cohort) return response({ error: "Please choose a batch." }, 400);
 
-  let mediaQuery = supabase
-    .from("media")
-    .select("id, storage_path, bucket, caption, campus, cohort, created_at, media_type, mime_type, participant_id, photo_credits")
-    .eq("moderation_status", "approved")
-    .is("removed_at", null)
-    .in("purpose", mediaPurposes[type])
-    .order("created_at", { ascending: false })
-    .range(offset, offset + limit);
-
-  if (campus) mediaQuery = mediaQuery.eq("campus", campus);
-  if (type === "batch") mediaQuery = mediaQuery.eq("cohort", cohort);
-
-  const { data: mediaRows, error: mediaError } = await mediaQuery;
+  const { data: rankedRows, error: mediaError } = await supabase.rpc("media_gallery_ranked", {
+    p_purposes: mediaPurposes[type],
+    p_campus: campus,
+    p_cohort: type === "batch" ? cohort : null,
+    p_offset: offset,
+    p_limit: limit + 1,
+  });
   if (mediaError) {
-    console.error("Media gallery query failed:", mediaError.message);
+    console.error("Ranked media gallery query failed:", mediaError.message);
     return response({ error: "The gallery is temporarily unavailable." }, 503);
   }
 
-  // Keep pagination based on source rows, even when revoked consent hides some items.
+  // The database ranks the complete public collection before pagination:
+  // most-liked first, newest first for ties.
   // deno-lint-ignore no-explicit-any
-  const sourceRows = (mediaRows || []) as any[];
+  const sourceRows = (rankedRows || []) as any[];
   const pageRows = sourceRows.slice(0, limit);
   const hasMore = sourceRows.length > limit;
   let rows = pageRows;
