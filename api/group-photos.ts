@@ -1,4 +1,5 @@
 import { createClient } from "./_lib/supabase-compat.js";
+import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -10,12 +11,6 @@ const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
 const CODE_PATTERN = /^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
 const TOKEN_PATTERN = /^(?:unvi|sawa)_mt_[A-Za-z0-9_-]{32}$/;
 const DEFAULT_MAX_PHOTO_BYTES = 52428800;
-
-const photoTypes: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-};
 
 function response(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -29,10 +24,6 @@ function cleanText(value: unknown, maxLength: number): string | null {
   const cleaned = value.trim();
   if (!cleaned || cleaned.length > maxLength) return null;
   return cleaned;
-}
-
-function mb(bytes: number): string {
-  return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -156,7 +147,30 @@ async function subtractUsage(supabase: any, participantId: string, bytes: number
   if (error) console.error("Storage usage update failed:", error.message);
 }
 
-async function handle(request: Request) {
+// A group photo is fully approved only after every linked participant has
+// explicitly accepted that specific photo. Their individual membership status
+// continues to gate what each person can see in My Memories.
+async function reconcileGroupApproval(supabase: any, mediaId: string, nowIso: string): Promise<boolean> {
+  const { data: members, error: membersError } = await supabase
+    .from("group_photo_members")
+    .select("approval_status")
+    .eq("media_id", mediaId);
+  if (membersError || !Array.isArray(members) || members.length === 0) {
+    if (membersError) console.error("Group approval lookup failed:", membersError.message);
+    return false;
+  }
+  if (!members.every((member: any) => member.approval_status === "approved")) return false;
+  const { error } = await supabase.from("media").update({
+    moderation_status: "approved", reviewed_at: nowIso, rejection_reason: null,
+  }).eq("id", mediaId).eq("purpose", "group");
+  if (error) {
+    console.error("Group auto-approval update failed:", error.message);
+    return false;
+  }
+  return true;
+}
+
+export async function handle(request: Request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
 
@@ -176,136 +190,10 @@ async function handle(request: Request) {
   }
 
   const contentType = request.headers.get("content-type") || "";
-  const nowIso = new Date().toISOString();
-
-  /* ---------- CREATE (multipart) ---------- */
-  if (contentType.includes("multipart/form-data")) {
-    let form: FormData;
-    try {
-      form = await request.formData();
-    } catch {
-      return response({ error: "Invalid upload form." }, 400);
-    }
-
-    const me = await findParticipant(supabase, form.get("participant_code"), form.get("manage_token"));
-    if (!me) return response({ error: "We couldn't verify your participant code and token." }, 401);
-    if (me.status !== "active") {
-      return response({ error: "This registration can't create group photos right now." }, 409);
-    }
-    if (me.consent_group !== true) {
-      return response({
-        error: "Turn on group-photo participation in My Memories before uploading a group photo.",
-      }, 403);
-    }
-
-    const photo = form.get("photo");
-    if (!(photo instanceof File)) return response({ error: "Please attach a group photo." }, 400);
-    if (!photoTypes[photo.type]) {
-      return response({ error: "Please choose a JPG, PNG, or WebP image." }, 400);
-    }
-
-    const limits = await maxPhotoBytes(supabase);
-    if (photo.size === 0 || photo.size > limits.max) {
-      return response({ error: `Please choose an image smaller than ${mb(limits.max)}.` }, 400);
-    }
-
-    const { data: usage } = await supabase
-      .from("storage_usage")
-      .select("bytes_used")
-      .eq("participant_id", me.id)
-      .maybeSingle();
-    if (Number(usage?.bytes_used || 0) + photo.size > limits.quota) {
-      return response({ error: "You've reached your storage limit. Remove an older upload first." }, 413);
-    }
-
-    const caption = form.get("caption") == null || form.get("caption") === ""
-      ? null
-      : cleanText(form.get("caption"), 200);
-    if (form.get("caption") != null && form.get("caption") !== "" && caption === null) {
-      return response({ error: "Please keep the caption under 200 characters." }, 400);
-    }
-
-    let codes: string[] = [];
-    try {
-      const parsed = JSON.parse(String(form.get("codes") || "[]"));
-      if (Array.isArray(parsed)) codes = parsed.map((code) => String(code).trim().toUpperCase());
-    } catch {
-      return response({ error: "Invalid participant ID list." }, 400);
-    }
-
-    const resolved = await resolveCodes(supabase, codes, me.id);
-    if (resolved.error) {
-      return response({ error: resolved.error, unknown_codes: resolved.unknown_codes }, 400);
-    }
-    const people = resolved.people;
-
-    const mediaId = crypto.randomUUID();
-    const storagePath = `groups/${mediaId}.${photoTypes[photo.type]}`;
-    const bytes = new Uint8Array(await photo.arrayBuffer());
-
-    const { error: uploadError } = await supabase.storage
-      .from(BUCKET)
-      .upload(storagePath, bytes, { contentType: photo.type, upsert: false });
-    if (uploadError) {
-      console.error("Group storage upload failed:", uploadError.message);
-      return response({ error: "Couldn't store the photo. Please try again." }, 500);
-    }
-
-    const { error: mediaError } = await supabase.from("media").insert({
-      id: mediaId,
-      participant_id: me.id,
-      storage_path: storagePath,
-      bucket: BUCKET,
-      media_type: "photo",
-      purpose: "group",
-      moderation_status: "pending",
-      caption,
-      size_bytes: photo.size,
-      mime_type: photo.type,
-      campus: me.campus,
-      cohort: me.cohort,
-    });
-    if (mediaError) {
-      console.error("Group media insert failed:", mediaError.message);
-      await supabase.storage.from(BUCKET).remove([storagePath]);
-      return response({ error: "Couldn't save the photo. Please try again." }, 500);
-    }
-
-    const members = [
-      {
-        media_id: mediaId,
-        participant_id: me.id,
-        approval_status: "approved",
-        approved_at: nowIso,
-        invited_by: me.id,
-      },
-      // deno-lint-ignore no-explicit-any
-      ...people.map((person: any) => ({
-        media_id: mediaId,
-        participant_id: person.id,
-        approval_status: "pending",
-        invited_by: me.id,
-      })),
-    ];
-
-    const { error: membersError } = await supabase.from("group_photo_members").insert(members);
-    if (membersError) {
-      console.error("Group members insert failed:", membersError.message);
-      await supabase.from("media").delete().eq("id", mediaId);
-      await supabase.storage.from(BUCKET).remove([storagePath]);
-      return response({ error: "Couldn't link participants. Please try again." }, 500);
-    }
-
-    await addUsage(supabase, me.id, photo.size);
-
-    return response({
-      success: true,
-      media_id: mediaId,
-      invited: people.length,
-      unavailable_codes: resolved.unavailable,
-      message: "Group photo saved. Everyone you linked will be asked to approve it.",
-    }, 201);
+  if (!contentType.includes("application/json")) {
+    return response({ error: "This endpoint accepts JSON actions only. Upload group photos through the signed upload flow." }, 415);
   }
+  const nowIso = new Date().toISOString();
 
   /* ---------- JSON ACTIONS ---------- */
   let body: Record<string, unknown>;
@@ -378,7 +266,7 @@ async function handle(request: Request) {
     const { error: mediaError } = await supabase.from("media").insert({
       id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
       bucket: intent.bucket || BUCKET, media_type: "photo", purpose: "group", moderation_status: "pending",
-      caption: intent.caption, size_bytes: intent.size_bytes, mime_type: intent.mime_type,
+      reviewed_at: null, caption: intent.caption, size_bytes: intent.size_bytes, mime_type: intent.mime_type,
       campus: me.campus, cohort: me.cohort,
     });
     if (mediaError) {
@@ -418,12 +306,15 @@ async function handle(request: Request) {
       await supabase.storage.from(intent.bucket || BUCKET).remove([intent.storage_path]);
       return response({ error: "Couldn't link participants to the group photo." }, 500);
     }
+    const groupFullyApproved = await reconcileGroupApproval(supabase, intent.media_id, nowIso);
     await addUsage(supabase, me.id, Number(intent.size_bytes));
     await supabase.from("upload_intents").update({ consumed_at: nowIso }).eq("id", intent.id);
     return response({
       success: true, media_id: intent.media_id, invited: resolved.people.length,
       unavailable_codes: resolved.unavailable,
-      message: "Group photo saved. Everyone you linked will be asked to approve it."
+      message: groupFullyApproved
+        ? "Group photo saved. Everyone included has approved it."
+        : "Group photo saved privately. Everyone you linked must approve this photo before it is fully approved."
     }, 201);
   }
 
@@ -446,6 +337,8 @@ async function handle(request: Request) {
 
     // deno-lint-ignore no-explicit-any
     const rows = (data || []) as any[];
+    const mediaIds = [...new Set(rows.map((row: any) => row.media?.id).filter(Boolean))] as string[];
+    for (const mediaId of mediaIds) await reconcileGroupApproval(supabase, mediaId, nowIso);
     const bucketPaths = new Map<string, Set<string>>();
     for (const row of rows) {
       const bucket = row.media.bucket || BUCKET;
@@ -514,6 +407,7 @@ async function handle(request: Request) {
       console.error("Group respond failed:", respondError.message);
       return response({ error: "Couldn't save your decision. Please try again." }, 500);
     }
+    if (decision === "approve") await reconcileGroupApproval(supabase, mediaId, nowIso);
 
     return response({
       success: true,
@@ -628,6 +522,9 @@ async function handle(request: Request) {
         console.error("Group invite failed:", inviteError.message);
         return response({ error: "Couldn't invite those participants." }, 500);
       }
+      await supabase.from("media").update({
+        moderation_status: "pending", reviewed_at: null, reviewed_by: null,
+      }).eq("id", mediaId).eq("purpose", "group");
     }
 
     return response({
@@ -661,6 +558,7 @@ async function handle(request: Request) {
       console.error("Group remove_me failed:", removeError.message);
       return response({ error: "Couldn't remove you from this photo." }, 500);
     }
+    await reconcileGroupApproval(supabase, mediaId, nowIso);
     return response({ success: true });
   }
 
@@ -696,31 +594,14 @@ async function handle(request: Request) {
   return response({ error: "Unknown action." }, 400);
 }
 
-import { Readable } from "node:stream";
-
 export const config = { api: { bodyParser: false } };
 
 export default async function apiHandler(req: any, res: any) {
   try {
-    const headers = new Headers();
-    for (const [key, raw] of Object.entries(req.headers || {})) {
-      if (raw === undefined) continue;
-      headers.set(key, Array.isArray(raw) ? raw.join(", ") : String(raw));
-    }
-    const init: RequestInit & { duplex?: "half" } = { method: req.method || "POST", headers };
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      init.body = Readable.toWeb(req) as unknown as BodyInit;
-      init.duplex = "half";
-    }
-    const request = new Request(new URL(req.url || "/", "https://" + (req.headers.host || "localhost")), init);
+    const request = await createVercelRequest(req);
     const responseValue = await handle(request);
-    res.statusCode = responseValue.status;
-    responseValue.headers.forEach((value, key) => res.setHeader(key, value));
-    res.end(Buffer.from(await responseValue.arrayBuffer()));
+    await sendVercelResponse(res, responseValue);
   } catch (error) {
-    console.error("[UNVI API] " + "group-photos" + " failed:", error);
-    res.statusCode = 500;
-    res.setHeader("content-type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: "The server is temporarily unavailable. Please try again." }));
+    sendVercelError(res, "group-photos", error, "The server is temporarily unavailable. Please try again.");
   }
 }

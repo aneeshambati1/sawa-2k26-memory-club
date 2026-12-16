@@ -171,6 +171,26 @@ export function createAdminPage(deps) {
       const allowed = SECTIONS.filter((s) => role === "super_admin" || s.roles.includes(role));
       if (!allowed.some((s) => s.key === active)) active = allowed[0]?.key || "overview";
 
+      const navGroups = [
+        { label: "Start", keys: ["overview"] },
+        { label: "People", keys: ["registrations", "notes"] },
+        { label: "Media", keys: ["photos", "published", "groups", "reports"] },
+        { label: "Operations", keys: ["deletions", "publish", "storage", "settings"] },
+        { label: "System", keys: ["team", "audit"] }
+      ];
+      const navMarkup = navGroups.map((group) => {
+        const items = allowed.filter((item) => group.keys.includes(item.key));
+        if (!items.length) return "";
+        const buttons = items.map((item) => '<button class="admin-nav-btn' +
+          (item.key === active ? ' is-active' : '') +
+          '" data-sec="' + item.key + '">' + esc(item.label) + '</button>').join("");
+        if (group.keys.length === 1) return '<div class="admin-nav-primary">' + buttons + '</div>';
+        return '<details class="admin-nav-group"' +
+          (items.some((item) => item.key === active) ? ' open' : '') +
+          '><summary>' + esc(group.label) + '</summary><div class="admin-nav-group-items">' +
+          buttons + '</div></details>';
+      }).join("");
+
       root.innerHTML = `
       <div class="page">
         <div class="admin-shell">
@@ -179,7 +199,7 @@ export function createAdminPage(deps) {
             <span class="admin-rail-sub">BACK OFFICE</span>
             <span class="role-badge">${esc(ROLE_LABELS[role] || role)}</span>
             <nav class="admin-nav" aria-label="Back office sections">
-              ${allowed.map((s) => `<button class="admin-nav-btn${s.key === active ? " is-active" : ""}" data-sec="${s.key}">${esc(s.label)}</button>`).join("")}
+              ${navMarkup}
             </nav>
             <div class="admin-rail-foot">
               <span class="admin-user" title="${esc(userEmail)}">${esc(userEmail)}</span>
@@ -251,23 +271,31 @@ export function createAdminPage(deps) {
         const o = data.overview || {};
         const campuses = o.campuses || {};
         const max = Math.max(1, ...Object.values(campuses).map(Number));
-        const tiles = [
-          ["Students", o.students], ["Staff", o.staff],
-          ["Photos & videos awaiting review", o.media_pending],
+        const primaryTiles = [
+          ["Students", o.students],
+          ["Staff", o.staff],
+          ["Awaiting photo & video review", o.media_pending],
+          ["Open reports", o.reports_open]
+        ];
+        const moreTiles = [
           ["Community uploads pending", o.gallery_pending],
           ["Videos pending", o.videos_pending],
-          ["Open reports", o.reports_open],
           ["Group photos awaiting review", o.group_media_pending],
           ["Staff notes awaiting review", o.staff_messages_pending],
           ["Deletion requests open", o.deletion_requests_pending],
           ["Records marked for deletion", o.deletion_requested_participants],
           ["Media removed to date", o.media_removed]
         ];
-        w.innerHTML = head("Overview", "Live counts across every campus.") + `
+        const tileMarkup = (tiles) => tiles.map(([label, value]) => `
+          <article class="stat"><strong>${Number(value || 0)}</strong><span>${esc(label)}</span></article>`).join("");
+        w.innerHTML = head("Overview", "The four things to check first. Open the extra checks only when you need them.") + `
           <div class="stat-grid">
-            ${tiles.map(([label, value]) => `
-              <article class="stat"><strong>${Number(value || 0)}</strong><span>${esc(label)}</span></article>`).join("")}
+            ${tileMarkup(primaryTiles)}
           </div>
+          <details class="admin-more-counts">
+            <summary>More operating checks</summary>
+            <div class="stat-grid">${tileMarkup(moreTiles)}</div>
+          </details>
           <section class="panel">
             <h3>By campus</h3>
             <p>Active registrations only.</p>
@@ -416,12 +444,12 @@ export function createAdminPage(deps) {
 
     /* ---------- PHOTO / VIDEO MODERATION ---------- */
     async function sectionPhotos(w) {
-      w.innerHTML = head("Photo desk", "Nothing reaches a public gallery until it is approved here. Videos play inline for review.") + loading("Loading the review queue…");
+      w.innerHTML = head("Photo desk", "Uploads with matching sharing permission publish automatically. This desk shows items that still need a permission or moderation decision. Videos play inline for review.") + loading("Loading the review queue…");
       try {
         const data = await call("pending_media");
         if (!alive || !w.isConnected) return;
         const items = data.items || [];
-        w.innerHTML = head("Photo desk", "Nothing reaches a public gallery until it is approved here. Videos play inline for review.") +
+        w.innerHTML = head("Photo desk", "Uploads with matching sharing permission publish automatically. This desk shows items that still need a permission or moderation decision. Videos play inline for review.") +
           (items.length ? `<div class="queue">${items.map((m) => `
             <article class="review-card" data-id="${esc(m.media_id)}">
               <div class="review-photo">${m.preview_url ? mediaPreview(m) : ""}</div>
@@ -439,7 +467,7 @@ export function createAdminPage(deps) {
                   <button class="btn btn--danger btn--sm" data-decision="reject">Reject</button>
                 </div>
               </div>
-            </article>`).join("")}</div>` : empty("Queue is clear", "Every submitted photo and video has been reviewed."));
+            </article>`).join("")}</div>` : empty("Queue is clear", "No uploads currently need moderator attention. Eligible consented media publishes automatically."));
 
         w.querySelector(".queue")?.addEventListener("click", async (e) => {
           const btn = e.target.closest("[data-decision]");
@@ -828,7 +856,7 @@ export function createAdminPage(deps) {
             </div>
             <div class="field-row">
               <div class="field"><label class="field-label" for="uBatch">Files per batch</label>
-                <input class="input" id="uBatch" type="number" min="1" max="10" value="${s.max_files_per_batch || 5}" ${canEdit ? "" : "disabled"} /></div>
+                <input class="input" id="uBatch" type="number" min="1" max="5" value="${Math.min(5, Number(s.max_files_per_batch) || 5)}" ${canEdit ? "" : "disabled"} /></div>
               <div class="field"><label class="field-label" for="uSeconds">Max video length (s)</label>
                 <input class="input" id="uSeconds" type="number" min="5" max="3600" value="${s.max_video_seconds || 180}" ${canEdit ? "" : "disabled"} /></div>
             </div>

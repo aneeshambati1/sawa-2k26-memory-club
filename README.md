@@ -1,89 +1,85 @@
-# UNVI 2K26 — The Memory Club 💗
+# UNVI 2K26 — The Memory Club
 
-A memory, registration and keepsake experience for UNVI 2K26 across four campuses.
+A registration, memory-card and photo-album experience for four UNVI 2K26 campuses.
 
-## Current features
+## The simplest way to understand the app
 
-- Responsive student and faculty/staff experiences with distinct visual themes
-- Four illustrated campus choices, cohort-specific journeys and a review step
-- Copyable sequential UNVI participant ID and downloadable certificate
-- Offline demo preview that is clearly marked and never presented as a saved registration
-- Optional Instagram and private participant portrait uploads
-- Required participation agreement stored with a timestamp, separate from optional photo, group-photo, social attribution and directory permissions
-- Private participant portrait storage; gallery and group uploads do not have a cumulative per-participant quota
-- Public community photo/video submissions without registration, using the floating + Add memory action in the gallery
-- Repeat community upload batches (up to 10 files per batch), 50 MB photo / 200 MB video per-file safety caps, private storage and approval moderation
-- Moderated galleries, likes, reports, group-photo approvals and staff appreciation wall
-- Role-gated administration for registrations, consent history, photo moderation, reports and deletion requests
-- Contact-free participant registration; no phone number or guardian identity collection
+There are only three moving parts:
 
-## Technology
+1. **Website + API — Vercel.** The Vite frontend and the `/api` routes are deployed together. The API handles registrations, private sessions, uploads, moderation, and administrator actions.
+2. **Records — Neon Postgres.** Participant profiles, consent choices, media records, group-photo approvals, likes, reports and administrator roles live here.
+3. **Files — private Neon Object Storage.** Photos and videos are private objects. The website receives short-lived signed URLs after an action is allowed.
 
-- Vite, vanilla JavaScript and CSS
-- Neon Postgres, Managed Better Auth, Neon Data API and private S3-compatible Object Storage
-- Vercel Node.js API routes for server-side operations
+Cloudflare may be used for DNS or CDN services, but it is not a second application backend. The current Cloudflare Pages project has no Pages Functions, so its `pages.dev` address does not provide the app's same-origin `/api` routes. Use the Vercel deployment for the complete website. The old `workers.dev` Worker is separate and is not the source of truth for this app.
+
+## Participant experience
+
+- Students and faculty/staff use separate, guided registration journeys with the same step-by-step interaction pattern.
+- Each registration receives a server-issued participant ID and a downloadable keepsake.
+- Participant ID is an identifier, not a password. A separate private recovery credential protects account changes and recovery.
+- Participant portraits publish automatically only with explicit Common Gallery consent; participant gallery uploads publish automatically only with fest-gallery or Common Gallery consent.
+- Public community uploads publish automatically only after the uploader confirms they have permission from everyone shown.
+- Group photos stay private to their linked participants and are fully approved only after every tagged participant accepts that specific photo. Each person's approval still gates their access.
+- Removing a sharing permission hides participant media from the corresponding public galleries; uploads without the matching permission stay private.
+- No phone number or guardian identity is collected. The under-18 permission attestation remains.
+
+## Back-office quick guide
+
+The administrator menu is grouped by the job being done:
+
+| Area | Use it for |
+|---|---|
+| **Start** | Overview — check registrations, staff, media awaiting review and open reports. |
+| **People** | Registrations and staff appreciation notes. |
+| **Media** | Review photos/videos, see published media, manage group photos and handle reports. |
+| **Operations** | Deletion requests, publishing, storage and upload limits. |
+| **System** | Administrator team and audit history (restricted to super administrators). |
+
+Most eligible uploads no longer need a manual queue decision: the matching explicit sharing permission triggers automatic publication. **Media → Photo desk** is reserved for items that lack the required permission, group photos still waiting on tagged participants, or items needing moderator attention. Pending items remain private.
+
+### When a gallery looks empty
+
+1. Check **Media → Photo desk** for items awaiting approval.
+2. Check **Media → Published** for approved items.
+3. If there is no media record, the upload was not finalized. Ask the participant to upload again from My Memories or use the public **+ Add memory** form.
+4. If the media record exists but the stored object is missing, investigate the upload/storage configuration rather than changing the gallery layout.
+
+Do not make the object-storage bucket public as a shortcut. The app relies on private storage and short-lived signed URLs.
 
 ## Run locally
 
-Install Node.js 22 or newer.
+Use Node.js 22.x (the same major version used by CI and Vercel).
 
 ```bash
 npm install
 cp .env.example .env
-```
-
-Set `VITE_NEON_URL` to the HTTPS Neon base URL (database host + database name, without a username, password or query parameters).
-
-Server-only environment variables are required for API routes:
-
-- `DATABASE_URL`: Neon pooled PostgreSQL connection string
-- `NEON_AUTH_JWKS_URL`: the JWKS URL from Neon Auth
-- `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`: a scoped Neon Object Storage credential for the `memory-media` bucket
-
-Never put database passwords or Object Storage credentials in `VITE_*` variables or browser code.
-
-Start the development server:
-
-```bash
 npm run dev
 ```
 
-## Neon setup
+Set `VITE_NEON_URL` to the HTTPS Neon base URL (database host and database name, without a username, password or query parameters).
 
-The production Neon project is named `my-neon-project` (AWS us-east-2). It has a private `memory-media` bucket, Neon Auth, the Neon Data API and the UNVI database schema.
+Server-only environment variables are required for API routes:
 
-The SQL schema includes participant IDs, consent history, storage quotas, upload intents, media moderation, group-photo approvals, staff messages, reports and likes. The `next_registration_code()` database function issues IDs in the `UNVI-260001` format.
+- `DATABASE_URL` — Neon pooled PostgreSQL connection string
+- `NEON_AUTH_JWKS_URL` — Neon Auth JWKS URL
+- `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` — scoped Neon Object Storage credentials for the private media bucket
+- `NEON_STORAGE_BUCKET` — private bucket name (`memory-media` locally/production; `memory-media-preview` in the shared Preview environment)
 
-The original `supabase/migrations/` directory is retained as schema history only. The live application backend is implemented in the Vercel `api/` routes and talks directly to Neon.
+Run `npm run build` to create the production frontend bundle.
 
-The initial administrator is provisioned in Neon Auth and assigned the `super_admin` role. Public account creation is disabled. Admin access uses an email one-time code.
+**Never put database passwords or Object Storage credentials in `VITE_*` variables or browser code.**
 
-## Deploy to Vercel
+## Deploy
 
-Set the following variables in the Vercel project:
+Deploy the full application through the connected Vercel project. Configure the public `VITE_NEON_URL` and the server-only variables above separately for Production and Preview. The current Vercel Preview environment uses a shared, isolated Neon test branch and private `memory-media-preview` bucket; preview deployments therefore share test data with one another, but never with Production. If a preview needs isolated test data, give that branch its own Neon database branch, Object Storage endpoint, bucket, and branch-scoped environment variables.
 
-**Public (Production and Preview):**
-- `VITE_NEON_URL`
+Do not switch the public address to a static Cloudflare Pages deployment unless its `/api` routes are deliberately connected to the same backend or Pages Functions have been added and verified.
 
-**Server-only (Production and Preview, using branch-specific values for preview branches):**
-- `DATABASE_URL`
-- `NEON_AUTH_JWKS_URL`
-- `AWS_ENDPOINT_URL_S3`
-- `AWS_ACCESS_KEY_ID`
-- `AWS_SECRET_ACCESS_KEY`
-- `AWS_REGION`
+## Database and privacy notes
 
-Deploy the `main` branch only after the Neon-backed branch has passed build and end-to-end checks. Participant records are created server-side; media uploads use short-lived presigned URLs and are finalized by server routes after object verification.
-
-## Privacy and security
-
-- Participant codes are identifiers, not passwords; a separate random manage token is stored only as a SHA-256 hash.
-- Contact numbers and guardian identity details are not collected.
-- Under-18 participation uses a permission attestation without collecting guardian identity.
-- Media stays in a private bucket until moderated. Public views use short-lived signed download URLs.
-- Admin endpoints verify Neon Auth JWTs and check the application role on every request.
-
-
-## Cloudflare Pages deployment
-
-This branch is deployed from the GitHub repository using Cloudflare Pages. Build command: `npm run build`. Output directory: `dist`. Production branch: `design/gallery-groups-cleanup`. The public browser configuration is supplied through Cloudflare Pages build environment variables; server-side API credentials remain on the existing Vercel API.
+- The live schema is in Neon. The `supabase/migrations/` folder is retained as historical schema/migration material; it is not the deployed request handler.
+- The Neon database function `next_registration_code()` issues sequential `UNVI-260001`-style IDs.
+- Participant manage credentials are stored as SHA-256 hashes.
+- Admin access uses invited Neon Auth accounts and an email one-time code; public admin signup is disabled.
+- API routes verify participant credentials or administrator JWTs and check the relevant role/consent on every protected action.
+- Media is stored privately and only served through short-lived signed URLs.

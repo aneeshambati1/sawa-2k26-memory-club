@@ -1,4 +1,5 @@
 import { createClient } from "./_lib/supabase-compat.js";
+import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 import { randomUUID, createHash } from "node:crypto";
 
 const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
@@ -38,13 +39,13 @@ async function settings(db) {
   return {
     maxPhoto: Number(data?.max_photo_bytes || 52428800),
     maxVideo: Number(data?.max_video_bytes || 209715200),
-    maxFiles: Math.min(10, Math.max(1, Number(data?.max_files_per_batch || 10))),
+    maxFiles: Math.min(5, Math.max(1, Number(data?.max_files_per_batch || 5))),
     photos: Array.isArray(data?.allowed_photo_types) ? data.allowed_photo_types : Object.keys(photoExt),
     videos: Array.isArray(data?.allowed_video_types) ? data.allowed_video_types : Object.keys(videoExt),
   };
 }
 
-async function handle(request) {
+export async function handle(request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
 
@@ -148,6 +149,7 @@ async function handle(request) {
     }
   }
 
+  const confirmedAt = new Date().toISOString();
   const rows = intents.map((intent) => ({
     id: intent.media_id,
     participant_id: null,
@@ -155,7 +157,8 @@ async function handle(request) {
     bucket: intent.bucket || BUCKET,
     media_type: intent.media_type,
     purpose: intent.purpose,
-    moderation_status: "pending",
+    moderation_status: "approved",
+    reviewed_at: confirmedAt,
     size_bytes: intent.size_bytes,
     mime_type: intent.mime_type,
     caption: intent.caption,
@@ -172,36 +175,22 @@ async function handle(request) {
     await Promise.all(intents.map((intent) => db.storage.from(intent.bucket || BUCKET).remove([intent.storage_path])));
     return response({ error: "Couldn't save these memories. Please try again." }, 500);
   }
-  await db.from("upload_intents").update({ consumed_at: new Date().toISOString() }).in("id", ids);
+  await db.from("upload_intents").update({ consumed_at: confirmedAt }).in("id", ids);
   return response({
     success: true,
     accepted: rows.length,
-    message: rows.length + " " + (rows.length === 1 ? "memory" : "memories") + " received! They'll appear in the gallery after the team approves them.",
+    message: rows.length + " " + (rows.length === 1 ? "memory" : "memories") + " published automatically. Thanks for confirming you have permission to share them!",
   }, 201);
 }
 
-import { Readable } from "node:stream";
 export const config = { api: { bodyParser: false } };
-export default async function apiHandler(req, res) {
+
+export default async function apiHandler(req: any, res: any) {
   try {
-    const headers = new Headers();
-    for (const [key, raw] of Object.entries(req.headers || {})) {
-      if (raw !== undefined) headers.set(key, Array.isArray(raw) ? raw.join(", ") : String(raw));
-    }
-    const init: RequestInit & { duplex?: "half" } = { method: req.method || "POST", headers };
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      init.body = Readable.toWeb(req) as unknown as BodyInit;
-      init.duplex = "half";
-    }
-    const request = new Request(new URL(req.url || "/", "https://" + (req.headers.host || "localhost")), init);
-    const value = await handle(request);
-    res.statusCode = value.status;
-    value.headers.forEach((entry, key) => res.setHeader(key, entry));
-    res.end(Buffer.from(await value.arrayBuffer()));
+    const request = await createVercelRequest(req);
+    const responseValue = await handle(request);
+    await sendVercelResponse(res, responseValue);
   } catch (error) {
-    console.error("[UNVI API] community-upload failed:", error);
-    res.statusCode = 500;
-    res.setHeader("content-type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: "The community upload service is temporarily unavailable." }));
+    sendVercelError(res, "community-upload", error, "The community upload service is temporarily unavailable.");
   }
 }

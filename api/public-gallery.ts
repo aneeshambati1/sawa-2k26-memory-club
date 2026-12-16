@@ -1,4 +1,5 @@
 import { createClient } from "./_lib/supabase-compat.js";
+import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -85,6 +86,55 @@ function signedPathKey(bucket: string | null | undefined, path: string) {
 }
 
 // deno-lint-ignore no-explicit-any
+// Promote previously pending participant uploads as soon as the matching
+// explicit sharing permission exists. This removes the admin queue from normal
+// publishing without exposing media from participants who have not opted in.
+async function autoPublishConsentedUploads(supabase: any): Promise<void> {
+  const now = new Date().toISOString();
+  const { data: commonOwners, error: commonError } = await supabase
+    .from("participants").select("id")
+    .eq("status", "active").eq("consent_common_gallery", true);
+  if (commonError) {
+    console.error("Common Gallery consent lookup failed:", commonError.message);
+    return;
+  }
+  const commonIds = [...new Set((commonOwners || []).map((row: any) => row.id).filter(Boolean))];
+  if (commonIds.length) {
+    const { error } = await supabase.from("media").update({
+      moderation_status: "approved", reviewed_at: now, rejection_reason: null,
+    }).in("participant_id", commonIds)
+      .in("purpose", ["portrait", "staff_portrait"])
+      .eq("moderation_status", "pending").is("removed_at", null);
+    if (error) console.error("Consented portrait auto-publish failed:", error.message);
+  }
+
+  // Query each consent separately: the lightweight Neon compatibility
+  // QueryBuilder intentionally supports simple filters, not Supabase .or().
+  const [commonGalleryResult, festGalleryResult] = await Promise.all([
+    supabase.from("participants").select("id")
+      .eq("status", "active").eq("consent_common_gallery", true),
+    supabase.from("participants").select("id")
+      .eq("status", "active").eq("consent_gallery", true),
+  ]);
+  if (commonGalleryResult.error || festGalleryResult.error) {
+    console.error("Gallery consent lookup failed:",
+      commonGalleryResult.error?.message || festGalleryResult.error?.message);
+    return;
+  }
+  const galleryIds = [...new Set([
+    ...(commonGalleryResult.data || []),
+    ...(festGalleryResult.data || []),
+  ].map((row: any) => row.id).filter(Boolean))];
+  if (galleryIds.length) {
+    const { error } = await supabase.from("media").update({
+      moderation_status: "approved", reviewed_at: now, rejection_reason: null,
+    }).in("participant_id", galleryIds)
+      .in("purpose", ["gallery_photo", "gallery_video"])
+      .eq("moderation_status", "pending").is("removed_at", null);
+    if (error) console.error("Consented gallery auto-publish failed:", error.message);
+  }
+}
+
 async function likeInfo(supabase: any, mediaIds: string[], visitorKey: string | null) {
   const counts = new Map<string, number>();
   const liked = new Set<string>();
@@ -111,7 +161,7 @@ async function likeInfo(supabase: any, mediaIds: string[], visitorKey: string | 
   return { counts, liked };
 }
 
-async function handle(request: Request) {
+export async function handle(request: Request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
 
@@ -253,6 +303,9 @@ async function handle(request: Request) {
     return response({ success: true, stats: data });
   }
 
+  // Repair eligible legacy pending rows before serving public gallery results.
+  await autoPublishConsentedUploads(supabase);
+
   /* ---------- PEOPLE GALLERIES ---------- */
   if (type === "common" || type === "staff") {
     const isStudent = type === "common";
@@ -352,9 +405,7 @@ async function handle(request: Request) {
       .in("id", ownerIds);
     // deno-lint-ignore no-explicit-any
     for (const o of (owners || []) as any[]) {
-      const sharingAllowed = type === "gallery"
-        ? o.consent_common_gallery === true
-        : (o.consent_common_gallery === true || o.consent_gallery === true);
+      const sharingAllowed = o.consent_common_gallery === true || o.consent_gallery === true;
       consentById.set(o.id, o.status === "active" && sharingAllowed);
       ownerById.set(o.id, o);
     }
@@ -385,31 +436,14 @@ async function handle(request: Request) {
   return response({ success: true, items, next_offset: offset + pageRows.length, has_more: hasMore });
 }
 
-import { Readable } from "node:stream";
-
 export const config = { api: { bodyParser: false } };
 
 export default async function apiHandler(req: any, res: any) {
   try {
-    const headers = new Headers();
-    for (const [key, raw] of Object.entries(req.headers || {})) {
-      if (raw === undefined) continue;
-      headers.set(key, Array.isArray(raw) ? raw.join(", ") : String(raw));
-    }
-    const init: RequestInit & { duplex?: "half" } = { method: req.method || "POST", headers };
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      init.body = Readable.toWeb(req) as unknown as BodyInit;
-      init.duplex = "half";
-    }
-    const request = new Request(new URL(req.url || "/", "https://" + (req.headers.host || "localhost")), init);
+    const request = await createVercelRequest(req);
     const responseValue = await handle(request);
-    res.statusCode = responseValue.status;
-    responseValue.headers.forEach((value, key) => res.setHeader(key, value));
-    res.end(Buffer.from(await responseValue.arrayBuffer()));
+    await sendVercelResponse(res, responseValue);
   } catch (error) {
-    console.error("[UNVI API] " + "public-gallery" + " failed:", error);
-    res.statusCode = 500;
-    res.setHeader("content-type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: "The server is temporarily unavailable. Please try again." }));
+    sendVercelError(res, "public-gallery", error, "The server is temporarily unavailable. Please try again.");
   }
 }

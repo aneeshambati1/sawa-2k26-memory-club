@@ -1,4 +1,5 @@
 import { createClient } from "./_lib/supabase-compat.js";
+import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -59,18 +60,6 @@ async function signStoredRows(supabase: any, rows: any[], expiresIn = 900) {
 const CODE_RE = /^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/;
 const TOKEN_RE = /^(?:unvi|sawa)_mt_[A-Za-z0-9_-]{32}$/;
 
-const photoExt: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-};
-
-const videoExt: Record<string, string> = {
-  "video/mp4": "mp4",
-  "video/webm": "webm",
-  "video/quicktime": "mov",
-};
-
 type Settings = {
   max_photo_bytes: number;
   max_video_bytes: number;
@@ -96,10 +85,6 @@ function response(body: Record<string, unknown>, status = 200) {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
-}
-
-function mb(bytes: number): string {
-  return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -129,6 +114,18 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
   return data || null;
 }
 
+// Publication is automatic only when the participant has opted into the exact
+// destination used by the public gallery. Missing consent keeps the object private.
+function autoApproveForConsent(purpose: string, participant: any): boolean {
+  if (purpose === "portrait" || purpose === "staff_portrait") {
+    return participant?.consent_common_gallery === true;
+  }
+  if (purpose === "gallery_photo" || purpose === "gallery_video") {
+    return participant?.consent_gallery === true || participant?.consent_common_gallery === true;
+  }
+  return false;
+}
+
 // deno-lint-ignore no-explicit-any
 async function loadSettings(supabase: any): Promise<Settings> {
   const { data } = await supabase
@@ -140,7 +137,7 @@ async function loadSettings(supabase: any): Promise<Settings> {
   return {
     max_photo_bytes: Number(data.max_photo_bytes) || defaultSettings.max_photo_bytes,
     max_video_bytes: Number(data.max_video_bytes) || defaultSettings.max_video_bytes,
-    max_files_per_batch: Number(data.max_files_per_batch) || defaultSettings.max_files_per_batch,
+    max_files_per_batch: Math.min(5, Math.max(1, Number(data.max_files_per_batch) || defaultSettings.max_files_per_batch)),
     max_video_seconds: Number(data.max_video_seconds) || defaultSettings.max_video_seconds,
     participant_quota_bytes: Number(data.participant_quota_bytes) || defaultSettings.participant_quota_bytes,
     allowed_photo_types: Array.isArray(data.allowed_photo_types) && data.allowed_photo_types.length
@@ -177,7 +174,7 @@ async function writeUsage(supabase: any, participantId: string, bytes: number, c
   if (error) console.error("Storage usage update failed:", error.message);
 }
 
-async function handle(request: Request) {
+export async function handle(request: Request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
 
@@ -185,9 +182,11 @@ async function handle(request: Request) {
 
   const settings = await loadSettings(supabase);
   const contentType = request.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    return response({ error: "This endpoint accepts JSON actions only. File bytes must use the signed upload flow." }, 415);
+  }
 
   /* ================= JSON ACTIONS ================= */
-  if (!contentType.includes("multipart/form-data")) {
     let body: Record<string, unknown>;
     try {
       body = await request.json();
@@ -267,6 +266,9 @@ async function handle(request: Request) {
       }
 
       const kind = intents[0].extra?.kind;
+      const autoApproved = intents.every((intent: any) => autoApproveForConsent(intent.purpose, me));
+      const moderationStatus = autoApproved ? "approved" : "pending";
+      const reviewedAt = autoApproved ? new Date().toISOString() : null;
       if (intents.some((i: any) => i.extra?.kind !== kind)) return response({ error: "This upload batch is invalid." }, 400);
       if (kind === "portrait" && intents.length !== 1) return response({ error: "Upload one portrait at a time." }, 400);
       if (kind === "gallery" && (intents.length > settings.max_files_per_batch ||
@@ -291,8 +293,8 @@ async function handle(request: Request) {
         const intent = intents[0];
         const { error: insertError } = await supabase.from("media").insert({
           id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
-          bucket: storageBucket(intent.bucket), media_type: "photo", purpose: intent.purpose,
-          moderation_status: "pending", size_bytes: intent.size_bytes,
+          bucket: storageBucket(intent.bucket), media_type: intent.media_type === "video" ? "video" : "photo", purpose: intent.purpose,
+          moderation_status: moderationStatus, reviewed_at: reviewedAt, size_bytes: intent.size_bytes,
           mime_type: intent.mime_type, caption: intent.caption, campus: me.campus, cohort: me.cohort
         });
         if (insertError) {
@@ -307,7 +309,7 @@ async function handle(request: Request) {
           const { error: insertError } = await supabase.from("media").insert({
             id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
             bucket: storageBucket(intent.bucket), media_type: intent.media_type, purpose: intent.purpose,
-            moderation_status: "pending", size_bytes: intent.size_bytes, mime_type: intent.mime_type,
+            moderation_status: moderationStatus, reviewed_at: reviewedAt, size_bytes: intent.size_bytes, mime_type: intent.mime_type,
             caption: intent.caption, campus: me.campus, cohort: me.cohort, batch_id: intent.batch_id
           });
           if (insertError) {
@@ -322,7 +324,9 @@ async function handle(request: Request) {
       return response({
         success: true, accepted: intents.length, batch_id: intents[0].batch_id || null,
         media_ids: intents.map((i: any) => i.media_id),
-        message: "Received. Every file stays private until the team approves it."
+        message: autoApproved
+          ? "Uploaded and published automatically wherever your sharing permissions allow."
+          : "Saved privately. Turn on the matching gallery permission in My Memories to share it publicly."
       }, 201);
     }
 
@@ -423,255 +427,16 @@ async function handle(request: Request) {
     }
 
     return response({ error: "Unknown action." }, 400);
-  }
-
-  /* ================= MULTIPART UPLOAD ================= */
-  const ipHash = await sha256Hex(clientIp(request));
-  const { data: allowed, error: rateError } = await supabase.rpc("allow_action_attempt", {
-    p_rate_key: `upload:${ipHash}`,
-    p_max: 200,
-  });
-  if (rateError) {
-    console.error("Rate-limit check failed:", rateError.message);
-    return response({ error: "Uploads are temporarily unavailable." }, 503);
-  }
-  if (allowed !== true) {
-    return response({ error: "Too many uploads. Please try again later." }, 429);
-  }
-
-  let form: FormData;
-  try {
-    form = await request.formData();
-  } catch {
-    return response({ error: "Invalid upload form." }, 400);
-  }
-
-  const me = await findParticipant(supabase, form.get("participant_code"), form.get("manage_token"));
-  if (!me) return response({ error: "We couldn't verify your participant code and token." }, 401);
-  if (me.status === "deleted") return response({ error: "This registration has been deleted." }, 410);
-  if (me.status === "deletion_requested") {
-    return response({ error: "A deletion request is in progress for this registration." }, 409);
-  }
-
-  const mode = String(form.get("action") || "portrait");
-  const captionRaw = form.get("caption");
-  const caption = typeof captionRaw === "string" && captionRaw.trim()
-    ? captionRaw.trim().slice(0, 200)
-    : null;
-
-  /* ---------- Portrait: one current photo per person ---------- */
-  if (mode === "portrait") {
-    const photo = form.get("photo");
-    if (!(photo instanceof File)) return response({ error: "Please attach a photo file." }, 400);
-    if (!settings.allowed_photo_types.includes(photo.type) || !photoExt[photo.type]) {
-      return response({ error: "Please choose a JPG, PNG, or WebP image." }, 400);
-    }
-    if (photo.size === 0 || photo.size > settings.max_photo_bytes) {
-      return response({ error: `Please choose an image smaller than ${mb(settings.max_photo_bytes)}.` }, 400);
-    }
-
-    const usage = await usageOf(supabase, me.id);
-    if (usage.bytes_used + photo.size > settings.participant_quota_bytes) {
-      return response({ error: "You've reached your storage limit. Remove an older upload first." }, 413);
-    }
-
-    const { data: existing } = await supabase
-      .from("media")
-      .select("id, storage_path, size_bytes, bucket")
-      .eq("participant_id", me.id)
-      .in("purpose", ["portrait", "staff_portrait"]);
-    const oldRows = existing || [];
-    if (oldRows.length > 0) {
-      const removeError = await removeStoredRows(supabase, oldRows);
-      if (removeError) return response({ error: "Could not replace the previous photo. Please try again." }, 500);
-      await supabase.from("media").delete().eq("participant_id", me.id)
-        .in("purpose", ["portrait", "staff_portrait"]);
-    }
-    const freed = oldRows.reduce((n: number, r: { size_bytes: number }) => n + Number(r.size_bytes || 0), 0);
-
-    const mediaId = crypto.randomUUID();
-    const storagePath = `portraits/${me.id}/${mediaId}.${photoExt[photo.type]}`;
-    const bytes = new Uint8Array(await photo.arrayBuffer());
-
-    const { error: uploadError } = await supabase.storage
-      .from(BUCKET)
-      .upload(storagePath, bytes, { contentType: photo.type, upsert: false });
-    if (uploadError) {
-      console.error("Storage upload failed:", uploadError.message);
-      return response({ error: "Couldn't store your photo. Please try again." }, 500);
-    }
-
-    const purpose = me.participant_type === "Student" ? "portrait" : "staff_portrait";
-    const { error: insertError } = await supabase.from("media").insert({
-      participant_id: me.id,
-      storage_path: storagePath,
-      bucket: BUCKET,
-      media_type: "photo",
-      purpose,
-      moderation_status: "pending",
-      size_bytes: photo.size,
-      mime_type: photo.type,
-      caption,
-    });
-    if (insertError) {
-      console.error("Media insert failed:", insertError.message);
-      await supabase.storage.from(BUCKET).remove([storagePath]);
-      return response({ error: "Couldn't save your photo. Please try again." }, 500);
-    }
-
-    await writeUsage(
-      supabase,
-      me.id,
-      Math.max(0, usage.bytes_used - freed) + photo.size,
-      Math.max(0, usage.file_count - oldRows.length) + 1,
-    );
-
-    return response({
-      success: true,
-      media_id: mediaId,
-      moderation_status: "pending",
-      message: "Photo received. It will appear publicly only after review.",
-    }, 201);
-  }
-
-  /* ---------- Gallery batch: up to N files, photos or videos ---------- */
-  if (mode === "gallery") {
-    const files = form.getAll("files").filter((f): f is File => f instanceof File);
-    if (files.length === 0) return response({ error: "Please attach at least one file." }, 400);
-    if (files.length > settings.max_files_per_batch) {
-      return response({ error: `You can send up to ${settings.max_files_per_batch} files at a time.` }, 400);
-    }
-
-    const usage = await usageOf(supabase, me.id);
-    const total = files.reduce((n, f) => n + f.size, 0);
-
-    for (const file of files) {
-      const isVideo = settings.allowed_video_types.includes(file.type);
-      const isPhoto = settings.allowed_photo_types.includes(file.type);
-      if (!isVideo && !isPhoto) {
-        return response({ error: `${file.name}: unsupported file type.` }, 400);
-      }
-      if (file.size === 0) {
-        return response({ error: `${file.name}: that file is empty.` }, 400);
-      }
-      if (isPhoto && file.size > settings.max_photo_bytes) {
-        return response({ error: `${file.name}: photos must be under ${mb(settings.max_photo_bytes)}.` }, 400);
-      }
-      if (isVideo && file.size > settings.max_video_bytes) {
-        return response({ error: `${file.name}: videos must be under ${mb(settings.max_video_bytes)}.` }, 400);
-      }
-    }
-
-    const batchId = crypto.randomUUID();
-    const uploadedPaths: string[] = [];
-    const results: Array<Record<string, unknown>> = [];
-    let storedBytes = 0;
-    let storedCount = 0;
-
-    for (const file of files) {
-      const isVideo = settings.allowed_video_types.includes(file.type);
-      const ext = isVideo ? videoExt[file.type] : photoExt[file.type];
-      if (!ext) {
-        results.push({ name: file.name, ok: false, error: "Unsupported file type." });
-        continue;
-      }
-      const mediaId = crypto.randomUUID();
-      const folder = isVideo ? "gallery-videos" : "gallery-photos";
-      const storagePath = `${folder}/${me.id}/${mediaId}.${ext}`;
-      const bytes = new Uint8Array(await file.arrayBuffer());
-
-      const { error: uploadError } = await supabase.storage
-        .from(BUCKET)
-        .upload(storagePath, bytes, { contentType: file.type, upsert: false });
-      if (uploadError) {
-        console.error("Batch storage upload failed:", uploadError.message);
-        results.push({ name: file.name, ok: false, error: "Couldn't store this file." });
-        continue;
-      }
-      uploadedPaths.push(storagePath);
-
-      const { error: insertError } = await supabase.from("media").insert({
-        participant_id: me.id,
-        storage_path: storagePath,
-        bucket: BUCKET,
-        media_type: isVideo ? "video" : "photo",
-        purpose: isVideo ? "gallery_video" : "gallery_photo",
-        moderation_status: "pending",
-        size_bytes: file.size,
-        mime_type: file.type,
-        batch_id: batchId,
-        caption,
-        campus: me.campus,
-        cohort: me.cohort,
-      });
-      if (insertError) {
-        console.error("Batch media insert failed:", insertError.message);
-        await supabase.storage.from(BUCKET).remove([storagePath]);
-        uploadedPaths.pop();
-        results.push({ name: file.name, ok: false, error: "Couldn't save this file." });
-        continue;
-      }
-
-      storedBytes += file.size;
-      storedCount += 1;
-      results.push({
-        name: file.name,
-        ok: true,
-        media_id: mediaId,
-        media_type: isVideo ? "video" : "photo",
-        moderation_status: "pending",
-      });
-    }
-
-    if (storedCount === 0) {
-      if (uploadedPaths.length > 0) await supabase.storage.from(BUCKET).remove(uploadedPaths);
-      return response({ error: "None of those files could be saved.", results }, 500);
-    }
-
-    await writeUsage(supabase, me.id, usage.bytes_used + storedBytes, usage.file_count + storedCount);
-
-    return response({
-      success: true,
-      batch_id: batchId,
-      accepted: storedCount,
-      results,
-      usage: {
-        bytes_used: usage.bytes_used + storedBytes,
-        file_count: usage.file_count + storedCount,
-        quota_bytes: settings.participant_quota_bytes,
-      },
-      message: "Received. Every file stays private until the team approves it.",
-    }, 201);
-  }
-
-  return response({ error: "Unknown upload mode." }, 400);
 }
-
-import { Readable } from "node:stream";
 
 export const config = { api: { bodyParser: false } };
 
 export default async function apiHandler(req: any, res: any) {
   try {
-    const headers = new Headers();
-    for (const [key, raw] of Object.entries(req.headers || {})) {
-      if (raw === undefined) continue;
-      headers.set(key, Array.isArray(raw) ? raw.join(", ") : String(raw));
-    }
-    const init: RequestInit & { duplex?: "half" } = { method: req.method || "POST", headers };
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      init.body = Readable.toWeb(req) as unknown as BodyInit;
-      init.duplex = "half";
-    }
-    const request = new Request(new URL(req.url || "/", "https://" + (req.headers.host || "localhost")), init);
+    const request = await createVercelRequest(req);
     const responseValue = await handle(request);
-    res.statusCode = responseValue.status;
-    responseValue.headers.forEach((value, key) => res.setHeader(key, value));
-    res.end(Buffer.from(await responseValue.arrayBuffer()));
+    await sendVercelResponse(res, responseValue);
   } catch (error) {
-    console.error("[UNVI API] " + "upload-photo" + " failed:", error);
-    res.statusCode = 500;
-    res.setHeader("content-type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: "The server is temporarily unavailable. Please try again." }));
+    sendVercelError(res, "upload-photo", error, "The server is temporarily unavailable. Please try again.");
   }
 }

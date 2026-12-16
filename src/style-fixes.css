@@ -271,13 +271,6 @@
 /* ------------------------------------------------------------------
    7. MOBILE — keep the rocket and actions tidy on small screens
    ------------------------------------------------------------------ */
-@media (max-width: 900px) {
-  .step-rail--horizontal .journey-rocket {
-    width: 22px;
-    height: 22px;
-  }
-}
-
 @media (max-width: 620px) {
   .media-actions {
     gap: 6px;
@@ -694,4 +687,315 @@ body.modal-open { overflow: hidden; }
   height: 1.05rem;
   margin: 0.18rem 0 0;
   accent-color: currentColor;
+}
+
+
+/* ---------- Simple registration journey ---------- */
+.step-rail--cards {
+  display: block;
+  padding: 16px 16px 11px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  isolation: isolate;
+}
+.step-rail--cards .journey-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  padding-right: 54px;
+}
+.step-rail--cards .step-item {
+  min-width: 0;
+  min-height: 48px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  box-shadow: none;
+}
+.step-rail--cards .step-item span {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  line-height: 1.25;
+}
+.step-rail--cards .step-item.is-complete {
+  background: color-mix(in srgb, var(--success) 8%, var(--surface));
+}
+.step-rail--cards .journey-flight-orbit {
+  position: absolute;
+  top: 11px;
+  right: 12px;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 1px dashed color-mix(in srgb, var(--rose-deep) 42%, var(--line));
+  border-radius: 50%;
+  color: var(--rose-deep);
+  background: color-mix(in srgb, var(--blush) 48%, var(--surface));
+  transition: border-color .2s, background .2s, box-shadow .2s;
+}
+.journey-flight-rocket {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  transform: rotate(-25deg);
+  transform-origin: center;
+}
+.journey-flight-rocket svg { display: block; width: 20px; height: 20px; }
+.step-rail--cards.is-flying .journey-flight-orbit {
+  border-style: solid;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--rose-deep) 8%, transparent);
+}
+.journey-progress {
+  height: 2px;
+  margin-top: 11px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--line);
+}
+.journey-progress span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--rose-deep) 62%, var(--accent));
+  transition: width .38s ease;
+}
+.journey-hint {
+  min-height: 15px;
+  margin: 8px 0 0;
+  color: #A38E8F;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .13em;
+  line-height: 1.5;
+}
+
+/* Dedicated memory-card cue and private recovery drawer. */
+.memory-card-open-slot {
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 8px 12px;
+  text-align: center;
+}
+.memory-card-open-link {
+  border: 0;
+  padding: 5px 10px;
+  background: transparent;
+  color: #A58F91;
+  font: 600 11px/1.5 var(--font-body);
+  letter-spacing: .06em;
+  cursor: pointer;
+  transition: color .2s, opacity .2s;
+}
+.memory-card-open-link:hover { color: var(--rose-deep); }
+.memory-card-hint {
+  min-height: 14px;
+  margin: 2px 0 0;
+  color: #B4A4A3;
+  font-size: 10px;
+  letter-spacing: .03em;
+}
+.private-pass-details {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.private-pass-details summary {
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+.private-pass-details > p {
+  margin: 9px 0;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+/* Group form: the user's own identity is shown, not re-entered. */
+.group-identity {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 0 18px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--beige) 42%, var(--surface));
+}
+.group-identity > div { min-width: 0; display: grid; gap: 4px; }
+.group-identity span {
+  color: var(--ink-soft);
+  font-size: 8.5px;
+  letter-spacing: .12em;
+  font-weight: 700;
+}
+.group-identity strong {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 13px;
+}
+.group-signin-panel { max-width: 540px; margin: 0 auto; }
+.identity-photo video,
+.recognition-photo video,
+.mem-portrait-img video,
+.review-photo video,
+.invite-thumb video,
+.memory-thumb video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.admin-nav-group {
+  min-width: 0;
+  border-top: 1px solid rgba(201, 164, 106, .14);
+}
+.admin-nav-group summary {
+  padding: 9px 13px 5px;
+  color: #879184;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  list-style: none;
+}
+.admin-nav-group summary::-webkit-details-marker { display: none; }
+.admin-nav-group summary::after {
+  content: "+";
+  float: right;
+  color: #AAB1A5;
+  font-size: 12px;
+}
+.admin-nav-group[open] summary::after { content: "−"; }
+.admin-nav-group-items { display: grid; gap: 2px; padding: 2px 0 7px; }
+.admin-nav-primary { margin-bottom: 7px; }
+.admin-more-counts {
+  margin: 16px 0 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.admin-more-counts summary {
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.admin-more-counts .stat-grid { margin-top: 14px; }
+@media (max-width: 760px) {
+  .step-rail--cards { padding: 13px 12px 10px; }
+  .step-rail--cards .journey-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .step-rail--cards .step-item { min-height: 43px; }
+  .group-identity { grid-template-columns: 1fr; }
+  .admin-nav { flex-wrap: wrap; overflow: visible; }
+  .admin-nav-group { flex: 1 1 130px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .journey-flight-rocket, .journey-progress span { transition: none; }
+}
+
+
+/* Gallery collections are visible first; optional filters stay secondary. */
+.gallery-collection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -12px 0 20px;
+}
+.gallery-primary-tabs {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.gallery-primary-tabs::-webkit-scrollbar { display: none; }
+.gallery-tab-button {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background .2s, border-color .2s, color .2s, transform .2s;
+}
+.gallery-tab-button:hover { transform: translateY(-1px); border-color: var(--rose); color: var(--ink); }
+.gallery-tab-button.is-active {
+  border-color: color-mix(in srgb, var(--rose-deep) 38%, var(--line));
+  background: color-mix(in srgb, var(--blush) 78%, var(--surface));
+  color: var(--rose-deep);
+}
+.gallery-more-collections { position: relative; flex: 0 0 auto; }
+.gallery-more-collections > summary {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+.gallery-more-collections > summary::-webkit-details-marker { display: none; }
+.gallery-more-collections > summary::after { content: "⌄"; margin-left: 8px; color: var(--rose-deep); }
+.gallery-more-collections[open] > summary::after { content: "⌃"; }
+.gallery-extra-tabs {
+  position: absolute;
+  z-index: 25;
+  top: calc(100% + 8px);
+  right: 0;
+  display: grid;
+  min-width: 178px;
+  gap: 5px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 14px 36px rgba(45, 36, 31, .13);
+}
+.gallery-extra-tabs .gallery-tab-button {
+  width: 100%;
+  text-align: left;
+  border-radius: 9px;
+}
+@media (max-width: 520px) {
+  .gallery-collection-bar { align-items: flex-start; flex-direction: column; gap: 8px; margin-top: -8px; }
+  .gallery-primary-tabs { width: 100%; }
+  .gallery-tab-button { min-height: 36px; padding: 0 11px; font-size: 10.5px; }
+  .gallery-more-collections { align-self: flex-start; }
+  .gallery-extra-tabs { left: 0; right: auto; }
+}
+
+
+/* The step rail belongs above both forms, not in a narrow side column. */
+.form-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  max-width: 990px;
+  margin: 0 auto;
+}
+.step-rail--cards {
+  position: relative;
+  top: auto;
+  width: 100%;
+  max-width: none;
 }

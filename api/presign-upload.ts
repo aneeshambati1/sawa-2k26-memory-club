@@ -1,4 +1,5 @@
 import { createClient } from "./_lib/supabase-compat.js";
+import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 import { randomUUID, createHash } from "node:crypto";
 
 const corsHeaders = {
@@ -33,14 +34,14 @@ async function loadSettings(db) {
   return {
     max_photo_bytes: Number(data?.max_photo_bytes || 52428800),
     max_video_bytes: Number(data?.max_video_bytes || 209715200),
-    max_files_per_batch: Number(data?.max_files_per_batch || 5),
+    max_files_per_batch: Math.min(5, Math.max(1, Number(data?.max_files_per_batch || 5))),
     max_video_seconds: Number(data?.max_video_seconds || 180),
     participant_quota_bytes: Number(data?.participant_quota_bytes || 1073741824),
     allowed_photo_types: Array.isArray(data?.allowed_photo_types) ? data.allowed_photo_types : Object.keys(photoExt),
     allowed_video_types: Array.isArray(data?.allowed_video_types) ? data.allowed_video_types : Object.keys(videoExt),
   };
 }
-async function handle(request) {
+export async function handle(request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
   let body;
@@ -64,7 +65,7 @@ async function handle(request) {
   let adminRole = null;
   let authUser = null;
   if (kind === "admin") {
-    const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+    const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     if (!token) return response({ error: "Sign in required." }, 401);
     const auth = await db.auth.getUser(token);
     if (auth.error || !auth.data?.user) return response({ error: "Your session has expired. Please sign in again." }, 401);
@@ -93,18 +94,14 @@ async function handle(request) {
   }
 
   let purpose = "";
-  let mediaType = "";
   if (kind === "portrait") {
     purpose = participant.participant_type === "Student" ? "portrait" : "staff_portrait";
-    mediaType = "photo";
   } else if (kind === "group") {
     purpose = "group";
-    mediaType = "photo";
   } else if (kind === "admin") {
     purpose = String(body.purpose || "");
     if (!["fest_photo", "fest_video", "staff_team"].includes(purpose)) return response({ error: "Unknown media purpose." }, 400);
     if (adminRole === "staff_coordinator" && purpose !== "staff_team") return response({ error: "Staff coordinators can only upload staff team media." }, 403);
-    mediaType = purpose === "fest_video" ? "video" : "photo";
   }
 
   if (kind === "admin") {
@@ -153,7 +150,6 @@ async function handle(request) {
     const maxBytes = isVideo ? settings.max_video_bytes : settings.max_photo_bytes;
     if (!allowed.includes(type)) return response({ error: name + ": unsupported file type." }, 400);
     if (size > maxBytes) return response({ error: name + ": the file is larger than the configured limit." }, 413);
-    if (kind === "portrait" && isVideo) return response({ error: "Portrait uploads must be photos." }, 400);
     if (kind === "group" && isVideo) return response({ error: "Group photos must be images." }, 400);
     if (kind === "admin" && purpose !== "fest_video" && isVideo) return response({ error: "This media type is not allowed for the selected purpose." }, 400);
     if (kind === "admin" && purpose === "fest_video" && !isVideo) return response({ error: "Choose a video for this upload purpose." }, 400);
@@ -202,30 +198,14 @@ async function handle(request) {
   return response({ success: true, batch_id: batchId, uploads: prepared, expires_in_seconds: 600 }, 201);
 }
  
-import { Readable } from "node:stream";
-
 export const config = { api: { bodyParser: false } };
+
 export default async function apiHandler(req: any, res: any) {
   try {
-    const headers = new Headers();
-    for (const [key, raw] of Object.entries(req.headers || {})) {
-      if (raw === undefined) continue;
-      headers.set(key, Array.isArray(raw) ? raw.join(", ") : String(raw));
-    }
-    const init: RequestInit & { duplex?: "half" } = { method: req.method || "POST", headers };
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      init.body = Readable.toWeb(req) as unknown as BodyInit;
-      init.duplex = "half";
-    }
-    const request = new Request(new URL(req.url || "/", "https://" + (req.headers.host || "localhost")), init);
+    const request = await createVercelRequest(req);
     const responseValue = await handle(request);
-    res.statusCode = responseValue.status;
-    responseValue.headers.forEach((value, key) => res.setHeader(key, value));
-    res.end(Buffer.from(await responseValue.arrayBuffer()));
+    await sendVercelResponse(res, responseValue);
   } catch (error) {
-    console.error("[UNVI API] " + "presign-upload" + " failed:", error);
-    res.statusCode = 500;
-    res.setHeader("content-type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: "The server is temporarily unavailable. Please try again." }));
+    sendVercelError(res, "presign-upload", error, "The server is temporarily unavailable. Please try again.");
   }
 }

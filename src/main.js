@@ -11,6 +11,8 @@ import "./style-fixes.css";
 /* ---------- CONFIG ---------- */
 const NEON_URL = import.meta.env.VITE_NEON_URL || "";
 const API_BASE = "/api";
+// Private Neon storage was verified with a live signed upload on this Preview branch.
+const MEDIA_UPLOADS_PAUSED = false;
 const configured = Boolean(NEON_URL);
 const sb = configured ? createClient(NEON_URL) : null;
 
@@ -35,7 +37,7 @@ const STUDENT_SECTIONS = [
   { id: "sec-you", label: "Your details" },
   { id: "sec-batch", label: "Your campus & batch" },
   { id: "sec-social", label: "Optional details" },
-  { id: "sec-photo", label: "Your photo" },
+  { id: "sec-photo", label: "Your photo or video" },
   { id: "sec-consent", label: "Permissions" },
   { id: "sec-review", label: "Review" }
 ];
@@ -43,7 +45,7 @@ const FACULTY_SECTIONS = [
   { id: "sec-campus", label: "Your campus" },
   { id: "sec-details", label: "Your details" },
   { id: "sec-details-social", label: "Optional details" },
-  { id: "sec-portrait", label: "Portrait" },
+  { id: "sec-portrait", label: "Your photo or video" },
   { id: "sec-visibility", label: "Visibility" },
   { id: "sec-review", label: "Review" }
 ];
@@ -87,21 +89,23 @@ function campusChoices(id) {
   </fieldset>`;
 }
 function journeyRail(sections) {
-  return `<nav class="step-rail step-rail--cards" data-journey aria-label="Registration steps">
-    <svg class="journey-track" aria-hidden="true" focusable="false">
-      <path class="journey-track-base" data-journey-base></path>
-      <path class="journey-track-progress" data-journey-progress></path>
-    </svg>
-    <span class="journey-rocket" data-journey-rocket aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none">
-        <path d="M3 11.4 21 3l-7.7 18-2.2-7.2L3 11.4Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-        <path d="m11.1 13.8 4.2-4.2M8.2 15.1l-2.5 2.5M9 18.1l-1.1 2.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      </svg>
-    </span>
-    ${sections.map((section, index) => `
-      <button type="button" class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" aria-controls="${section.id}" ${section.id === "sec-review" ? "disabled aria-disabled='true'" : ""}>
-        <b>0${index + 1}</b><span>${esc(section.label)}</span>
-      </button>`).join("")}
+  return `<nav class="step-rail step-rail--cards" data-journey aria-label="Registration progress">
+    <div class="journey-flight-orbit" aria-hidden="true">
+      <span class="journey-flight-rocket" data-journey-flight>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M3 11.4 21 3l-7.7 18-2.2-7.2L3 11.4Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="m11.1 13.8 4.2-4.2M8.2 15.1l-2.5 2.5M9 18.1l-1.1 2.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </span>
+    </div>
+    <div class="journey-steps" role="list" aria-label="Registration steps">
+      ${sections.map((section, index) => `
+        <div class="step-item${index === 0 ? " is-active" : ""}" data-step="${section.id}" role="listitem" aria-current="${index === 0 ? "step" : "false"}">
+          <b>0${index + 1}</b><span>${esc(section.label)}</span>
+        </div>`).join("")}
+    </div>
+    <div class="journey-progress" aria-hidden="true"><span data-journey-progress-bar></span></div>
+    <p class="journey-hint" data-journey-hint aria-live="polite">START HERE · ${esc(sections[0]?.label || "Your details")}</p>
   </nav>`;
 }
 
@@ -109,37 +113,54 @@ function updateJourneyRail(root, step) {
   const rail = root.querySelector("[data-journey]");
   if (!rail) return;
   const items = [...rail.querySelectorAll(".step-item")];
-  const base = rail.querySelector("[data-journey-base]");
-  const progress = rail.querySelector("[data-journey-progress]");
-  const rocket = rail.querySelector("[data-journey-rocket]");
-  if (!base || !progress || !rocket || !items.length) return;
-
-  const bounds = rail.getBoundingClientRect();
-  const points = items.map((item) => {
-    const r = item.getBoundingClientRect();
-    return { x: r.left - bounds.left + r.width / 2, y: r.top - bounds.top + r.height / 2 };
+  if (!items.length) return;
+  const activeStep = Math.max(0, Math.min(Number(step) || 0, items.length - 1));
+  items.forEach((item, index) => {
+    item.classList.toggle("is-active", index === activeStep);
+    item.classList.toggle("is-complete", index < activeStep);
+    if (index === activeStep) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
   });
-  let d = `M ${points[0].x} ${points[0].y}`;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1], b = points[i];
-    const dx = b.x - a.x, dy = b.y - a.y;
-    d += ` C ${a.x + dx * .48} ${a.y + dy * .08}, ${a.x + dx * .52} ${b.y - dy * .08}, ${b.x} ${b.y}`;
+  const progress = rail.querySelector("[data-journey-progress-bar]");
+  if (progress) progress.style.width = (items.length > 1 ? activeStep / (items.length - 1) : 1) * 100 + "%";
+  const hint = rail.querySelector("[data-journey-hint]");
+  if (hint) {
+    const next = items[activeStep + 1]?.querySelector("span")?.textContent;
+    hint.textContent = next ? "NEXT UP · " + next : "READY · REVIEW YOUR DETAILS";
   }
-  base.setAttribute("d", d);
-  progress.setAttribute("d", d);
+  rail.setAttribute("aria-label", "Step " + (activeStep + 1) + " of " + items.length);
+}
 
-  const length = base.getTotalLength();
-  const fraction = items.length > 1 ? Math.max(0, Math.min(1, step / (items.length - 1))) : 0;
-  const distance = length * fraction;
-  const point = base.getPointAtLength(distance);
-  const before = base.getPointAtLength(Math.max(0, distance - 3));
-  const angle = Math.atan2(point.y - before.y, point.x - before.x) * 180 / Math.PI;
-  progress.style.strokeDasharray = String(length);
-  progress.style.strokeDashoffset = String(length - distance);
-  const active = items[Math.max(0, Math.min(step, items.length - 1))].getBoundingClientRect();
-  rocket.style.left = `${active.right - bounds.left - 16}px`;
-  rocket.style.top = `${active.top - bounds.top + 16}px`;
-  rocket.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
+async function animateJourneyStep(root, sections, from, to, commit) {
+  const rail = root.querySelector("[data-journey]");
+  const outgoing = root.querySelector("#" + sections[from]);
+  const incoming = root.querySelector("#" + sections[to]);
+  if (reduced() || !rail || !outgoing || !incoming) {
+    commit();
+    updateJourneyRail(root, to);
+    return;
+  }
+  rail.classList.add("is-flying");
+  const flight = rail.querySelector("[data-journey-flight]");
+  const flightAnimation = flight?.animate([
+    { transform: "translate(0,0) rotate(-35deg) scale(.9)", opacity: .5 },
+    { transform: "translate(-23px,16px) rotate(35deg) scale(1.08)", opacity: 1, offset: .46 },
+    { transform: "translate(13px,-12px) rotate(8deg) scale(1)", opacity: .7 }
+  ], { duration: 430, easing: "cubic-bezier(.2,.75,.25,1)" });
+  outgoing.animate(
+    [{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(-7px)" }],
+    { duration: 150, easing: "ease-in", fill: "forwards" }
+  );
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  commit();
+  incoming.animate(
+    [{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "translateY(0)" }],
+    { duration: 250, easing: "cubic-bezier(.2,.7,.2,1)" }
+  );
+  if (flightAnimation) { try { await flightAnimation.finished; } catch { /* interrupted */ } }
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  rail.classList.remove("is-flying");
+  updateJourneyRail(root, to);
 }
 
 function fmtDate(iso) {
@@ -231,7 +252,7 @@ function showRegistrationResult(root, registration) {
       </div>
       <div class="registration-code-panel">
         <div><span class="pass-label">YOUR PARTICIPANT ID</span><strong class="registration-code">${esc(code)}</strong></div>
-        <button type="button" class="btn btn--soft" data-copy-registration-code>Copy code</button>
+        <button type="button" class="btn btn--soft" data-copy-registration-code>Copy ID</button>
       </div>
       <div class="registration-certificate-preview">
         <img src="${image}" alt="${demo ? "Demo preview " : ""}${esc(participantType === "Staff" ? "certificate of appreciation" : "certificate of participation")} for ${esc(name)}" />
@@ -409,14 +430,13 @@ const api = {
 
   manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
   staffWall: (payload) => invoke("staff-wall", payload),
-  createGroup: async ({ code, token, files, caption, codes, photoPeople }) => {
+  createGroup: async ({ code, token, files, codes }) => {
     const saved = [];
     const failures = [];
     for (const file of files) {
       try {
         const prepared = await presignAndUpload("group", [file], {
-          participant_code: code, manage_token: token, caption: caption || "",
-          codes: codes || [], photo_people: photoPeople || []
+          participant_code: code, manage_token: token, codes: codes || []
         });
         const result = await invoke("group-photos", {
           action: "confirm_create", participant_code: code, manage_token: token,
@@ -544,7 +564,6 @@ function wireImages(scope) {
 }
 
 /* ---------- STEP CARDS ---------- */
-function animateRocket() {}
 /* ---------- ART ---------- */
 const ART = {
   polaroid: `<svg viewBox="0 0 80 92" class="keepsake-art" aria-hidden="true"><rect x="6" y="10" width="68" height="78" rx="6" fill="#FFFDF7" stroke="rgba(67,56,47,.16)"/><rect x="14" y="18" width="52" height="50" rx="3" fill="#F2CDD3"/><circle cx="34" cy="38" r="8" fill="#C4838F" opacity=".55"/><path d="M14 60 L30 48 L44 58 L56 46 L66 54 L66 68 L14 68 Z" fill="#E9DCC8"/><rect x="26" y="2" width="28" height="10" rx="2" fill="#F5EBDD" transform="rotate(-4 40 7)"/></svg>`,
@@ -733,12 +752,14 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
     <div class="envelope-body"><div class="envelope-inner">
       <div class="envelope-empty" data-p="empty">
         ${formal ? ART.portrait : ART.sleeve}
-        <p class="envelope-title">${formal ? "Add a portrait for the staff gallery" : (multiple ? "Slip photos into your memory sleeve" : "Slip a photo into your memory sleeve")}</p>
-        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 files per batch · send as many batches as you like · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : "JPG, PNG or WebP · up to 50 MB · optional"}</p>
-        <div class="envelope-actions">
-          <button type="button" class="btn btn--soft" data-act="device">${multiple ? "Choose photos" : "Choose from device"}</button>
-          ${!multiple ? `<button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>` : ""}
-        </div>
+        <p class="envelope-title">${formal ? (allowVideo ? "Add a portrait or short video" : "Add a portrait for the staff gallery") : (multiple ? (allowVideo ? "Add photos and videos to your memory sleeve" : "Slip photos into your memory sleeve") : (allowVideo ? "Slip a photo or short video into your memory sleeve" : "Slip a photo into your memory sleeve"))}</p>
+        <p class="envelope-hint">${multiple ? (allowVideo ? "Up to 5 files per batch · repeat batches are welcome · JPG, PNG, WebP, MP4, WebM, MOV" : "Up to 5 group photos · JPG, PNG or WebP · up to 50 MB each") : (allowVideo ? "Photos up to 50 MB · videos up to 200 MB (MP4, WebM, MOV) · optional" : "JPG, PNG or WebP · up to 50 MB · optional")}</p>
+        ${MEDIA_UPLOADS_PAUSED
+          ? `<p class="envelope-hint upload-paused-note" role="status">Photo and video uploads are temporarily paused while private storage is restored. You can still finish registration and receive your participant ID and memory card. Keep your ID so media can be added later in My Memories.</p>`
+          : `<div class="envelope-actions">
+              <button type="button" class="btn btn--soft" data-act="device">${multiple ? (allowVideo ? "Choose files" : "Choose photos") : (allowVideo ? "Choose photo or video" : "Choose from device")}</button>
+              ${!multiple ? `<button type="button" class="btn btn--ghost" data-act="camera">Use camera</button>` : ""}
+            </div>`}
       </div>
       <div class="envelope-preview" data-p="preview" hidden>
         <div class="envelope-frame">
@@ -870,20 +891,24 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
 }
 
 /* ---------- IDENTITY CARD ---------- */
-function createIdentityCard({ title, message, name, campus, batch, code, photoUrl }) {
+function createIdentityCard({ title, message, name, campus, batch, photoUrl, mediaType }) {
   const card = document.createElement("article");
   card.className = "identity-card";
   card.setAttribute("aria-label", "Your memory identity card");
   const place = [campus, batch].filter(Boolean).map(esc).join(" · ");
+  const media = photoUrl
+    ? (mediaType === "video"
+      ? `<video src="${esc(photoUrl)}" controls playsinline muted preload="metadata" aria-label="Your memory video"></video>`
+      : `<img src="${esc(photoUrl)}" alt="Your memory portrait" />`)
+    : ART.star;
   card.innerHTML = `
     <div class="identity-foil" aria-hidden="true"></div>
     <header class="identity-head"><span>THE MEMORY CLUB</span><span>UNVI 2K26</span></header>
-    <div class="identity-photo">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" />` : ART.star}</div>
+    <div class="identity-photo">${media}</div>
     <p class="identity-title">${esc(title || "THE MEMORY MAKER")}</p>
     <h2 class="identity-name">${esc(name || "You")}</h2>
     <p class="identity-message">${esc(message || "You turned random moments into core memories.")}</p>
-    <footer class="identity-foot"><span>${place}</span><span class="identity-code">${esc(code || "")}</span></footer>`;
-
+    <footer class="identity-foot"><span>${place}</span><span>YOUR MEMORY</span></footer>`;
   if (!reduced() && matchMedia("(pointer: fine)").matches) {
     let frame = null;
     card.addEventListener("pointermove", (e) => {
@@ -905,14 +930,19 @@ function createIdentityCard({ title, message, name, campus, batch, code, photoUr
 }
 
 /* ---------- RECOGNITION CERTIFICATE ---------- */
-function createRecognition({ name, role, department, campus, code, photoUrl }) {
+function createRecognition({ name, role, department, campus, code, photoUrl, mediaType }) {
   const el = document.createElement("article");
   el.className = "recognition";
   el.setAttribute("aria-label", "Certificate of recognition");
+  const media = photoUrl
+    ? (mediaType === "video"
+      ? `<video src="${esc(photoUrl)}" controls playsinline muted preload="metadata" aria-label="Staff memory video"></video>`
+      : `<img src="${esc(photoUrl)}" alt="Portrait" />`)
+    : ART.portrait;
   el.innerHTML = `
     <div class="recognition-foil" aria-hidden="true"></div>
     ${ART.crestSmall}
-    <div class="recognition-photo">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" />` : ART.portrait}</div>
+    <div class="recognition-photo">${media}</div>
     <p class="recognition-eyebrow">IN RECOGNITION OF</p>
     <h2 class="recognition-name">${esc(name)}</h2>
     <p class="recognition-role">${esc([role, department].filter(Boolean).join(" · "))}</p>
@@ -994,16 +1024,18 @@ function passPanelHTML({ code, heading, blurb }) {
       <div><span class="pass-label">PARTICIPANT ID · SHAREABLE</span><span class="pass-value">${esc(code)}</span></div>
       <div class="pass-actions"><button type="button" class="link-btn" data-copy="code">Copy ID</button></div>
     </div>
-    <div class="pass-row">
-      <div style="min-width:0;flex:1"><span class="pass-label">SECRET TOKEN · PRIVATE</span>
-      <span class="pass-value pass-value--token" data-token-text data-shown="false">••••••••••••••••••••••••••••</span></div>
-      <div class="pass-actions">
-        <button type="button" class="link-btn" data-reveal-token>Reveal</button>
-        <button type="button" class="link-btn" data-copy="token">Copy</button>
+    <details class="private-pass-details">
+      <summary>Need to open your memory on another device?</summary>
+      <p>Download a private backup for account recovery. Keep it to yourself; your participant ID is the only part friends need.</p>
+      <div class="pass-row">
+        <div style="min-width:0;flex:1"><span class="pass-label">PRIVATE ACCESS KEY</span>
+          <span class="pass-value pass-value--token" data-token-text data-shown="false">••••••••••••••••••••••••••••</span>
+        </div>
+        <div class="pass-actions"><button type="button" class="link-btn" data-reveal-token>Show</button></div>
       </div>
-    </div>
-    <div class="pass-actions" style="margin-top:6px"><button type="button" class="btn btn--soft" data-download-pass>Download my pass</button></div>
-    <p class="pass-warning">Save the pass now. The secret token lives only in this browser tab and is never emailed to you. Close the tab without saving it and you'll need the fest team to restore access.</p>
+      <div class="pass-actions"><button type="button" class="btn btn--soft" data-download-pass>Download private backup</button></div>
+    </details>
+    <p class="pass-warning">Your memory stays open on this device. Save the private backup only when you may need to restore access elsewhere.</p>
   </section>`;
 }
 
@@ -1141,19 +1173,7 @@ function formHelpers(root) {
   return { formError, clearErrors, fieldError, focusFirst, syncSwitches, busy };
 }
 
-function railObserver(root, sections) {
-  const stepEls = new Map(Array.from(root.querySelectorAll("[data-step]")).map((e) => [e.dataset.step, e]));
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach((en) => {
-      if (!en.isIntersecting) return;
-      stepEls.forEach((e) => e.classList.remove("is-active"));
-      stepEls.get(en.target.id)?.classList.add("is-active");
-    });
-  }, { rootMargin: "-25% 0px -60% 0px", threshold: 0 });
-  sections.forEach((s) => { const el = root.querySelector(`#${s.id}`); if (el) io.observe(el); });
-  stepEls.get(sections[0]?.id)?.classList.add("is-active");
-  return io;
-}
+
 
 /* ---------- PAGE: WELCOME ---------- */
 function renderWelcome(root) {
@@ -1203,6 +1223,54 @@ function renderWelcome(root) {
   initParallax(root);
 
 
+}
+
+function validateRegistrationStep(root, form, helpers, step, audience) {
+  const data = new FormData(form);
+  const value = (name) => String(data.get(name) || "").trim();
+  const errors = [];
+  const add = (field, message) => errors.push([field, message]);
+  const instagram = value("instagram").replace(/^@/, "");
+
+  if (audience === "student") {
+    if (step === 0) {
+      if (!value("name")) add("name", "Please tell us your name.");
+      if (!CAMPUSES.includes(value("campus"))) add("campus", "Please choose your campus.");
+    } else if (step === 1) {
+      const level = value("level");
+      const stream = value("stream");
+      const cohort = value("cohort");
+      if (!level) add("level", "Choose Junior, Senior or Long Term.");
+      else if (!stream) add("stream", "Choose MPC or BiPC.");
+      else if (!(COHORTS[level]?.[stream] || []).includes(cohort)) add("cohort", "Choose the batch that matches your category and stream.");
+    } else if (step === 2 && instagram && !/^[A-Za-z0-9._]+$/.test(instagram)) {
+      add("instagram", "Use only letters, numbers, dots and underscores.");
+    }
+  } else {
+    if (step === 0 && !CAMPUSES.includes(value("campus"))) {
+      add("campus", "Please select your campus.");
+    } else if (step === 1) {
+      if (!value("name")) add("name", "Please enter your name.");
+      if (!STAFF_ROLES.includes(value("role"))) add("role", "Please select your role.");
+    } else if (step === 2 && instagram && !/^[A-Za-z0-9._]+$/.test(instagram)) {
+      add("instagram", "Use only letters, numbers, dots and underscores.");
+    }
+  }
+
+  if (step === 4) {
+    if (!value("consent_participation")) add("consent_participation", "Please accept the participation agreement to register.");
+    if (data.get("consent_social") === "on" && !instagram) add("instagram", "Social attribution needs your Instagram username.");
+  }
+
+  if (errors.length) {
+    helpers.clearErrors();
+    errors.forEach(([field, message]) => helpers.fieldError(field, message));
+    helpers.focusFirst(errors[0][0]);
+    return false;
+  }
+
+  helpers.clearErrors();
+  return true;
 }
 
 /* ---------- PAGE: STUDENT REGISTER ---------- */
@@ -1275,8 +1343,8 @@ function renderStudentRegister(root) {
           </div>
         </section>
         <section class="form-section" id="sec-photo" hidden>
-          <div class="section-head"><span class="section-num">04</span><h2 class="section-title">Your photo</h2></div>
-          <p class="section-hint">Optional, but it's the part people remember. Photos stay private until the team reviews them.</p>
+          <div class="section-head"><span class="section-num">04</span><h2 class="section-title">Your photo or short video</h2></div>
+          <p class="section-hint">Optional. Add a photo or short video. It stays private unless you enable the matching gallery-sharing permission.</p>
           <div id="pickerSlot"></div>
           <div class="pass-actions" style="margin-top:20px">
             <button type="button" class="btn btn--ghost" id="backBtn4">← Back</button>
@@ -1289,12 +1357,12 @@ function renderStudentRegister(root) {
           <div class="consent-list">
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_gallery" /><span class="switch-track"></span></span>
-              <span class="consent-copy"><strong>Use my photo in fest galleries</strong><p>The team may include my approved photo in campus, batch and fest collections.</p></span>
+              <span class="consent-copy"><strong>Use my photo in fest galleries</strong><p>With this permission, my photos and videos can appear automatically in campus, batch and fest collections.</p></span>
             </label>
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_common_gallery" id="f-common" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Show me in the Common Gallery</strong>
-              <p>Students from all four campuses may see my approved photo, name, campus and batch. Instagram is optional and appears only if I separately allow social attribution.</p>
+              <p>Students from all four campuses may see my photo, name, campus and batch. Instagram is optional and appears only if I separately allow social attribution.</p>
               <p class="consent-note" id="commonNote">Your name, campus and batch can appear without Instagram.</p></span>
             </label>
             <label class="consent-item">
@@ -1356,7 +1424,7 @@ function renderStudentRegister(root) {
   const socialSwitch = root.querySelector("#f-social");
   const socialNote = root.querySelector("#socialNote");
 
-  const picker = createPhotoPicker();
+  const picker = createPhotoPicker({ allowVideo: true });
   const syncPhotoCredit = () => {
     const handle = igInput.value.trim().replace(/^@/, "");
     const name = root.querySelector("#f-name").value.trim();
@@ -1369,21 +1437,20 @@ function renderStudentRegister(root) {
 
   const sections = ["sec-you", "sec-batch", "sec-social", "sec-photo", "sec-consent", "sec-review"];
   
-  function showStep(step) {
-    sections.forEach((id, i) => {
-      root.querySelector(`#${id}`).hidden = i !== step;
-    });
-    currentStep = step;
+  let transitionBusy = false;
 
-    const rail = root.querySelector(".step-rail");
-    if (rail) {
-      rail.querySelectorAll(".step-item").forEach((item, index) => {
-        item.classList.toggle("is-active", index === step);
-        item.classList.toggle("is-complete", index < step);
+  function showStep(step) {
+    if (transitionBusy || step === currentStep || step < 0 || step >= sections.length) return;
+    if (step > currentStep && !validateRegistrationStep(root, form, h, currentStep, "student")) return;
+    transitionBusy = true;
+    const previousStep = currentStep;
+    animateJourneyStep(root, sections, previousStep, step, () => {
+      sections.forEach((id, index) => {
+        root.querySelector("#" + id).hidden = index !== step;
       });
-      requestAnimationFrame(() => updateJourneyRail(root, step));
-    }
-    if (step === 5) buildReview();
+      currentStep = step;
+      if (step === 5) buildReview();
+    }).finally(() => { transitionBusy = false; });
   }
 
   function buildReview() {
@@ -1541,7 +1608,7 @@ function renderStudentRegister(root) {
       picker.setBusy(true);
       h.busy(submitBtn, submitLabel, true, "Slipping your photo in…", "Make this memory official");
       try { await api.uploadPortrait({ code: result.participant_code, token: result.manage_token, file }); }
-      catch (err) { toast(`Your registration is saved, but the photo didn't upload: ${err.message} Add it later from My Memories.`, "error", 8000); }
+      catch (err) { toast(`Your registration is saved, but the photo or video didn't upload: ${err.message} Add it later from My Memories.`, "error", 8000); }
       picker.setBusy(false);
     }
     picker.destroy();
@@ -1583,7 +1650,7 @@ function renderStudentSuccess(root) {
     try { data = await api.manage({ ...session, action: "lookup" }); }
     catch (err) {
       if (!alive || !root.isConnected) return;
-      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't open your pouch</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Enter my pass manually</a></div></div>`;
+      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't open your pouch</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Open My Memories</a></div></div>`;
       return;
     }
     if (!alive || !root.isConnected) return;
@@ -1591,14 +1658,14 @@ function renderStudentSuccess(root) {
     const profile = data.profile;
     const portrait = data.portrait;
     const statusHTML = !portrait
-      ? "<strong>No photo yet.</strong> Add one any time from My Memories."
+      ? "<strong>No photo or video yet.</strong> Add one any time from My Memories."
       : portrait.moderation_status === "pending"
-        ? "<strong>Your photo is in review.</strong> The team checks every photo before it appears anywhere. You'll show up automatically once it's approved."
+        ? "<strong>Your photo is saved privately.</strong> Turn on Common Gallery sharing in My Memories to let it appear publicly. Nothing is shared without that permission."
         : portrait.moderation_status === "approved"
           ? (profile.consents?.common_gallery
-            ? "<strong>Your photo is approved and live</strong> in the Common Gallery, with your Instagram link."
-            : "<strong>Your photo is approved.</strong> You haven't opted into the Common Gallery, so it stays private to you.")
-          : `<strong>Your photo wasn't approved.</strong> ${esc(portrait.rejection_reason || "Please try a different photo from My Memories.")}`;
+            ? "<strong>Your media is approved and live</strong> in the Common Gallery."
+            : "<strong>Your media is approved.</strong> You haven't opted into the Common Gallery, so it stays private to you.")
+          : `<strong>Your photo or video wasn't approved.</strong> ${esc(portrait.rejection_reason || "Please try a different file from My Memories.")}`;
 
     root.innerHTML = `
     <div class="page"><div class="success-body">
@@ -1609,33 +1676,48 @@ function renderStudentSuccess(root) {
       </div>
       <div class="card-stage" id="cardStage"></div>
       <div id="pouchSlot"></div>
-      <div class="card-toggle"><button type="button" class="link-btn" id="cardToggle" hidden>Take the card out again</button></div>
-      ${passPanelHTML({ code: profile.participant_code, heading: "Your memory pass", blurb: "Your participant ID is public — share it so friends can link you in group photos. The secret token is private: it's the only key to your photo, your permissions and your deletion request." })}
+      <div class="memory-card-open-slot"><button type="button" class="memory-card-open-link" id="cardToggle" hidden>Tap here to open your memory card</button><p class="memory-card-hint" data-memory-card-hint aria-live="polite"></p></div>
+      ${passPanelHTML({ code: profile.participant_code, heading: "Your memory pass", blurb: "Share your participant ID so friends can tag you. Keep the private backup safe only if you may need to open your memory on another device." })}
       <p class="status-note reveal">${statusHTML}</p>
       <div class="next-grid reveal">
         <a class="next-link" href="#/gallery"><strong>The Common Gallery</strong><span>See who else has joined across all four campuses.</span></a>
         <a class="next-link" href="#/groups"><strong>Group photos</strong><span>Link friends by their UNVI IDs and approve your place.</span></a>
         <a class="next-link" href="#/memories"><strong>My Memories</strong><span>Your photo, permissions and deletion controls.</span></a>
       </div>
-      <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Forget my pass on this device</button></div>
+      <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Sign out on this device</button></div>
     </div></div>`;
 
     const card = createIdentityCard({
       title: profile.identity?.title, message: profile.identity?.message,
       name: profile.name, campus: profile.campus, batch: profile.batch,
-      code: profile.participant_code, photoUrl: portrait?.photo_url || null
+      photoUrl: portrait?.photo_url || null, mediaType: portrait?.media_type || "photo"
     });
     root.querySelector("#cardStage").appendChild(card);
     const pouch = createPouch();
     root.querySelector("#pouchSlot").appendChild(pouch.element);
 
     const toggle = root.querySelector("#cardToggle");
+    const cardHint = root.querySelector("[data-memory-card-hint]");
     let stowed = false;
-    playPouch({ card, pouch, onDone: () => { if (root.isConnected) { stowed = true; toggle.hidden = false; } } });
+    playPouch({ card, pouch, onDone: () => {
+      if (root.isConnected) {
+        stowed = true;
+        toggle.hidden = false;
+        toggle.textContent = "Tap here to open your memory card";
+        cardHint.textContent = "Your card is safely tucked away.";
+      }
+    } });
     toggle.addEventListener("click", () => {
       stowed = !stowed;
-      if (stowed) { card.classList.add("is-stowed"); pouch.close(); pouch.seal(); toggle.textContent = "Take the card out again"; }
-      else { pouch.unseal(); pouch.open(); card.classList.remove("is-stowed"); toggle.textContent = "Tuck the card back in"; }
+      if (stowed) {
+        card.classList.add("is-stowed"); pouch.close(); pouch.seal();
+        toggle.textContent = "Tap here to open your memory card";
+        cardHint.textContent = "Your card is safely tucked away.";
+      } else {
+        pouch.unseal(); pouch.open(); card.classList.remove("is-stowed");
+        toggle.textContent = "Tuck your memory card away";
+        cardHint.textContent = "Your memory card is open.";
+      }
     });
 
     wirePassPanel(root, {
@@ -1676,7 +1758,7 @@ function renderFacultyRegister(root) {
     </div>
     ${configured ? "" : `<p class="banner"><strong>Server not connected.</strong> Set VITE_NEON_URL and the server-side Neon variables before submitting.</p>`}
     <div class="form-layout">
-      ${journeyRail(FACULTY_SECTIONS, "horizontal")}
+      ${journeyRail(FACULTY_SECTIONS)}
       <form class="dossier-form" id="form" novalidate>
         <input class="honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
 
@@ -1727,8 +1809,8 @@ function renderFacultyRegister(root) {
         </section>
 
         <section class="form-section" id="sec-portrait" hidden>
-          <div class="section-head"><span class="section-num">IV</span><h2 class="section-title">Portrait</h2></div>
-          <p class="section-hint">Optional. Reviewed by the team before it appears in the staff gallery.</p>
+          <div class="section-head"><span class="section-num">IV</span><h2 class="section-title">Portrait or short video</h2></div>
+          <p class="section-hint">Optional. Add a portrait or short video. It stays private unless you enable the matching public-gallery permission.</p>
           <div id="pickerSlot"></div>
           <div class="pass-actions" style="margin-top:20px">
             <button type="button" class="btn btn--ghost" id="backBtn4">← Back</button>
@@ -1748,12 +1830,12 @@ function renderFacultyRegister(root) {
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_gallery" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Use my photograph in staff and team galleries</strong>
-              <p>Approved photographs may appear in staff team collections and campus galleries.</p></span>
+              <p>With this permission, your portrait can appear automatically in staff team collections and campus galleries.</p></span>
             </label>
             <label class="consent-item">
               <span class="switch"><input type="checkbox" name="consent_common_gallery" id="s-common" /><span class="switch-track"></span></span>
               <span class="consent-copy"><strong>Include me in the public staff gallery</strong>
-              <p>Displays your approved portrait, name, role and campus. Instagram is optional and appears only if you separately allow social attribution.</p>
+              <p>Displays your portrait, name, role and campus. Instagram is optional and appears only if you separately allow social attribution.</p>
               <p class="consent-note" id="commonNote">Your portrait, name, role and campus can appear without Instagram.</p></span>
             </label>
             <label class="consent-item">
@@ -1803,7 +1885,7 @@ function renderFacultyRegister(root) {
   const socialSwitch = root.querySelector("#s-social");
   const socialNote = root.querySelector("#socialNote");
 
-  const picker = createPhotoPicker({ variant: "faculty" });
+  const picker = createPhotoPicker({ variant: "faculty", allowVideo: true });
   const syncPhotoCredit = () => {
     const handle = igInput.value.trim().replace(/^@/, "");
     const name = root.querySelector("#s-name").value.trim();
@@ -1816,21 +1898,20 @@ function renderFacultyRegister(root) {
 
   const sections = ["sec-campus", "sec-details", "sec-details-social", "sec-portrait", "sec-visibility", "sec-review"];
   
-  function showStep(step) {
-    sections.forEach((id, i) => {
-      root.querySelector(`#${id}`).hidden = i !== step;
-    });
-    currentStep = step;
+  let transitionBusy = false;
 
-    const rail = root.querySelector(".step-rail");
-    if (rail) {
-      rail.querySelectorAll(".step-item").forEach((item, index) => {
-        item.classList.toggle("is-active", index === step);
-        item.classList.toggle("is-complete", index < step);
+  function showStep(step) {
+    if (transitionBusy || step === currentStep || step < 0 || step >= sections.length) return;
+    if (step > currentStep && !validateRegistrationStep(root, form, h, currentStep, "faculty")) return;
+    transitionBusy = true;
+    const previousStep = currentStep;
+    animateJourneyStep(root, sections, previousStep, step, () => {
+      sections.forEach((id, index) => {
+        root.querySelector("#" + id).hidden = index !== step;
       });
-      requestAnimationFrame(() => updateJourneyRail(root, step));
-    }
-    if (step === 5) buildReview();
+      currentStep = step;
+      if (step === 5) buildReview();
+    }).finally(() => { transitionBusy = false; });
   }
 
   function buildReview() {
@@ -1856,7 +1937,7 @@ function renderFacultyRegister(root) {
         <p><strong>Role:</strong> ${esc(summary.role)}</p>
         ${summary.department ? `<p><strong>Department:</strong> ${esc(summary.department)}</p>` : ""}
         ${summary.instagram ? `<p><strong>Instagram:</strong> @${esc(summary.instagram)}</p>` : ""}
-        <p><strong>Portrait:</strong> ${summary.has_photo ? "Uploaded" : "None"}</p>
+        <p><strong>Photo or video:</strong> ${summary.has_photo ? "Uploaded" : "None"}</p>
         <p><strong>Participation agreement:</strong> ${summary.consent_participation ? "Accepted" : "Not accepted"}</p>
         <p><strong>Optional visibility choices:</strong></p>
         <ul style="margin:0 0 0 20px;font-size:13px;color:var(--ink-soft)">
@@ -1964,9 +2045,9 @@ function renderFacultyRegister(root) {
     const file = picker.getFile();
     if (file) {
       picker.setBusy(true);
-      h.busy(submitBtn, submitLabel, true, "Sending your portrait…", "Record my place in the club");
+      h.busy(submitBtn, submitLabel, true, "Sending your photo or video…", "Record my place in the club");
       try { await api.uploadPortrait({ code: result.participant_code, token: result.manage_token, file }); }
-      catch (err) { toast(`Your record is saved, but the portrait didn't upload: ${err.message}`, "error", 8000); }
+      catch (err) { toast(`Your record is saved, but the photo or video didn't upload: ${err.message}`, "error", 8000); }
       picker.setBusy(false);
     }
     picker.destroy();
@@ -2002,7 +2083,7 @@ function renderFacultySuccess(root) {
     try { data = await api.manage({ ...session, action: "lookup" }); }
     catch (err) {
       if (!alive || !root.isConnected) return;
-      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't load your record</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Enter my pass manually</a></div></div>`;
+      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't load your record</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Open My Memories</a></div></div>`;
       return;
     }
     if (!alive || !root.isConnected) return;
@@ -2017,25 +2098,25 @@ function renderFacultySuccess(root) {
         <p class="page-sub reveal">Students may now address notes of thanks to you on the appreciation wall. Every note is reviewed before it appears.</p>
       </div>
       <div id="certSlot"></div>
-      ${passPanelHTML({ code: p.participant_code, heading: "Your record credentials", blurb: "The participant ID identifies your record. The secret token is private — it is the only way to change your permissions, replace your portrait, or request erasure." })}
+      ${passPanelHTML({ code: p.participant_code, heading: "Your participant ID", blurb: "Your participant ID identifies your record. Keep the private backup safe in case you need to open your record on another device." })}
       <p class="status-note reveal">${portrait
         ? portrait.moderation_status === "approved"
-          ? "<strong>Your portrait is approved.</strong> It appears in the staff gallery only where you have given permission."
+          ? "<strong>Your media is approved.</strong> It appears in the staff gallery only where you have given permission."
           : portrait.moderation_status === "pending"
-            ? "<strong>Your portrait is awaiting review.</strong> Nothing is published until the team approves it."
-            : `<strong>Your portrait wasn't approved.</strong> ${esc(portrait.rejection_reason || "You may submit a different photograph from My Memories.")}`
-        : "<strong>No portrait on file.</strong> You can add one at any time from My Memories."}</p>
+            ? "<strong>Your photo is saved privately.</strong> Turn on the public staff-gallery permission in My Memories to share it."
+            : `<strong>Your photo or video wasn't approved.</strong> ${esc(portrait.rejection_reason || "You may submit a different file from My Memories.")}`
+        : "<strong>No photo or video on file.</strong> You can add one at any time from My Memories."}</p>
       <div class="next-grid reveal">
         <a class="next-link" href="#/staff-wall"><strong>Appreciation wall</strong><span>See the notes students have left for colleagues.</span></a>
         <a class="next-link" href="#/gallery"><strong>Staff gallery</strong><span>Portraits and team photographs.</span></a>
         <a class="next-link" href="#/memories"><strong>My record</strong><span>Permissions, portrait and erasure controls.</span></a>
       </div>
-      <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Forget my credentials on this device</button></div>
+      <div class="card-toggle" style="margin-top:30px"><button type="button" class="link-btn link-btn--danger" id="forget">Sign out on this device</button></div>
     </div></div>`;
 
     root.querySelector("#certSlot").appendChild(createRecognition({
       name: p.name, role: p.role, department: p.department,
-      campus: p.campus, code: p.participant_code, photoUrl: portrait?.photo_url || null
+      campus: p.campus, code: p.participant_code, photoUrl: portrait?.photo_url || null, mediaType: portrait?.media_type || "photo"
     }));
 
     wirePassPanel(root, {
@@ -2064,13 +2145,13 @@ function renderFacultySuccess(root) {
 /* ---------- PAGE: GALLERIES ---------- */
 const GALLERY_TABS = [
   { key: "common", label: "Students" },
-  { key: "gallery", label: "Community uploads" },
-  { key: "staff", label: "Faculty & Staff" },
-  { key: "campus", label: "Campus" },
-  { key: "batch", label: "Batch" },
-  { key: "fest_photos", label: "Fest Photos" },
-  { key: "fest_videos", label: "Fest Videos" },
-  { key: "staff_team", label: "Staff Teams" }
+  { key: "gallery", label: "Community" },
+  { key: "staff", label: "Faculty & staff" },
+  { key: "campus", label: "By campus" },
+  { key: "batch", label: "By batch" },
+  { key: "fest_photos", label: "Fest photos" },
+  { key: "fest_videos", label: "Fest videos" },
+  { key: "staff_team", label: "Staff teams" }
 ];
 
 function renderGallery(root) {
@@ -2085,6 +2166,10 @@ function renderGallery(root) {
   let alive = true;
   const visitorKey = `unvi_v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   const shareSession = loadSession();
+  const primaryGalleryTabs = new Set(["gallery", "common", "staff"]);
+  const renderGalleryTabButton = (item) => `<button type="button" class="gallery-tab-button${tab === item.key ? " is-active" : ""}" data-gallery-tab="${item.key}" aria-pressed="${String(tab === item.key)}">${esc(item.label)}</button>`;
+  const primaryGalleryMarkup = GALLERY_TABS.filter((item) => primaryGalleryTabs.has(item.key)).map(renderGalleryTabButton).join("");
+  const extraGalleryMarkup = GALLERY_TABS.filter((item) => !primaryGalleryTabs.has(item.key)).map(renderGalleryTabButton).join("");
 
   root.innerHTML = `
   <div class="page gallery-page">
@@ -2098,11 +2183,20 @@ function renderGallery(root) {
         <span aria-hidden="true">☷</span> Filters <span class="gallery-filter-count" id="filterCount" hidden></span>
       </button>
     </div>
+    <div class="gallery-collection-bar">
+      <nav class="gallery-primary-tabs" id="galleryCollectionNav" aria-label="Main gallery collections">
+        ${primaryGalleryMarkup}
+      </nav>
+      <details class="gallery-more-collections" id="galleryMoreCollections">
+        <summary>More collections</summary>
+        <div class="gallery-extra-tabs">${extraGalleryMarkup}</div>
+      </details>
+    </div>
     ${shareSession ? `
       <details class="panel gallery-share-card">
-        <summary><strong>Share a memory</strong><span> · Add photos or videos for review</span></summary>
-        <p class="section-hint">Up to five files per batch. Your uploads stay private until the team approves them. Common Gallery permission must be enabled in My Memories.</p>
-        <p class="section-hint">Adding a group shot? <a class="link-btn" href="#/groups">Open Group Photos to invite participants and add photo credits →</a></p>
+        <summary><strong>Registered participant upload</strong><span> · Add files for review</span></summary>
+        <p class="section-hint">This upload is linked to your participant ID. Common Gallery sharing must be enabled in My Memories, and the team approves every file before it appears.</p>
+        <p class="section-hint">Adding a group shot? <a class="link-btn" href="#/groups">Open Group Memories to tag registered friends →</a></p>
         <p><a class="link-btn" href="#/memories">Manage sharing permissions →</a></p>
         <form id="shareMemoryForm" novalidate>
           <div id="shareMemoryPicker"></div>
@@ -2123,12 +2217,12 @@ function renderGallery(root) {
     <section class="gallery-filter-panel" id="filters" hidden aria-label="Gallery filters">
       <div class="gallery-filter-grid" id="galleryFilterGrid"></div>
       <div class="gallery-filter-footer">
-        <span>Choose a collection, then narrow it by campus or student details.</span>
+        <span>Use filters to narrow the collection by campus or student details.</span>
         <button type="button" class="link-btn" id="clearFilters">Clear filters</button>
       </div>
     </section>
     <section class="gallery-wall">
-      <div class="gallery-wall-head"><div><p class="eyebrow">THE OPEN ALBUM</p><h2 id="galleryHeading">Community uploads</h2></div><p class="gallery-count" id="count"></p></div>
+      <div class="gallery-wall-head"><div><p class="eyebrow">THE OPEN ALBUM</p><h2 id="galleryHeading">Community</h2></div><p class="gallery-count" id="count"></p></div>
       <div id="grid"></div>
       <div class="load-more"><button class="btn btn--primary" id="more" hidden>Load more</button></div>
       <div id="stateSlot"></div>
@@ -2139,7 +2233,7 @@ function renderGallery(root) {
         <button type="button" class="community-upload-close" id="communityUploadClose" aria-label="Close upload form">×</button>
         <p class="eyebrow">YOUR MOMENT BELONGS HERE</p>
         <h2 id="communityUploadTitle">Add to the album <span>＋</span></h2>
-        <p class="community-upload-intro">Share photos and videos from the fest. No registration needed. Send as many batches as you like.</p>
+        <p class="community-upload-intro">Share a fest photo or video here. No registration is needed, and you can send more batches later.</p>
         <form id="communityUploadForm" novalidate>
           <div id="communityUploadPicker"></div>
           <div class="field community-upload-name">
@@ -2154,7 +2248,7 @@ function renderGallery(root) {
             <input type="checkbox" id="communityUploadConsent" required />
             <span>I have permission from everyone shown to share these files publicly in the UNVI gallery.</span>
           </label>
-          <p class="community-upload-note">Photos up to 50 MB · Videos up to 200 MB · Up to 10 files per batch. Unlimited repeat batches. Every upload is checked by the team before it appears publicly.</p>
+          <p class="community-upload-note">Photos up to 50 MB · Videos up to 200 MB · Up to 5 files per batch. Unlimited repeat batches. After you confirm you have permission to share them, uploads publish automatically.</p>
           <p class="form-error" id="communityUploadError" role="alert"></p>
           <button class="btn btn--primary community-upload-submit" type="submit" id="communityUploadSubmit">Send to the memory club ↗</button>
         </form>
@@ -2176,11 +2270,49 @@ function renderGallery(root) {
     filterToggle.classList.toggle("is-open", !filters.hidden);
   });
 
+  root.querySelector(".gallery-collection-bar")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-gallery-tab]");
+    if (!button) return;
+    const nextTab = button.dataset.galleryTab;
+    if (!GALLERY_TABS.some((item) => item.key === nextTab) || nextTab === tab) return;
+    tab = nextTab;
+    campus = "";
+    batch = "";
+    level = "";
+    stream = "";
+    heading.textContent = GALLERY_TABS.find((item) => item.key === tab)?.label || "Gallery";
+    root.querySelectorAll("[data-gallery-tab]").forEach((item) => {
+      const active = item.dataset.galleryTab === tab;
+      item.classList.toggle("is-active", active);
+      item.setAttribute("aria-pressed", String(active));
+    });
+    const moreCollections = root.querySelector("#galleryMoreCollections");
+    if (moreCollections) moreCollections.open = !primaryGalleryTabs.has(tab);
+    if (tab === "campus" || tab === "batch") {
+      filters.hidden = false;
+      filterToggle?.setAttribute("aria-expanded", "true");
+      filterToggle?.classList.add("is-open");
+    }
+    renderFilters();
+    load(true);
+  });
+
 
   const communityOverlay = root.querySelector("#communityUploadOverlay");
   const communityPicker = createPhotoPicker({ multiple: true });
   root.querySelector("#communityUploadPicker").appendChild(communityPicker.element);
   const closeCommunityUpload = () => { communityOverlay.hidden = true; document.body.classList.remove("modal-open"); };
+  if (MEDIA_UPLOADS_PAUSED) {
+    const galleryAddFab = root.querySelector("#galleryAddFab");
+    galleryAddFab.hidden = true;
+    galleryAddFab.style.display = "none";
+    galleryAddFab.setAttribute("aria-hidden", "true");
+    const notice = document.createElement("p");
+    notice.className = "banner";
+    notice.setAttribute("role", "status");
+    notice.textContent = "Gallery uploads are temporarily paused while private storage is restored. You can still browse the album.";
+    root.querySelector(".gallery-wall-head")?.after(notice);
+  }
   root.querySelector("#galleryAddFab").addEventListener("click", () => {
     communityOverlay.hidden = false;
     document.body.classList.add("modal-open");
@@ -2295,18 +2427,6 @@ function renderGallery(root) {
       filterGrid.appendChild(field);
     };
 
-    addSelect("Collection", "collectionSel",
-      GALLERY_TABS.map((item) => [item.key, item.label]), tab, null, false, (value) => {
-        tab = value;
-        campus = "";
-        batch = "";
-        level = "";
-        stream = "";
-        heading.textContent = GALLERY_TABS.find((item) => item.key === tab)?.label || "Top Gallery";
-        renderFilters();
-        load(true);
-      });
-
     addSelect("Campus", "campusSel", CAMPUSES.map((name) => [name, name]), campus,
       tab === "campus" ? "Choose a campus" : "All campuses", false, (value) => {
         campus = value;
@@ -2416,7 +2536,7 @@ function renderGallery(root) {
       countEl.textContent = visibleCount ? `${visibleCount} ${visibleCount === 1 ? "entry" : "entries"}` : "";
       if (!visibleCount && !hasMore) {
         const title = GALLERY_TABS.find((item) => item.key === tab)?.label || "Gallery";
-        stateSlot.innerHTML = `<div class="gallery-empty"><h3>No approved memories yet</h3><p>${esc(title)} will appear here as uploads are approved.</p></div>`;
+        stateSlot.innerHTML = `<div class="gallery-empty"><h3>No approved memories yet</h3><p>${esc(title)} appears automatically when the uploader has enabled the matching sharing permission. Uploads without that permission stay private.</p></div>`;
       } else if (!visibleCount && hasMore) {
         stateSlot.innerHTML = `<div class="gallery-empty"><p>Checking more approved memories… Use Load more to continue.</p></div>`;
       }
@@ -2619,7 +2739,7 @@ function renderStaffWall(root) {
       const p = people.items || [];
       const t = teams.items || [];
       if (!p.length && !t.length) {
-        staffGallery.innerHTML = `<div class="empty-state empty-state--inline"><h2>Nothing published yet</h2><p>Staff portraits and team photographs appear here once they are approved and permitted.</p></div>`;
+        staffGallery.innerHTML = `<div class="empty-state empty-state--inline"><h2>Nothing published yet</h2><p>Staff portraits and team photographs appear automatically when the matching sharing permission is enabled.</p></div>`;
         return;
       }
       staffGallery.innerHTML = `
@@ -2708,72 +2828,85 @@ function renderStaffWall(root) {
 /* ---------- PAGE: GROUP PHOTOS ---------- */
 function renderGroups(root) {
   const session = loadSession();
-  if (!session) return renderGate(root, "/groups");
+  if (!session) {
+    root.innerHTML = `
+      <div class="page">
+        <div class="page-head">
+          <p class="eyebrow reveal">GROUP MEMORIES</p>
+          <h1 class="page-title reveal">Your people, <em>your moments.</em></h1>
+          <p class="page-sub reveal">Tag the friends who made the moment with you.</p>
+        </div>
+        <section class="panel group-signin-panel">
+          <h3>Open your memory card first</h3>
+          <p>Your name and participant ID fill in automatically when your memory is open on this device. No separate password is needed here.</p>
+          <a class="btn btn--soft" href="#/memories">Open My Memories</a>
+        </section>
+      </div>`;
+    return;
+  }
 
   let alive = true;
   let codes = [];
-  const codePeople = new Map();
-  let photoPeople = [];
   let openDetail = null;
+  const codePeople = new Map();
 
   root.innerHTML = `
-  <div class="page">
-    <div class="page-head">
-      <p class="eyebrow reveal">GROUP MEMORIES</p>
-      <h1 class="page-title reveal">One photo, <em>many stories.</em></h1>
-      <p class="page-sub reveal">Add up to five group photos together. Registered friends can approve each photo; anyone else can be included as a photo credit.</p>
-    </div>
+    <div class="page">
+      <div class="page-head">
+        <p class="eyebrow reveal">GROUP MEMORIES</p>
+        <h1 class="page-title reveal">Your people, <em>your moments.</em></h1>
+        <p class="page-sub reveal">Choose a group photo and tag the friends who are in it.</p>
+      </div>
 
-    <div class="mem-grid" style="grid-template-columns:1fr;max-width:820px">
-      <section class="panel reveal" style="margin-top:0">
-        <h3>Add group photographs</h3>
-        <p>You are included automatically. Add friends using only their UNVI participant IDs — they never need to share a private pass or token with you. Friends who allow group-photo links will be shown by their name or opted-in Instagram handle.</p>
-        <div id="groupPicker"></div>
-        <div class="field" style="margin-top:18px">
-          <label class="field-label" for="g-people">Also pictured <span>(optional)</span></label>
-          <div class="field-row">
-            <input class="input" id="g-people" placeholder="Name or Instagram username" maxlength="60" />
-            <button type="button" class="btn btn--soft" id="addPhotoPerson">Add</button>
+      <div class="mem-grid group-page-layout" style="grid-template-columns:1fr;max-width:820px">
+        <section class="panel reveal group-upload-panel" style="margin-top:0">
+          <h3>Add a group photo</h3>
+          <p>Your name and ID are shown below. Add the participant IDs of the friends you want to tag.</p>
+          <p class="field-help">Group-photo permission is managed in <a class="link-btn" href="#/memories">My Memories</a>.</p>
+          <div class="group-identity" id="groupIdentity">
+            <div><span>YOUR NAME</span><strong>Loading your details…</strong></div>
+            <div><span>YOUR PARTICIPANT ID</span><strong>${esc(session.code)}</strong></div>
           </div>
-          <div class="group-people-list" id="photoPeople"></div>
-          <p class="group-credit-note">These are photo credits only. Approval requests are sent only to registered participants added by their UNVI ID.</p>
-        </div>
-        <div class="field" style="margin-top:18px" data-field="caption">
-          <label class="field-label" for="g-cap">Name this group <span>(optional)</span></label>
-          <input class="input" id="g-cap" maxlength="200" placeholder="The Chaos Crew · Bench Buddies · Room 204" />
-        </div>
-        <div class="field">
-          <label class="field-label" for="g-code">Add your friends</label>
-          <div class="chips" id="chips"></div>
-          <div class="group-code-row">
-            <input class="input" id="g-code" placeholder="Enter a friend's UNVI ID" autocapitalize="characters" />
-            <button type="button" class="group-add-friend" id="addFriendCode" aria-label="Add friend by participant ID" title="Add friend">+</button>
+          <div id="groupPicker"></div>
+          <div class="field" style="margin-top:18px">
+            <label class="field-label" for="g-code">Who do you want to tag?</label>
+            <div class="chips" id="chips"></div>
+            <div class="group-code-row">
+              <input class="input" id="g-code" placeholder="Enter your friend's participant ID" autocapitalize="characters" />
+              <button type="button" class="group-add-friend" id="addFriendCode" aria-label="Add person to tag" title="Add person">+</button>
+            </div>
+            <p class="field-help">Enter an ID and tap +. They'll receive a request to approve the tag.</p>
+            <p class="error-text" id="codeError"></p>
           </div>
-          <p class="field-help">Tap + after each ID. Their name or opted-in Instagram handle will appear below. They only need to approve the photo — never share their private pass.</p>
-          <p class="error-text" id="codeError"></p>
-        </div>
-        <p class="form-error" id="groupError" role="alert"></p>
-        <button class="btn-submit" id="createBtn"><span id="createLabel">Save this group memory</span></button>
-      </section>
+          <p class="form-error" id="groupError" role="alert"></p>
+          <button class="btn-submit" id="createBtn"><span id="createLabel">Save group photo</span></button>
+        </section>
+      </div>
 
-      <section id="invitesSection">
-        <div class="section-head" style="margin-top:40px"><span class="section-num">I</span><h2 class="section-title">Waiting for you</h2></div>
-        <p class="section-hint">Photographs someone linked you to. Approve to keep it in your collection, or decline to be removed from it.</p>
+      <section class="panel reveal" id="invitesSection" style="max-width:820px;margin:24px auto 0">
+        <div class="section-head"><span class="section-num">01</span><h2 class="section-title">Waiting for you</h2></div>
         <div id="invites"></div>
       </section>
-
-      <section id="memoriesSection">
-        <div class="section-head" style="margin-top:40px"><span class="section-num">II</span><h2 class="section-title">Your group memories</h2></div>
-        <p class="section-hint">Approved by you. Open one to see who else is in it and what they've decided.</p>
+      <section class="panel reveal" id="memoriesSection" style="max-width:820px;margin:18px auto 0">
+        <div class="section-head"><span class="section-num">02</span><h2 class="section-title">Your group memories</h2></div>
         <div id="memories"></div>
       </section>
-
       <div id="detailSlot"></div>
-    </div>
-  </div>`;
+    </div>`;
 
   const picker = createPhotoPicker({ multiple: true, allowVideo: false });
   root.querySelector("#groupPicker").appendChild(picker.element);
+  const groupIdentity = root.querySelector("#groupIdentity");
+  api.manage({ ...session, action: "lookup" }).then((data) => {
+    if (!alive || !root.isConnected || !groupIdentity) return;
+    const profile = data.profile || {};
+    groupIdentity.innerHTML = `
+      <div><span>YOUR NAME</span><strong>${esc(profile.name || "Participant")}</strong></div>
+      <div><span>YOUR PARTICIPANT ID</span><strong>${esc(profile.participant_code || session.code)}</strong></div>`;
+  }).catch(() => {
+    if (!alive || !root.isConnected || !groupIdentity) return;
+    groupIdentity.querySelector("div:first-child strong").textContent = "Your saved profile";
+  });
 
   const chipsEl = root.querySelector("#chips");
   const codeInput = root.querySelector("#g-code");
@@ -2781,49 +2914,9 @@ function renderGroups(root) {
   const groupError = root.querySelector("#groupError");
   const createBtn = root.querySelector("#createBtn");
   const createLabel = root.querySelector("#createLabel");
-  const photoPeopleEl = root.querySelector("#photoPeople");
-  const photoPersonInput = root.querySelector("#g-people");
   const invitesEl = root.querySelector("#invites");
   const memoriesEl = root.querySelector("#memories");
   const detailSlot = root.querySelector("#detailSlot");
-
-  function renderPhotoPeople() {
-    photoPeopleEl.innerHTML = photoPeople.map((person, index) =>
-      `<span class="group-person-chip">${esc(person)}<button type="button" data-remove-person="${index}" aria-label="Remove ${esc(person)}">×</button></span>`
-    ).join("");
-    const previewNames = photoPeople.slice(0, 3).join(" · ");
-    const remainder = photoPeople.length > 3 ? ` +${photoPeople.length - 3} more` : "";
-    picker.setCredit(previewNames ? `Also pictured · ${previewNames}${remainder}` : "");
-  }
-  root.querySelector("#addPhotoPerson").addEventListener("click", () => {
-    const raw = photoPersonInput.value.trim();
-    if (!raw) return;
-    const value = raw.startsWith("@") ? raw.slice(1) : raw;
-    const isHandle = /^[A-Za-z0-9._]{1,30}$/.test(value) && (raw.startsWith("@") || value.includes("_") || value.includes("."));
-    const label = isHandle ? "@" + value : value;
-    if (label.length > 60 || !/^[A-Za-z0-9@._ -]{1,60}$/.test(label)) {
-      groupError.textContent = "Use a name or Instagram username (not a full profile URL).";
-      return;
-    }
-    if (photoPeople.some((person) => person.toLowerCase() === label.toLowerCase())) {
-      groupError.textContent = "That credit is already added.";
-      return;
-    }
-    if (photoPeople.length >= 20) {
-      groupError.textContent = "You can add up to 20 photo credits.";
-      return;
-    }
-    photoPeople.push(label);
-    groupError.textContent = "";
-    photoPersonInput.value = "";
-    renderPhotoPeople();
-  });
-  photoPeopleEl.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-remove-person]");
-    if (!button) return;
-    photoPeople.splice(Number(button.dataset.removePerson), 1);
-    renderPhotoPeople();
-  });
 
   function renderChips() {
     chipsEl.innerHTML = codes.map((code) => {
@@ -2835,11 +2928,12 @@ function renderGroups(root) {
       </span>`;
     }).join("");
   }
-  chipsEl.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-remove]");
-    if (!b) return;
-    codes = codes.filter((code) => code !== b.dataset.remove);
-    codePeople.delete(b.dataset.remove);
+
+  chipsEl.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove]");
+    if (!button) return;
+    codes = codes.filter((code) => code !== button.dataset.remove);
+    codePeople.delete(button.dataset.remove);
     renderChips();
   });
 
@@ -2850,6 +2944,7 @@ function renderGroups(root) {
     if (!CODE_RE.test(code)) { codeError.textContent = "IDs look like UNVI-260001."; return false; }
     if (code === session.code) { codeError.textContent = "That's your own ID — you're already included."; return false; }
     if (codes.includes(code)) { codeError.textContent = "That ID is already added."; return false; }
+
     codes.push(code);
     codePeople.set(code, null);
     renderChips();
@@ -2870,12 +2965,10 @@ function renderGroups(root) {
   }
 
   async function addCurrentFriend() {
-    const raw = codeInput.value;
-    if (!raw.trim()) return;
     const button = root.querySelector("#addFriendCode");
     button.disabled = true;
     button.textContent = "…";
-    await addCode(raw);
+    await addCode(codeInput.value);
     codeInput.value = "";
     button.disabled = false;
     button.textContent = "+";
@@ -2883,17 +2976,16 @@ function renderGroups(root) {
   }
 
   root.querySelector("#addFriendCode").addEventListener("click", addCurrentFriend);
-  codeInput.addEventListener("keydown", async (e) => {
-    if (e.key === "Enter" || e.key === "," || e.key === " ") {
-      e.preventDefault();
+  codeInput.addEventListener("keydown", async (event) => {
+    if (event.key === "Enter" || event.key === "," || event.key === " ") {
+      event.preventDefault();
       await addCurrentFriend();
-    } else if (e.key === "Backspace" && codeInput.value === "" && codes.length) {
+    } else if (event.key === "Backspace" && codeInput.value === "" && codes.length) {
       const last = codes.pop();
       codePeople.delete(last);
       renderChips();
     }
   });
-
 
   async function loadLists() {
     invitesEl.innerHTML = `<div class="loading-state" style="margin:16px auto"><span class="spinner spinner--dark"></span><p>Checking for invitations…</p></div>`;
@@ -2905,55 +2997,54 @@ function renderGroups(root) {
       const memories = data.memories || [];
 
       invitesEl.innerHTML = invites.length
-        ? `<div class="invite-list">${invites.map((i) => `
+        ? `<div class="invite-list">${invites.map((item) => `
             <article class="invite-card">
-              <div class="invite-thumb">${i.photo_url ? `<img src="${esc(i.photo_url)}" alt="Group photo invitation" loading="lazy" />` : ""}</div>
+              <div class="invite-thumb">${item.photo_url ? `<img src="${esc(item.photo_url)}" alt="Group photo invitation" loading="lazy" />` : ""}</div>
               <div class="invite-body">
-                <p>${esc(i.caption || "Group photo")}</p>
-                <span>Linked by ${esc(i.uploaded_by)} · ${esc(fmtDate(i.created_at))}</span>
+                <p>Group photo</p>
+                <span>Linked by ${esc(item.uploaded_by)} · ${esc(fmtDate(item.created_at))}</span>
                 <div class="pass-actions">
-                  <button class="btn btn--soft btn--sm" data-respond="approve" data-id="${esc(i.media_id)}">Approve</button>
-                  <button class="btn btn--danger btn--sm" data-respond="reject" data-id="${esc(i.media_id)}">Decline</button>
+                  <button class="btn btn--soft btn--sm" data-respond="approve" data-id="${esc(item.media_id)}">Approve tag</button>
+                  <button class="btn btn--danger btn--sm" data-respond="reject" data-id="${esc(item.media_id)}">Decline</button>
                 </div>
               </div>
             </article>`).join("")}</div>`
-        : `<div class="empty-state empty-state--inline"><h2>Nothing waiting</h2><p>When someone links you in a photograph, it appears here for your approval.</p></div>`;
+        : `<div class="empty-state empty-state--inline"><h2>Nothing waiting</h2><p>When a friend tags you, the request appears here for your approval.</p></div>`;
 
       memoriesEl.innerHTML = memories.length
-        ? `<div class="memory-grid">${memories.map((m) => `
-            <button class="memory-card" data-open="${esc(m.media_id)}">
-              <div class="memory-thumb">${m.photo_url ? `<img src="${esc(m.photo_url)}" alt="${esc(m.caption || "Group photo")}" loading="lazy" />` : ""}</div>
+        ? `<div class="memory-grid">${memories.map((item) => `
+            <button class="memory-card" data-open="${esc(item.media_id)}">
+              <div class="memory-thumb">${item.photo_url ? `<img src="${esc(item.photo_url)}" alt="Group memory" loading="lazy" />` : ""}</div>
               <div class="memory-info">
-                <p>${esc(m.caption || "Group photo")}</p>
-                <span>${m.is_owner ? "Uploaded by you" : `By ${esc(m.uploaded_by)}`} · ${esc(fmtDate(m.created_at))}</span>
-                ${m.people?.length ? `<p class="photo-credit-line">In this photo · ${m.people.map((person) => esc(String(person || "").trim())).join(" · ")}</p>` : ""}
+                <p>Group photo</p>
+                <span>${item.is_owner ? "Uploaded by you" : `By ${esc(item.uploaded_by)}`} · ${esc(fmtDate(item.created_at))}</span>
               </div>
             </button>`).join("")}</div>`
-        : `<div class="empty-state empty-state--inline"><h2>No group memories yet</h2><p>Upload a group photo above, give it a name, and add friends by their participant IDs.</p></div>`;
+        : `<div class="empty-state empty-state--inline"><h2>No group memories yet</h2><p>Choose a group photo above and tag friends by their participant IDs.</p></div>`;
 
       wireImages(root);
-    } catch (err) {
+    } catch (error) {
       if (!alive || !root.isConnected) return;
-      invitesEl.innerHTML = `<div class="empty-state empty-state--inline"><h2>Couldn't load</h2><p>${esc(err.message)}</p><button class="btn btn--primary" id="retryGroups">Try again</button></div>`;
+      invitesEl.innerHTML = `<div class="empty-state empty-state--inline"><h2>Couldn't load</h2><p>${esc(error.message)}</p><button class="btn btn--primary" id="retryGroups">Try again</button></div>`;
       memoriesEl.innerHTML = "";
       invitesEl.querySelector("#retryGroups")?.addEventListener("click", loadLists);
     }
   }
 
-  invitesEl.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-respond]");
-    if (!b) return;
-    b.disabled = true;
-    b.textContent = "Saving…";
+  invitesEl.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-respond]");
+    if (!button) return;
+    button.disabled = true;
+    button.textContent = "Saving…";
     try {
-      await api.group({ ...session, action: "respond", media_id: b.dataset.id, decision: b.dataset.respond });
-      toast(b.dataset.respond === "approve" ? "Added to your group memories." : "You were removed from that photograph.", "success", 3500);
+      await api.group({ ...session, action: "respond", media_id: button.dataset.id, decision: button.dataset.respond });
+      toast(button.dataset.respond === "approve" ? "Added to your group memories." : "Tag declined.", "success", 3500);
       detailSlot.innerHTML = "";
       loadLists();
-    } catch (err) {
-      b.disabled = false;
-      b.textContent = b.dataset.respond === "approve" ? "Approve" : "Decline";
-      toast(err.message, "error", 5000);
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = button.dataset.respond === "approve" ? "Approve tag" : "Decline";
+      toast(error.message, "error", 5000);
     }
   });
 
@@ -2967,124 +3058,113 @@ function renderGroups(root) {
       const photo = data.photo;
       const members = data.members || [];
       detailSlot.innerHTML = `
-      <section class="detail-panel">
-        <div class="detail-head">
-          <div>
-            <h3>${esc(photo.caption || "Group photo")}</h3>
-            <p style="margin:4px 0 0;font-size:12px;color:var(--ink-soft)">${esc(fmtDate(photo.created_at))} · ${members.length} ${members.length === 1 ? "person" : "people"} linked</p>
-          </div>
-          <button class="link-btn" id="closeDetail">Close</button>
-        </div>
-        <div class="detail-layout">
-          <div class="detail-photo">
-            ${photo.photo_url ? `<img src="${esc(photo.photo_url)}" alt="${esc(photo.caption || "Group photo")}" />` : ""}
-            ${photo.people?.length ? `<p class="photo-credit-line">In this photo · ${photo.people.map((person) => {
-              const value = String(person || "").trim();
-              const handle = value.match(/^@([A-Za-z0-9._]{1,30})$/);
-              return handle ? `<a href="https://www.instagram.com/${handle[1]}/" target="_blank" rel="noopener noreferrer">${esc(value)}</a>` : esc(value);
-            }).join(" · ")}</p>` : ""}
-          </div>
-          <div>
-            <span class="pass-label">EVERYONE IN THIS PHOTO</span>
-            <div class="member-list">
-              ${members.map((m) => `
-                <div class="member-row">
-                  <span>${esc(m.name || "Participant")} · ${esc(m.participant_code || "")}</span>
-                  <span class="dot dot--${esc(m.approval_status)}" title="${esc(m.approval_status)}"></span>
-                </div>`).join("")}
+        <section class="detail-panel">
+          <div class="detail-head">
+            <div>
+              <h3>Group photo</h3>
+              <p style="margin:4px 0 0;font-size:12px;color:var(--ink-soft)">${esc(fmtDate(photo.created_at))} · ${members.length} ${members.length === 1 ? "person" : "people"} linked</p>
             </div>
-
-            ${photo.is_owner ? `
-              <div class="field" style="margin-top:16px">
-                <label class="field-label" for="inviteCode">Invite someone else</label>
-                <input class="input" id="inviteCode" placeholder="UNVI-260001" autocapitalize="characters" />
-                <p class="error-text" id="inviteError"></p>
-              </div>
-              <button class="btn btn--soft btn--sm" id="inviteBtn">Send invitation</button>
-              <div class="danger-zone" style="margin-top:18px">
-                <h4>Delete this photograph</h4>
-                <p>Removes the photo for everyone linked to it. This cannot be undone.</p>
-                <button class="btn btn--danger btn--sm" id="deletePhoto">Delete for everyone</button>
-              </div>` : `
-              <div class="danger-zone" style="margin-top:18px">
-                <h4>Remove yourself</h4>
-                <p>You'll be unlinked from this photograph. The uploader keeps it for everyone else who approved.</p>
-                <button class="btn btn--danger btn--sm" id="removeMe">Remove me from this photo</button>
-              </div>`}
+            <button class="link-btn" id="closeDetail">Close</button>
           </div>
-        </div>
-      </section>`;
+          <div class="detail-layout">
+            <div class="detail-photo">${photo.photo_url ? `<img src="${esc(photo.photo_url)}" alt="Group photo" />` : ""}</div>
+            <div>
+              <span class="pass-label">FRIENDS IN THIS PHOTO</span>
+              <div class="member-list">
+                ${members.map((member) => `
+                  <div class="member-row">
+                    <span>${esc(member.name || "Participant")} · ${esc(member.participant_code || "")}</span>
+                    <span class="dot dot--${esc(member.approval_status)}" title="${esc(member.approval_status)}"></span>
+                  </div>`).join("")}
+              </div>
+              ${photo.is_owner ? `
+                <div class="field" style="margin-top:16px">
+                  <label class="field-label" for="inviteCode">Tag another friend</label>
+                  <input class="input" id="inviteCode" placeholder="UNVI-260001" autocapitalize="characters" />
+                  <p class="error-text" id="inviteError"></p>
+                </div>
+                <button class="btn btn--soft btn--sm" id="inviteBtn">Send tag request</button>
+                <div class="danger-zone" style="margin-top:18px">
+                  <h4>Delete this photo</h4>
+                  <p>Removes it for everyone linked to it. This cannot be undone.</p>
+                  <button class="btn btn--danger btn--sm" id="deletePhoto">Delete for everyone</button>
+                </div>` : `
+                <div class="danger-zone" style="margin-top:18px">
+                  <h4>Remove your tag</h4>
+                  <p>You'll be unlinked from this photo. The uploader keeps it for everyone else who approved.</p>
+                  <button class="btn btn--danger btn--sm" id="removeMe">Remove my tag</button>
+                </div>`}
+            </div>
+          </div>
+        </section>`;
 
       detailSlot.querySelector("#closeDetail").addEventListener("click", () => { openDetail = null; detailSlot.innerHTML = ""; });
-
-      detailSlot.querySelector("#inviteBtn")?.addEventListener("click", async (e) => {
-        const btn = e.currentTarget;
+      detailSlot.querySelector("#inviteBtn")?.addEventListener("click", async () => {
         const input = detailSlot.querySelector("#inviteCode");
         const errEl = detailSlot.querySelector("#inviteError");
         const value = input.value.trim().toUpperCase();
         errEl.textContent = "";
         if (!CODE_RE.test(value)) { errEl.textContent = "IDs look like UNVI-260001."; return; }
-        btn.disabled = true;
-        btn.textContent = "Sending…";
+        const button = detailSlot.querySelector("#inviteBtn");
+        button.disabled = true;
+        button.textContent = "Sending…";
         try {
-          const res = await api.group({ ...session, action: "invite", media_id: mediaId, codes: [value] });
-          toast(res.invited ? "Invitation sent." : "That person is already linked.", "success", 3500);
+          const result = await api.group({ ...session, action: "invite", media_id: mediaId, codes: [value] });
+          toast(result.invited ? "Invitation sent." : "That person is already linked.", "success", 3500);
           showDetail(mediaId);
-        } catch (err) {
-          errEl.textContent = err.message;
-          btn.disabled = false;
-          btn.textContent = "Send invitation";
+        } catch (error) {
+          errEl.textContent = error.message;
+          button.disabled = false;
+          button.textContent = "Send tag request";
         }
       });
-
-      detailSlot.querySelector("#deletePhoto")?.addEventListener("click", async (e) => {
-        const btn = e.currentTarget;
-        if (btn.dataset.confirm !== "yes") {
-          btn.dataset.confirm = "yes";
-          btn.textContent = "Tap again to delete permanently";
-          setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ""; btn.textContent = "Delete for everyone"; } }, 4000);
+      detailSlot.querySelector("#deletePhoto")?.addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        if (button.dataset.confirm !== "yes") {
+          button.dataset.confirm = "yes";
+          button.textContent = "Tap again to delete permanently";
+          window.setTimeout(() => { if (button.isConnected) { button.dataset.confirm = ""; button.textContent = "Delete for everyone"; } }, 4000);
           return;
         }
-        btn.disabled = true;
-        btn.textContent = "Deleting…";
+        button.disabled = true;
+        button.textContent = "Deleting…";
         try {
           await api.group({ ...session, action: "delete_photo", media_id: mediaId });
-          toast("Photograph deleted.", "success", 3500);
+          toast("Group photo deleted.", "success", 3500);
           openDetail = null;
           detailSlot.innerHTML = "";
           loadLists();
-        } catch (err) {
-          btn.disabled = false;
-          btn.textContent = "Delete for everyone";
-          toast(err.message, "error", 5000);
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = "Delete for everyone";
+          toast(error.message, "error", 5000);
         }
       });
-
-      detailSlot.querySelector("#removeMe")?.addEventListener("click", async (e) => {
-        const btn = e.currentTarget;
-        btn.disabled = true;
-        btn.textContent = "Removing…";
+      detailSlot.querySelector("#removeMe")?.addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        button.textContent = "Removing…";
         try {
           await api.group({ ...session, action: "remove_me", media_id: mediaId });
-          toast("You were removed from this photograph.", "success", 3500);
+          toast("Your tag was removed.", "success", 3500);
           openDetail = null;
           detailSlot.innerHTML = "";
           loadLists();
-        } catch (err) {
-          btn.disabled = false;
-          btn.textContent = "Remove me from this photo";
-          toast(err.message, "error", 5000);
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = "Remove my tag";
+          toast(error.message, "error", 5000);
         }
       });
-    } catch (err) {
+    } catch (error) {
       if (!alive || !root.isConnected) return;
-      detailSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>Couldn't open this memory</h2><p>${esc(err.message)}</p></div>`;
+      detailSlot.innerHTML = `<div class="empty-state empty-state--inline"><h2>Couldn't open this memory</h2><p>${esc(error.message)}</p></div>`;
     }
   }
 
-  memoriesEl.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-open]");
-    if (b) showDetail(b.dataset.open);
+  memoriesEl.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-open]");
+    if (button) showDetail(button.dataset.open);
   });
 
   createBtn.addEventListener("click", async () => {
@@ -3097,51 +3177,44 @@ function renderGroups(root) {
 
     createBtn.disabled = true;
     createLabel.textContent = `Saving ${files.length} group ${files.length === 1 ? "photo" : "photos"}…`;
-    const spin = document.createElement("span");
-    spin.className = "spinner";
-    createBtn.prepend(spin);
+    const spinner = document.createElement("span");
+    spinner.className = "spinner";
+    createBtn.prepend(spinner);
     picker.setBusy(true);
 
     try {
-      const res = await api.createGroup({
-        ...session,
-        files,
-        caption: root.querySelector("#g-cap").value.trim(),
-        codes,
-        photoPeople
-      });
-      if (res.failures?.length) {
-        const failedNames = res.failures.map((item) => item.name).join(", ");
-        groupError.textContent = `Saved ${res.saved} of ${res.total} photos. These did not upload: ${failedNames}. Choose only those photos to retry; your people and credits are still here.`;
-        toast(`Saved ${res.saved} group photos. Some files need to be retried.`, "error", 6500);
+      const result = await api.createGroup({ ...session, files, codes });
+      if (result.failures?.length) {
+        const failedNames = result.failures.map((item) => item.name).join(", ");
+        groupError.textContent = `Saved ${result.saved} of ${result.total} photos. Retry these files: ${failedNames}.`;
+        toast(`Saved ${result.saved} group photos. Some files need to be retried.`, "error", 6500);
         picker.clear();
       } else {
-        toast(`Saved ${res.saved} group ${res.saved === 1 ? "photo" : "photos"}. ${res.invited || 0} ${res.invited === 1 ? "participant was" : "participants were"} invited to approve each photo.`, "success", 5500);
+        toast(`Saved ${result.saved} group ${result.saved === 1 ? "photo" : "photos"}. ${result.invited || 0} ${result.invited === 1 ? "person was" : "people were"} invited to approve the tag.`, "success", 5500);
         codes = [];
         codePeople.clear();
-        photoPeople = [];
         renderChips();
-        renderPhotoPeople();
         picker.clear();
-        root.querySelector("#g-cap").value = "";
       }
       loadLists();
-    } catch (err) {
-      groupError.textContent = err.message;
-      toast(err.message, "error", 6000);
+    } catch (error) {
+      groupError.textContent = error.message;
+      toast(error.message, "error", 6000);
     } finally {
       picker.setBusy(false);
-      spin.remove();
+      spinner.remove();
       createBtn.disabled = false;
-      createLabel.textContent = "Save group photos";
+      createLabel.textContent = "Save group photo";
     }
   });
 
   renderChips();
-  renderPhotoPeople();
   loadLists();
   initReveals(root);
-  return () => { alive = false; picker.destroy(); };
+  return () => {
+    alive = false;
+    picker.destroy();
+  };
 }
 
 /* ---------- PAGE: MY MEMORIES ---------- */
@@ -3173,7 +3246,7 @@ function renderMemories(root) {
 
     const badge = !portrait ? `<span class="badge badge--none">NO PHOTO</span>`
       : portrait.moderation_status === "approved" ? `<span class="badge badge--approved">APPROVED</span>`
-      : portrait.moderation_status === "pending" ? `<span class="badge badge--pending">IN REVIEW</span>`
+      : portrait.moderation_status === "pending" ? `<span class="badge badge--pending">PRIVATE</span>`
       : `<span class="badge badge--rejected">NOT APPROVED</span>`;
 
     const consentDefs = isStaff ? [
@@ -3209,7 +3282,7 @@ function renderMemories(root) {
       <div class="mem-grid">
         <div>
           <figure class="mem-portrait">
-            <div class="mem-portrait-img">${portrait?.photo_url ? `<img src="${esc(portrait.photo_url)}" alt="Your portrait" />` : ART.star}</div>
+            <div class="mem-portrait-img">${portrait?.photo_url ? (portrait.media_type === "video" ? `<video src="${esc(portrait.photo_url)}" controls playsinline muted preload="metadata" aria-label="Your memory video"></video>` : `<img src="${esc(portrait.photo_url)}" alt="Your portrait" />`) : ART.star}</div>
             <strong>${esc(p.participant_code)}</strong>
             <span>Your shareable participant ID</span>
             ${badge}
@@ -3245,12 +3318,12 @@ function renderMemories(root) {
           </section>
 
           <section class="panel">
-            <h3>Your photo</h3>
-            <p>${portrait ? (portrait.moderation_status === "rejected" ? esc(portrait.rejection_reason || "The team asked for a different photo.") : "Replacing your photo sends the new one back for review.") : "No photo on file yet."}</p>
+            <h3>Your photo or video</h3>
+            <p>${portrait ? (portrait.moderation_status === "rejected" ? esc(portrait.rejection_reason || "The team asked for a different photo or video.") : "Replacing your media sends the new file back for review.") : "No photo or video on file yet."}</p>
             <div id="memPicker"></div>
             <div class="pass-actions" style="margin-top:14px">
-              <button class="btn btn--soft" id="uploadBtn" ${pendingDelete ? "disabled" : ""}>Upload this photo</button>
-              ${portrait ? `<button class="btn btn--danger" id="removePhoto">Remove my photo</button>` : ""}
+              <button class="btn btn--soft" id="uploadBtn" ${pendingDelete ? "disabled" : ""}>Upload this photo or video</button>
+              ${portrait ? `<button class="btn btn--danger" id="removePhoto">Remove my photo or video</button>` : ""}
             </div>
           </section>
 
@@ -3271,7 +3344,7 @@ function renderMemories(root) {
       </div>
     </div>`;
 
-    const picker = createPhotoPicker({ variant: isStaff ? "faculty" : "student" });
+    const picker = createPhotoPicker({ variant: isStaff ? "faculty" : "student", allowVideo: true });
     pickerRef = picker;
     root.querySelector("#memPicker").appendChild(picker.element);
 
@@ -3319,19 +3392,19 @@ function renderMemories(root) {
     root.querySelector("#uploadBtn").addEventListener("click", async (e) => {
       const btn = e.currentTarget;
       const file = picker.getFile();
-      if (!file) { toast("Choose a photo first.", "error", 3000); return; }
+      if (!file) { toast("Choose a photo or video first.", "error", 3000); return; }
       btn.disabled = true;
       btn.textContent = "Uploading…";
       picker.setBusy(true);
       try {
         await api.uploadPortrait({ ...session, file });
-        toast("Photo uploaded. It's now in review.", "success", 4000);
+        toast("Your media is saved. Public sharing follows the permissions you've enabled.", "success", 4000);
         picker.destroy();
         renderRoute();
       } catch (err) {
         picker.setBusy(false);
         btn.disabled = false;
-        btn.textContent = "Upload this photo";
+        btn.textContent = "Upload this photo or video";
         toast(err.message, "error", 6000);
       }
     });
@@ -3342,12 +3415,12 @@ function renderMemories(root) {
       btn.textContent = "Removing…";
       try {
         await api.removePortrait(session);
-        toast("Your photo was removed.", "success", 3000);
+        toast("Your photo or video was removed.", "success", 3000);
         picker.destroy();
         renderRoute();
       } catch (err) {
         btn.disabled = false;
-        btn.textContent = "Remove my photo";
+        btn.textContent = "Remove my photo or video";
         toast(err.message, "error", 5000);
       }
     });

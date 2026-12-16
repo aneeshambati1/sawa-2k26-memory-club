@@ -1,4 +1,5 @@
 import { createClient } from "./_lib/supabase-compat.js";
+import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -60,6 +61,30 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
   return data || null;
 }
 
+// Bring older uploads into line with the participant's current explicit choices.
+// Portraits only belong in the Common Gallery; participant gallery uploads can be
+// shared in fest collections with either fest-gallery or Common Gallery consent.
+async function autoApproveConsentedMedia(supabase: any, participant: any): Promise<void> {
+  if (!participant || participant.status !== "active") return;
+  const reviewedAt = new Date().toISOString();
+  if (participant.consent_common_gallery === true) {
+    const { error } = await supabase.from("media").update({
+      moderation_status: "approved", reviewed_at: reviewedAt, rejection_reason: null,
+    }).eq("participant_id", participant.id)
+      .in("purpose", ["portrait", "staff_portrait"])
+      .eq("moderation_status", "pending").is("removed_at", null);
+    if (error) console.error("Portrait auto-approval failed:", error.message);
+  }
+  if (participant.consent_gallery === true || participant.consent_common_gallery === true) {
+    const { error } = await supabase.from("media").update({
+      moderation_status: "approved", reviewed_at: reviewedAt, rejection_reason: null,
+    }).eq("participant_id", participant.id)
+      .in("purpose", ["gallery_photo", "gallery_video"])
+      .eq("moderation_status", "pending").is("removed_at", null);
+    if (error) console.error("Gallery auto-approval failed:", error.message);
+  }
+}
+
 // deno-lint-ignore no-explicit-any
 function publicProfile(me: any) {
   return {
@@ -95,7 +120,7 @@ function categoryLabel(me: any) {
   return [me.level, me.stream, me.cohort].filter(Boolean).join(" · ");
 }
 
-async function handle(request: Request) {
+export async function handle(request: Request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
 
@@ -130,9 +155,10 @@ async function handle(request: Request) {
 
   /* ---------- LOOKUP / MY MEMORIES ---------- */
   if (action === "lookup" || action === "my_memories") {
+    await autoApproveConsentedMedia(supabase, me);
     const { data: portrait } = await supabase
       .from("media")
-      .select("id, storage_path, moderation_status, rejection_reason, created_at")
+      .select("id, storage_path, bucket, media_type, moderation_status, rejection_reason, created_at")
       .eq("participant_id", me.id)
       .in("purpose", ["portrait", "staff_portrait"])
       .is("removed_at", null)
@@ -143,10 +169,11 @@ async function handle(request: Request) {
     let portraitInfo = null;
     if (portrait) {
       const { data: signed } = await supabase.storage
-        .from(BUCKET)
+        .from(portrait.bucket || BUCKET)
         .createSignedUrl(portrait.storage_path, 900);
       portraitInfo = {
         media_id: portrait.id,
+        media_type: portrait.media_type || "photo",
         moderation_status: portrait.moderation_status,
         rejection_reason: portrait.rejection_reason,
         photo_url: signed?.signedURL || null,
@@ -286,6 +313,7 @@ async function handle(request: Request) {
       .select("*")
       .eq("id", me.id)
       .single();
+    await autoApproveConsentedMedia(supabase, fresh);
 
     return response({
       success: true,
@@ -447,31 +475,14 @@ async function handle(request: Request) {
   return response({ error: "Unknown action." }, 400);
 }
 
-import { Readable } from "node:stream";
-
 export const config = { api: { bodyParser: false } };
 
 export default async function apiHandler(req: any, res: any) {
   try {
-    const headers = new Headers();
-    for (const [key, raw] of Object.entries(req.headers || {})) {
-      if (raw === undefined) continue;
-      headers.set(key, Array.isArray(raw) ? raw.join(", ") : String(raw));
-    }
-    const init: RequestInit & { duplex?: "half" } = { method: req.method || "POST", headers };
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      init.body = Readable.toWeb(req) as unknown as BodyInit;
-      init.duplex = "half";
-    }
-    const request = new Request(new URL(req.url || "/", "https://" + (req.headers.host || "localhost")), init);
+    const request = await createVercelRequest(req);
     const responseValue = await handle(request);
-    res.statusCode = responseValue.status;
-    responseValue.headers.forEach((value, key) => res.setHeader(key, value));
-    res.end(Buffer.from(await responseValue.arrayBuffer()));
+    await sendVercelResponse(res, responseValue);
   } catch (error) {
-    console.error("[UNVI API] " + "manage-participant" + " failed:", error);
-    res.statusCode = 500;
-    res.setHeader("content-type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: "The server is temporarily unavailable. Please try again." }));
+    sendVercelError(res, "manage-participant", error, "The server is temporarily unavailable. Please try again.");
   }
 }

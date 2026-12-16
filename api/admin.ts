@@ -1,4 +1,5 @@
 import { createClient } from "./_lib/supabase-compat.js";
+import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -135,7 +136,7 @@ async function loadSettings(supabase: any): Promise<Settings> {
   return {
     max_photo_bytes: Number(data.max_photo_bytes) || defaultSettings.max_photo_bytes,
     max_video_bytes: Number(data.max_video_bytes) || defaultSettings.max_video_bytes,
-    max_files_per_batch: Number(data.max_files_per_batch) || defaultSettings.max_files_per_batch,
+    max_files_per_batch: Math.min(5, Math.max(1, Number(data.max_files_per_batch) || defaultSettings.max_files_per_batch)),
     max_video_seconds: Number(data.max_video_seconds) || defaultSettings.max_video_seconds,
     participant_quota_bytes: Number(data.participant_quota_bytes) || defaultSettings.participant_quota_bytes,
     allowed_photo_types: Array.isArray(data.allowed_photo_types) && data.allowed_photo_types.length
@@ -165,7 +166,7 @@ async function refundUsage(supabase: any, participantId: string | null, bytes: n
   if (error) console.error("Quota refund failed:", error.message);
 }
 
-async function handle(request: Request) {
+export async function handle(request: Request) {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -412,7 +413,9 @@ async function handle(request: Request) {
       participant_type: row.participants?.participant_type || (row.participant_id ? null : "Guest"),
       is_guest_upload: !row.participant_id && row.photo_credits?.[0]?.source === "community_guest",
       has_gallery_consent: row.participants
-        ? (row.participants.consent_common_gallery === true || row.participants.consent_gallery === true)
+        ? (["portrait", "staff_portrait"].includes(row.purpose)
+          ? row.participants.consent_common_gallery === true
+          : (row.participants.consent_common_gallery === true || row.participants.consent_gallery === true))
         : row.photo_credits?.[0]?.consent_to_publish === true,
       has_social_consent: row.participants?.consent_social === true,
     }));
@@ -496,6 +499,15 @@ async function handle(request: Request) {
       return response({ error: "Staff coordinators can only moderate staff media." }, 403);
     }
 
+    // Portraits may only be published to the Common Gallery with that exact opt-in.
+    if (decision === "approve" && ["portrait", "staff_portrait"].includes(media.purpose)) {
+      // deno-lint-ignore no-explicit-any
+      const mediaRecord = media as any;
+      if (!mediaRecord.participant_id || mediaRecord.participants?.consent_common_gallery !== true) {
+        return response({ error: "This portrait stays private until the participant enables Common Gallery sharing." }, 409);
+      }
+    }
+
     // Community gallery items need the owner's publication consent on record.
     if (decision === "approve" && ["gallery_photo", "gallery_video"].includes(media.purpose)) {
       // deno-lint-ignore no-explicit-any
@@ -514,6 +526,19 @@ async function handle(request: Request) {
             ? "This person hasn't given gallery publication consent. Ask them to enable it in My Memories first."
             : "This community upload is missing its public-sharing permission confirmation.",
         }, 409);
+      }
+    }
+
+    // A group photo cannot be globally approved until every tagged participant
+    // has accepted this particular photo. The uploader's own opt-in is not enough.
+    if (decision === "approve" && media.purpose === "group") {
+      const { data: members, error: membersError } = await supabase
+        .from("group_photo_members")
+        .select("approval_status")
+        .eq("media_id", mediaId);
+      if (membersError || !Array.isArray(members) || members.length === 0 ||
+          members.some((member: any) => member.approval_status !== "approved")) {
+        return response({ error: "Everyone tagged in this group photo must approve it before it can be approved." }, 409);
       }
     }
 
@@ -776,7 +801,7 @@ async function handle(request: Request) {
     const numericFields: Array<[string, number, number]> = [
       ["max_photo_bytes", 1024, 209715200],
       ["max_video_bytes", 1024, 209715200],
-      ["max_files_per_batch", 1, 10],
+      ["max_files_per_batch", 1, 5],
       ["max_video_seconds", 5, 3600],
       ["participant_quota_bytes", 1048576, 21474836480],
     ];
@@ -1172,31 +1197,14 @@ async function handle(request: Request) {
   return response({ error: "Unknown admin action." }, 400);
 }
 
-import { Readable } from "node:stream";
-
 export const config = { api: { bodyParser: false } };
 
 export default async function apiHandler(req: any, res: any) {
   try {
-    const headers = new Headers();
-    for (const [key, raw] of Object.entries(req.headers || {})) {
-      if (raw === undefined) continue;
-      headers.set(key, Array.isArray(raw) ? raw.join(", ") : String(raw));
-    }
-    const init: RequestInit & { duplex?: "half" } = { method: req.method || "POST", headers };
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      init.body = Readable.toWeb(req) as unknown as BodyInit;
-      init.duplex = "half";
-    }
-    const request = new Request(new URL(req.url || "/", "https://" + (req.headers.host || "localhost")), init);
+    const request = await createVercelRequest(req);
     const responseValue = await handle(request);
-    res.statusCode = responseValue.status;
-    responseValue.headers.forEach((value, key) => res.setHeader(key, value));
-    res.end(Buffer.from(await responseValue.arrayBuffer()));
+    await sendVercelResponse(res, responseValue);
   } catch (error) {
-    console.error("[UNVI API] " + "admin" + " failed:", error);
-    res.statusCode = 500;
-    res.setHeader("content-type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: "The server is temporarily unavailable. Please try again." }));
+    sendVercelError(res, "admin", error, "The server is temporarily unavailable. Please try again.");
   }
 }
