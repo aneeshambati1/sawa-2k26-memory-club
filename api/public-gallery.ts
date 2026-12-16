@@ -91,8 +91,8 @@ function signedPathKey(bucket: string | null | undefined, path: string) {
 // publishing without exposing media from participants who have not opted in.
 async function autoPublishConsentedUploads(supabase: any): Promise<void> {
   const now = new Date().toISOString();
-  // Query each explicit consent separately because the lightweight Neon
-  // compatibility layer intentionally does not implement Supabase .or().
+  // Query each explicit consent separately to keep portrait and participant-
+  // upload permissions distinct and auditable.
   const [commonOwners, festOwners] = await Promise.all([
     supabase.from("participants").select("id")
       .eq("status", "active").eq("consent_common_gallery", true),
