@@ -2,7 +2,7 @@ import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
 import { wouldExceedQuota } from "./_lib/upload-limits.js";
-import { cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
+import { cleanupExpiredUploadIntents, cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
 import {
   canPublishParticipantPortrait,
   canUploadParticipantGallery,
@@ -232,6 +232,8 @@ export async function handle(request: Request) {
 
     const me = await findParticipant(supabase, body.participant_code, body.manage_token);
     if (!me) return response({ error: "We couldn't verify your participant code and token." }, 401);
+    const expiredCleanupErrors = await cleanupExpiredUploadIntents(supabase, BUCKET);
+    if (expiredCleanupErrors.length) console.error("Expired upload cleanup deferred:", expiredCleanupErrors);
     if (me.status === "deleted") {
       if (action === "confirm_uploads") {
         const { data: pendingIntents, error: pendingError } = await supabase.from("upload_intents")
