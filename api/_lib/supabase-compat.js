@@ -79,6 +79,17 @@ export function parseOrFilter(expression) {
     return { column: match[1], op: "ILIKE", value: match[2] };
   });
 }
+  
+// The admin dashboard uses only .not(column, "is", null). Keep that
+// supported shape explicit rather than accepting arbitrary PostgREST operators.
+export function parseNotFilter(column, operator, value) {
+  if (String(operator).toLowerCase() !== "is" || value !== null) {
+    throw new Error("Unsupported NOT filter. Only not(column, is, null) is supported.");
+  }
+  // Validate/quote the identifier before it is stored in a query predicate.
+  ident(column);
+  return { column, op: "IS NOT", value: null };
+}
 function splitTopLevel(input) {
   const out = [];
   let depth = 0, start = 0;
@@ -202,6 +213,7 @@ class QueryBuilder {
   lt(column, value) { this.filters.push({ column, op: "<", value }); return this; }
   lte(column, value) { this.filters.push({ column, op: "<=", value }); return this; }
   or(expression) { this.orGroups.push(parseOrFilter(expression)); return this; }
+  not(column, operator, value) { this.filters.push(parseNotFilter(column, operator, value)); return this; }
   order(column, options = {}) { this.orders.push({ column, ascending: options.ascending !== false }); return this; }
   limit(value) { this.limitValue = Math.max(0, Number(value) || 0); return this; }
   range(from, to) { this.offsetValue = Math.max(0, Number(from) || 0); this.limitValue = Math.max(0, Number(to) - this.offsetValue + 1); return this; }
