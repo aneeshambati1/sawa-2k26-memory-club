@@ -1790,12 +1790,14 @@ function renderStudentSuccess(root) {
         cardHint.textContent = "Your card is safely tucked away.";
       } else {
         pouch.unseal(); pouch.open();
+        card.style.zIndex = "4";
         await wait(reduced() ? 0 : 140);
         card.classList.remove("is-stowed");
         toggle.textContent = "Tuck your memory card away";
         cardHint.textContent = "Your memory card is open.";
         await wait(reduced() ? 0 : 720);
       }
+      if (stowed) card.style.zIndex = "2";
       toggle.disabled = false;
       cardTransitionBusy = false;
     });
