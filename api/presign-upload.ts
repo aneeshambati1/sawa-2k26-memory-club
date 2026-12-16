@@ -1,5 +1,6 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
+import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
 import { randomUUID, createHash } from "node:crypto";
 
 const corsHeaders = {
@@ -82,8 +83,7 @@ export async function handle(request) {
     if (!/^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/.test(code) || !/^(?:unvi|sawa)_mt_[A-Za-z0-9_-]{32}$/.test(token)) {
       return response({ error: "We couldn't verify your participant code and token." }, 401);
     }
-    const found = await db.from("participants").select("*").eq("participant_code", code).eq("manage_token_hash", sha256(token)).maybeSingle();
-    participant = found.data;
+    participant = await findParticipantByTokenHash(db, code, sha256(token));
     if (!participant || participant.status !== "active") return response({ error: "This registration can't upload right now." }, 409);
     if (kind === "group" && participant.consent_group !== true) {
       return response({ error: "Turn on group-photo participation in My Memories before uploading a group photo." }, 403);
