@@ -7,6 +7,7 @@ import {
   normalizeDatabaseConnectionString,
   parseOrFilter,
   parseNotFilter,
+  buildUpsertConflictSql,
 } from "../api/_lib/supabase-compat.js";
 
 test("media_gallery_ranked is queried as a set-returning function", () => {
@@ -107,4 +108,19 @@ test("admin removed-media count uses a supported IS NOT NULL filter", () => {
 test("NOT filters reject unsupported operators and non-null values", () => {
   assert.throws(() => parseNotFilter("removed_at", "eq", null));
   assert.throws(() => parseNotFilter("removed_at", "is", "null"));
+});
+
+
+test("upsert ignoreDuplicates generates DO NOTHING even with other fields", () => {
+  assert.equal(
+    buildUpsertConflictSql("media_id,reporter_key", ["media_id", "reporter_key", "reason", "details"], true),
+    ' ON CONFLICT ("media_id", "reporter_key") DO NOTHING',
+  );
+});
+
+test("ordinary upserts still update non-conflict columns", () => {
+  assert.equal(
+    buildUpsertConflictSql("user_id", ["user_id", "role", "created_by"], false),
+    ' ON CONFLICT ("user_id") DO UPDATE SET "role" = EXCLUDED."role", "created_by" = EXCLUDED."created_by"',
+  );
 });
