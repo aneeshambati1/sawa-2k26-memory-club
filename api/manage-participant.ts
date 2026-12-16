@@ -111,8 +111,19 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
     .from("participants")
     .select("*")
     .eq("participant_code", code)
-    .eq("manage_token_hash", hash)
     .maybeSingle();
+  let participant = data;
+  if (!participant) {
+    const { data: sessionData } = await supabase
+      .from("participants")
+      .select("*")
+      .eq("participant_code", code)
+      .eq("manage_session_token_hash", hash)
+      .maybeSingle();
+    participant = sessionData;
+  }
+  return participant || null;
+/*
   return data || null;
 }
 
@@ -241,7 +252,7 @@ export async function handle(request: Request) {
     const manageToken = randomManageToken();
     const { error: sessionError } = await supabase
       .from("participants")
-      .update({ manage_token_hash: await sha256Hex(manageToken) })
+      .update({ manage_session_token_hash: await sha256Hex(manageToken) })
       .eq("id", account.id);
     if (sessionError) {
       console.error("Password sign-in session creation failed:", sessionError.message);
