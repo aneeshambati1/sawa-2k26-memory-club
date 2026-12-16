@@ -1,7 +1,7 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
-import { cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
+import { cleanupExpiredUploadIntents, cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -204,6 +204,8 @@ export async function handle(request: Request) {
   if (me.status === "deleted") return response({ error: "This registration has been deleted." }, 410);
 
   const action = String(body.action || "");
+  const expiredCleanupErrors = await cleanupExpiredUploadIntents(supabase, BUCKET);
+  if (expiredCleanupErrors.length) console.error("Expired upload cleanup deferred:", expiredCleanupErrors);
 
   // Return only the names/social handles that each friend has opted to share.
   // A public participant code is enough to link a friend; their private token is never needed.
