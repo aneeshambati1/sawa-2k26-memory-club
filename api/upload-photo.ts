@@ -145,11 +145,15 @@ async function loadSettings(supabase: any): Promise<Settings> {
 
 // deno-lint-ignore no-explicit-any
 async function usageOf(supabase: any, participantId: string) {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("storage_usage")
     .select("bytes_used, file_count")
     .eq("participant_id", participantId)
     .maybeSingle();
+  if (error) {
+    console.error("Storage usage lookup failed:", error.message);
+    throw new Error("We couldn't check your storage allowance. Please try again.");
+  }
   return {
     bytes_used: Number(data?.bytes_used || 0),
     file_count: Number(data?.file_count || 0),
