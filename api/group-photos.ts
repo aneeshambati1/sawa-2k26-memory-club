@@ -461,6 +461,43 @@ export async function handle(request: Request) {
     });
   }
 
+  /* ---------- REQUEST PUBLIC GALLERY SHARING ---------- */
+  if (action === "request_public") {
+    const mediaId = cleanText(body.media_id, 40);
+    if (!mediaId) return response({ error: "Please provide a photo." }, 400);
+    if (me.status !== "active" || me.consent_group !== true) {
+      return response({ error: "Turn on group-photo participation in My Memories before requesting public sharing." }, 403);
+    }
+    const { data: media, error: mediaError } = await supabase.from("media")
+      .select("id, participant_id, removed_at, public_gallery_requested")
+      .eq("id", mediaId).eq("purpose", "group").maybeSingle();
+    if (mediaError || !media || media.removed_at) return response({ error: "Photo not found." }, 404);
+    if (media.participant_id !== me.id) return response({ error: "Only the uploader can request public sharing." }, 403);
+    if (media.public_gallery_requested === true) return response({ success: true, public_gallery_requested: true });
+
+    const { error: resetError } = await supabase.from("group_photo_members")
+      .update({ public_gallery_approved_at: null })
+      .eq("media_id", mediaId).neq("participant_id", me.id);
+    if (resetError) {
+      console.error("Group public-sharing consent reset failed:", resetError.message);
+      return response({ error: "Could not request public sharing. Please try again." }, 500);
+    }
+    const { error: ownerConsentError } = await supabase.from("group_photo_members")
+      .update({ public_gallery_approved_at: nowIso })
+      .eq("media_id", mediaId).eq("participant_id", me.id);
+    if (ownerConsentError) {
+      console.error("Group uploader public-sharing consent failed:", ownerConsentError.message);
+      return response({ error: "Could not save your public-sharing choice. Please try again." }, 500);
+    }
+    const { error: requestError } = await supabase.from("media")
+      .update({ public_gallery_requested: true })
+      .eq("id", mediaId);
+    if (requestError) {
+      console.error("Group public-sharing request failed:", requestError.message);
+      return response({ error: "Could not request public sharing. Please try again." }, 500);
+    }
+    return response({ success: true, public_gallery_requested: true });
+  }
   /* ---------- GET ---------- */
   if (action === "get") {
     const mediaId = cleanText(body.media_id, 40);
@@ -468,7 +505,7 @@ export async function handle(request: Request) {
 
     const { data: membership } = await supabase
       .from("group_photo_members")
-      .select("id")
+      .select("id, public_gallery_approved_at")
       .eq("media_id", mediaId)
       .eq("participant_id", me.id)
       .maybeSingle();
@@ -476,7 +513,7 @@ export async function handle(request: Request) {
 
     const { data: media } = await supabase
       .from("media")
-      .select("id, storage_path, bucket, caption, created_at, moderation_status, participant_id, removed_at, photo_credits")
+      .select("id, storage_path, bucket, caption, created_at, moderation_status, participant_id, removed_at, photo_credits, public_gallery_requested")
       .eq("id", mediaId)
       .eq("purpose", "group")
       .maybeSingle();
@@ -487,7 +524,7 @@ export async function handle(request: Request) {
 
     const { data: members } = await supabase
       .from("group_photo_members")
-      .select("approval_status, approved_at, participants(full_name, participant_code)")
+      .select("approval_status, approved_at, public_gallery_approved_at, participants(full_name, participant_code)")
       .eq("media_id", mediaId);
 
     const { data: signed } = await supabase.storage
@@ -503,6 +540,10 @@ export async function handle(request: Request) {
         photo_url: signed?.signedURL || null,
         people: Array.isArray(media.photo_credits) ? media.photo_credits : [],
         is_owner: media.participant_id === me.id,
+        public_gallery_requested: media.public_gallery_requested === true,
+        my_public_gallery_approved_at: membership.public_gallery_approved_at || null,
+        can_approve_public: me.status === "active" && me.consent_group === true,
+        can_request_public: me.status === "active" && me.consent_group === true && media.participant_id === me.id,
       },
       // deno-lint-ignore no-explicit-any
       members: (members || []).map((member: any) => ({
@@ -510,6 +551,7 @@ export async function handle(request: Request) {
         participant_code: member.participants?.participant_code,
         approval_status: member.approval_status,
         approved_at: member.approved_at,
+        public_gallery_approved: Boolean(member.public_gallery_approved_at),
       })),
     });
   }

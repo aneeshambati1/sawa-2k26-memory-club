@@ -3288,6 +3288,9 @@ function renderGroups(root) {
                     <span class="dot dot--${esc(member.approval_status)}" title="${esc(member.approval_status)}"></span>
                   </div>`).join("")}
               </div>
+              ${photo.public_gallery_requested ? `<p class="field-help">Public gallery consent: ${members.filter((member) => member.public_gallery_approved).length} of ${members.length} people approved.</p>` : ""}
+              ${photo.is_owner && !photo.public_gallery_requested && photo.can_request_public ? `<button class="btn btn--soft btn--sm" id="requestPublicGallery">Request public Community Gallery sharing</button><p class="field-help">Everyone linked must approve public display before this photo appears publicly.</p>` : ""}
+              ${!photo.is_owner && photo.public_gallery_requested && !photo.my_public_gallery_approved_at && photo.can_approve_public ? `<button class="btn btn--soft btn--sm" id="approvePublicGallery">Approve public sharing</button>` : ""}
               ${photo.is_owner ? `
                 <div class="field" style="margin-top:16px">
                   <label class="field-label" for="inviteCode">Tag another friend</label>
@@ -3310,6 +3313,34 @@ function renderGroups(root) {
         </section>`;
 
       detailSlot.querySelector("#closeDetail").addEventListener("click", () => { openDetail = null; detailSlot.innerHTML = ""; });
+      detailSlot.querySelector("#requestPublicGallery")?.addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        button.textContent = "Requesting…";
+        try {
+          await api.group({ ...session, action: "request_public", media_id: mediaId });
+          toast("Public-sharing request sent. Everyone linked must approve before it appears in the Community Gallery.", "success", 5000);
+          showDetail(mediaId);
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = "Request public Community Gallery sharing";
+          toast(error.message, "error", 5000);
+        }
+      });
+      detailSlot.querySelector("#approvePublicGallery")?.addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        button.textContent = "Saving…";
+        try {
+          await api.group({ ...session, action: "respond", media_id: mediaId, decision: "approve", public_gallery_consent: true });
+          toast("You approved this group photo for public display.", "success", 4000);
+          showDetail(mediaId);
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = "Approve public sharing";
+          toast(error.message, "error", 5000);
+        }
+      });
       detailSlot.querySelector("#inviteBtn")?.addEventListener("click", async () => {
         const input = detailSlot.querySelector("#inviteCode");
         const errEl = detailSlot.querySelector("#inviteError");

@@ -327,3 +327,14 @@ test("group-photo public consent is collected separately from tag approval", asy
   assert.match(browser, /Approve & share publicly/);
   assert.match(browser, /Request public Community Gallery sharing/);
 });
+
+
+test("existing group-photo owners can request public sharing separately", async () => {
+  const groupApi = await readFile(new URL("../api/group-photos.ts", import.meta.url), "utf8");
+  const browser = await readFile(new URL("../src/main.js", import.meta.url), "utf8");
+  assert.match(groupApi, /action === "request_public"/);
+  assert.match(groupApi, /public_gallery_approved_at: null/);
+  assert.match(groupApi, /public_gallery_requested: true/);
+  assert.match(browser, /Request public Community Gallery sharing/);
+  assert.match(browser, /Approve public sharing/);
+});
