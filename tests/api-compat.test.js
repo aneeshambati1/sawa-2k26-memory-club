@@ -199,3 +199,22 @@ test("participant gallery upload requires either documented gallery-sharing cons
   assert.equal(canPublishParticipantPortrait({ consent_gallery: true, consent_common_gallery: false }), false);
   assert.equal(canPublishParticipantPortrait({ consent_common_gallery: true }), true);
 });
+
+
+test("participant credential lookup propagates database failures instead of returning invalid credentials", async () => {
+  const { findParticipantByTokenHash } = await import("../api/_lib/participant-auth.js");
+  const db = {
+    from: () => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        maybeSingle: async () => ({ data: null, error: { message: "connection reset" } }),
+      };
+      return query;
+    },
+  };
+  await assert.rejects(
+    () => findParticipantByTokenHash(db, "UNVI-260001", "session-hash"),
+    /authentication is temporarily unavailable/i,
+  );
+});
