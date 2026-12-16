@@ -1,6 +1,6 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
-import { cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
+import { cleanupExpiredUploadIntents, cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -225,6 +225,8 @@ export async function handle(request: Request) {
     return response({ error: "Your admin role can't perform this action." }, 403);
   }
 
+  const expiredCleanupErrors = await cleanupExpiredUploadIntents(supabase, BUCKET);
+  if (expiredCleanupErrors.length) console.error("Expired upload cleanup deferred:", expiredCleanupErrors);
   const nowIso = new Date().toISOString();
   const isStaffCoordinator = role === "staff_coordinator";
 
