@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 import {
   buildRpcQuery,
@@ -79,4 +80,16 @@ test("OR search rejects unsupported operators and malformed terms", () => {
   assert.throws(() => parseOrFilter("full_name.eq.aneesh"));
   assert.throws(() => parseOrFilter("full_name.ilike.%a%,"));
   assert.throws(() => parseOrFilter("full_name.ilike.%a%,id.eq.1"));
+});
+
+
+test("gallery ranking migration scopes portraits to Common Gallery consent", async () => {
+  const migration = await readFile(
+    new URL("../supabase/migrations/014_gallery_consent_scoping.sql", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(migration, /m\.purpose IN \('portrait', 'staff_portrait'\) AND p\.consent_common_gallery IS TRUE/);
+  assert.match(migration, /m\.purpose IN \('gallery_photo', 'gallery_video'\)[\s\S]*p\.consent_common_gallery IS TRUE OR p\.consent_gallery IS TRUE/);
+  assert.match(migration, /ORDER BY count\(l\.id\) DESC, m\.created_at DESC/);
 });
