@@ -50,7 +50,7 @@ AS $function$
   GROUP BY m.id
   ORDER BY count(l.id) DESC, m.created_at DESC, m.id DESC
   OFFSET GREATEST(COALESCE(p_offset, 0), 0)
-  LIMIT LEAST(GREATEST(COALESCE(p_limit, 24), 1), 60);
+  LIMIT LEAST(GREATEST(COALESCE(p_limit, 24), 1), 61);
 $function$;
 
 GRANT EXECUTE ON FUNCTION public.media_gallery_ranked(text[], text, text, integer, integer) TO PUBLIC;
