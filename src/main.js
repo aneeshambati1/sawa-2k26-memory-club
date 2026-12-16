@@ -1040,10 +1040,10 @@ function passPanelHTML({ code, heading, blurb }) {
       <div class="pass-actions"><button type="button" class="link-btn" data-copy="code">Copy ID</button></div>
     </div>
     <details class="private-pass-details">
-      <summary>Need to open your memory on another device?</summary>
+      <summary>Need your recovery key for another device?</summary>
       <p>Download a private backup for account recovery. Keep it to yourself; your participant ID is the only part friends need.</p>
       <div class="pass-row">
-        <div style="min-width:0;flex:1"><span class="pass-label">PRIVATE ACCESS KEY</span>
+        <div style="min-width:0;flex:1"><span class="pass-label">PRIVATE RECOVERY KEY</span>
           <span class="pass-value pass-value--token" data-token-text data-shown="false">••••••••••••••••••••••••••••</span>
         </div>
         <div class="pass-actions"><button type="button" class="link-btn" data-reveal-token>Show</button></div>
@@ -1056,7 +1056,7 @@ function passPanelHTML({ code, heading, blurb }) {
 
 function wirePassPanel(root, { code, token, profileLines, filename }) {
   root.querySelector('[data-copy="code"]')?.addEventListener("click", () => copyText(code, "Participant ID"));
-  root.querySelector('[data-copy="token"]')?.addEventListener("click", () => copyText(token, "Private pass key"));
+  root.querySelector('[data-copy="token"]')?.addEventListener("click", () => copyText(token, "Recovery key"));
   const text = root.querySelector("[data-token-text]");
   const btn = root.querySelector("[data-reveal-token]");
   btn?.addEventListener("click", () => {
@@ -1069,7 +1069,7 @@ function wirePassPanel(root, { code, token, profileLines, filename }) {
     downloadText(filename, [
       "UNVI 2K26 — THE MEMORY CLUB", "Your memory pass", "================================",
       ...profileLines, "",
-      `Private pass key: ${token}`, "",
+      `Private recovery key: ${token}`, "",
       "Keep this file private. The participant ID is public and can be shared",
       "so friends can link you in group photos. The private pass key is yours only —",
       "it unlocks your photo, your permissions and your deletion request.", "",
@@ -1086,7 +1086,7 @@ function renderGate(root, returnPath) {
     <div class="page-head">
       <p class="eyebrow reveal">YOUR PRIVATE KEY</p>
       <h1 class="page-title reveal">Open your <em>shelf.</em></h1>
-      <p class="page-sub reveal">Your memory opens automatically on a device where you've already registered. If you're using a new device, enter your participant ID and private pass key from your memory pass.</p>
+      <p class="page-sub reveal">Use the password you created during registration and your participant ID. Older registrations can still open with their saved recovery key.</p>
     </div>
     <form class="panel gate reveal" id="gate">
       <div class="field" data-field="code">
@@ -1094,14 +1094,22 @@ function renderGate(root, returnPath) {
         <input class="input" id="g-code" name="code" placeholder="UNVI-260001" maxlength="20" autocapitalize="characters" />
         <p class="error-text" data-error="code"></p>
       </div>
-      <div class="field" data-field="token">
-        <label class="field-label" for="g-token">Private pass key</label>
-        <input class="input" id="g-token" name="token" placeholder="unvi_mt_…" autocomplete="off" />
-        <p class="error-text" data-error="token"></p>
+      <div class="field" data-field="password">
+        <label class="field-label" for="g-password">Your password</label>
+        <input class="input" id="g-password" name="password" type="password" autocomplete="current-password" maxlength="128" placeholder="Your private password" />
+        <p class="error-text" data-error="password"></p>
       </div>
+      <details class="private-pass-details" style="margin:12px 0">
+        <summary>Using an older registration? Use your recovery key</summary>
+        <div class="field" data-field="token" style="margin-top:14px">
+          <label class="field-label" for="g-token">Older private recovery key</label>
+          <input class="input" id="g-token" name="token" placeholder="unvi_mt_…" autocomplete="off" />
+          <p class="error-text" data-error="token"></p>
+        </div>
+      </details>
       <p class="form-error" id="gateError" role="alert"></p>
       <button class="btn-submit" type="submit" id="gateBtn"><span id="gateLabel">Open my shelf</span></button>
-      <p class="submit-note">This pass key is only needed on a new device or after clearing this browser's saved data. Keep it private.</p>
+      <p class="submit-note">Your password is never shown publicly. Older registrations can use their recovery key until they set a password.</p>
     </form>
   </div>`;
 
@@ -1118,15 +1126,21 @@ function renderGate(root, returnPath) {
 
     const code = root.querySelector("#g-code").value.trim().toUpperCase();
     const token = root.querySelector("#g-token").value.trim();
+    const password = root.querySelector("#g-password").value;
     let bad = false;
     if (!CODE_RE.test(code)) {
       root.querySelector('[data-error="code"]').textContent = "Format looks like UNVI-260001.";
       root.querySelector('[data-field="code"]').classList.add("has-error");
       bad = true;
     }
-    if (!TOKEN_RE.test(token)) {
-      root.querySelector('[data-error="token"]').textContent = "Paste the private pass key from your memory pass.";
+    if (!password && !TOKEN_RE.test(token)) {
+      root.querySelector('[data-error="token"]').textContent = "Enter your password, or use the recovery key from an older registration.";
       root.querySelector('[data-field="token"]').classList.add("has-error");
+      bad = true;
+    }
+    if (password && password.length > 128) {
+      root.querySelector('[data-error="password"]').textContent = "Please check your password.";
+      root.querySelector('[data-field="password"]').classList.add("has-error");
       bad = true;
     }
     if (bad) return;
@@ -1134,8 +1148,13 @@ function renderGate(root, returnPath) {
     btn.disabled = true;
     label.textContent = "Opening…";
     try {
-      await api.manage({ code, token, action: "lookup" });
-      saveSession(code, token);
+      if (password) {
+        const result = await api.manage({ code, action: "authenticate", password });
+        saveSession(code, result.manage_token);
+      } else {
+        await api.manage({ code, token, action: "lookup" });
+        saveSession(code, token);
+      }
       navigate(returnPath);
     } catch (err) {
       errEl.textContent = err.message;
@@ -1442,7 +1461,7 @@ function renderStudentRegister(root) {
             <p class="form-error" id="formError" role="alert"></p>
             <button class="btn-submit" type="submit" id="submitBtn"><span id="submitLabel">${configured ? "Make this memory official" : "Generate demo preview"}</span></button>
             <p class="submit-note">By joining you confirm the details above are yours and accurate.</p>
-            <button type="button" class="btn btn--ghost" id="backBtn6" style="margin-top:10px">← Back</button>
+            <button type="button" class="btn btn--ghost" id="backBtn7" style="margin-top:10px">← Back</button>
           </div>
         </section>
       </form>
@@ -1648,8 +1667,10 @@ function renderStudentRegister(root) {
     }
 
     saveSession(result.participant_code, result.manage_token);
-    root.querySelector("#f-memory-password")?.value = "";
-    root.querySelector("#s-memory-password")?.value = "";
+    const studentPasswordInput = root.querySelector("#f-memory-password");
+    const facultyPasswordInput = root.querySelector("#s-memory-password");
+    if (studentPasswordInput) studentPasswordInput.value = "";
+    if (facultyPasswordInput) facultyPasswordInput.value = "";
     const file = picker.getFile();
     if (file) {
       picker.setBusy(true);
@@ -1719,10 +1740,9 @@ function renderStudentSuccess(root) {
       <div class="page-head">
         <p class="eyebrow reveal">IT'S OFFICIAL</p>
         <h1 class="page-title reveal">Welcome to <em>the club.</em></h1>
-        <p class="page-sub reveal">${esc(profile.name)}, the club just gave you a title. Watch it get tucked away — then keep your pass safe.</p>
+        <p class="page-sub reveal">${esc(profile.name)}, your memory card is ready. Open it whenever you want to revisit your place in the club.</p>
       </div>
       <div class="card-stage" id="cardStage"></div>
-      <div id="pouchSlot"></div>
       <div class="memory-card-open-slot"><button type="button" class="memory-card-open-link" id="cardToggle" hidden>Tap here to open your memory card</button><p class="memory-card-hint" data-memory-card-hint aria-live="polite"></p></div>
       ${passPanelHTML({ code: profile.participant_code, heading: "Your memory pass", blurb: "Share your participant ID so friends can tag you. Keep the private backup safe only if you may need to open your memory on another device." })}
       <p class="status-note reveal">${statusHTML}</p>
@@ -1739,13 +1759,18 @@ function renderStudentSuccess(root) {
       name: profile.name, campus: profile.campus, batch: profile.batch,
       photoUrl: portrait?.photo_url || null, mediaType: portrait?.media_type || "photo"
     });
-    root.querySelector("#cardStage").appendChild(card);
+    card.classList.add("is-stowed");
+    const cardStage = root.querySelector("#cardStage");
+    cardStage.appendChild(card);
+    await prepareCardMedia(card);
+    if (!alive || !root.isConnected) return;
     const pouch = createPouch();
-    root.querySelector("#pouchSlot").appendChild(pouch.element);
+    cardStage.appendChild(pouch.element);
 
     const toggle = root.querySelector("#cardToggle");
     const cardHint = root.querySelector("[data-memory-card-hint]");
-    let stowed = false;
+    let stowed = true;
+    let cardTransitionBusy = false;
     playPouch({ card, pouch, onDone: () => {
       if (root.isConnected) {
         stowed = true;
@@ -1754,17 +1779,28 @@ function renderStudentSuccess(root) {
         cardHint.textContent = "Your card is safely tucked away.";
       }
     } });
-    toggle.addEventListener("click", () => {
+    toggle.addEventListener("click", async () => {
+      if (cardTransitionBusy) return;
+      cardTransitionBusy = true;
+      toggle.disabled = true;
       stowed = !stowed;
       if (stowed) {
-        card.classList.add("is-stowed"); pouch.close(); pouch.seal();
+        card.classList.add("is-stowed");
         toggle.textContent = "Tap here to open your memory card";
+        cardHint.textContent = "Your card is sliding back into its sleeve.";
+        await wait(reduced() ? 0 : 700);
+        pouch.close(); pouch.seal();
         cardHint.textContent = "Your card is safely tucked away.";
       } else {
-        pouch.unseal(); pouch.open(); card.classList.remove("is-stowed");
+        pouch.unseal(); pouch.open();
+        await wait(reduced() ? 0 : 140);
+        card.classList.remove("is-stowed");
         toggle.textContent = "Tuck your memory card away";
         cardHint.textContent = "Your memory card is open.";
+        await wait(reduced() ? 0 : 720);
       }
+      toggle.disabled = false;
+      cardTransitionBusy = false;
     });
 
     wirePassPanel(root, {
@@ -1934,7 +1970,7 @@ function renderFacultyRegister(root) {
             <p class="form-error" id="formError" role="alert"></p>
             <button class="btn-submit" type="submit" id="submitBtn"><span id="submitLabel">${configured ? "Record my place in the club" : "Generate demo preview"}</span></button>
             <p class="submit-note">Thank you for the part you played in all of this.</p>
-            <button type="button" class="btn btn--ghost" id="backBtn6" style="margin-top:10px">← Back</button>
+            <button type="button" class="btn btn--ghost" id="backBtn7" style="margin-top:10px">← Back</button>
           </div>
         </section>
       </form>
@@ -2113,8 +2149,10 @@ function renderFacultyRegister(root) {
     }
 
     saveSession(result.participant_code, result.manage_token);
-    root.querySelector("#f-memory-password")?.value = "";
-    root.querySelector("#s-memory-password")?.value = "";
+    const studentPasswordInput = root.querySelector("#f-memory-password");
+    const facultyPasswordInput = root.querySelector("#s-memory-password");
+    if (studentPasswordInput) studentPasswordInput.value = "";
+    if (facultyPasswordInput) facultyPasswordInput.value = "";
     const file = picker.getFile();
     if (file) {
       picker.setBusy(true);
@@ -3392,6 +3430,23 @@ function renderMemories(root) {
           </section>
 
           <section class="panel">
+            <h3>${p.has_password ? "Update your private password" : "Create your private password"}</h3>
+            <p>Use your participant ID and this password to open My Memories on another device. Choose at least 10 characters.</p>
+            <form id="memoryPasswordForm" novalidate>
+              <div class="field">
+                <label class="field-label" for="m-new-password">New password</label>
+                <input class="input" id="m-new-password" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="At least 10 characters" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="m-confirm-password">Confirm new password</label>
+                <input class="input" id="m-confirm-password" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Enter it again" />
+              </div>
+              <p class="form-error" id="memoryPasswordError" role="alert"></p>
+              <button class="btn btn--soft" type="submit" id="saveMemoryPassword">${p.has_password ? "Update password" : "Set my password"}</button>
+            </form>
+          </section>
+
+          <section class="panel">
             <h3>Your photo or video</h3>
             <p>${portrait ? (portrait.moderation_status === "rejected" ? esc(portrait.rejection_reason || "The team asked for a different photo or video.") : "Replacing your media sends the new file back for review.") : "No photo or video on file yet."}</p>
             <div id="memPicker"></div>
@@ -3439,6 +3494,36 @@ function renderMemories(root) {
         input.checked = previous;
         input.closest(".consent-item").classList.toggle("is-on", previous);
         toast(err.message, "error", 5000);
+      }
+    });
+
+    root.querySelector("#memoryPasswordForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const password = root.querySelector("#m-new-password").value;
+      const confirm = root.querySelector("#m-confirm-password").value;
+      const error = root.querySelector("#memoryPasswordError");
+      const button = root.querySelector("#saveMemoryPassword");
+      error.textContent = "";
+      if (password.length < 10 || password.length > 128) {
+        error.textContent = "Use a password between 10 and 128 characters.";
+        return;
+      }
+      if (password !== confirm) {
+        error.textContent = "Those passwords do not match yet.";
+        return;
+      }
+      button.disabled = true;
+      button.textContent = "Saving…";
+      try {
+        await api.manage({ ...session, action: "set_password", new_password: password });
+        root.querySelector("#m-new-password").value = "";
+        root.querySelector("#m-confirm-password").value = "";
+        button.textContent = "Password saved";
+        toast("Your private password has been updated.", "success", 3500);
+      } catch (err) {
+        error.textContent = err.message;
+        button.disabled = false;
+        button.textContent = p.has_password ? "Update password" : "Set my password";
       }
     });
 
