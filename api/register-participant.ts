@@ -72,6 +72,24 @@ async function sha256Hex(text: string): Promise<string> {
     .map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const PASSWORD_KDF_ITERATIONS = 310_000;
+
+function encodeBase64Url(bytes: Uint8Array): string {
+  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function hashMemoryPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits({
+    name: "PBKDF2", salt, iterations: PASSWORD_KDF_ITERATIONS, hash: "SHA-256",
+  }, key, 256);
+  return ["pbkdf2-sha256", PASSWORD_KDF_ITERATIONS, encodeBase64Url(salt), encodeBase64Url(new Uint8Array(bits))].join("$");
+}
+
 export async function handle(request: Request) {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response({ error: "Method not allowed." }, 405);
@@ -121,6 +139,11 @@ export async function handle(request: Request) {
   const consentParticipation = body.consent_participation === true;
   if (!consentParticipation) {
     return response({ error: "Please accept the participation agreement before registering." }, 400);
+  }
+
+  const memoryPassword = typeof body.memory_password === "string" ? body.memory_password : "";
+  if ([...memoryPassword].length < 10 || [...memoryPassword].length > 128) {
+    return response({ error: "Choose a password between 10 and 128 characters." }, 400);
   }
 
   const consentGallery = body.consent_gallery === true;
@@ -177,6 +200,7 @@ export async function handle(request: Request) {
     return response({ error: "Too many registration attempts. Please try again later." }, 429);
   }
 
+  const managePasswordHash = await hashMemoryPassword(memoryPassword);
   const nowIso = new Date().toISOString();
   const identity = identityCards[randomIndex(identityCards.length)];
 
@@ -223,6 +247,7 @@ export async function handle(request: Request) {
         ...participant,
         participant_code: codeData,
         manage_token_hash: manageTokenHash,
+        manage_password_hash: managePasswordHash,
       })
       .select("id")
       .single();
