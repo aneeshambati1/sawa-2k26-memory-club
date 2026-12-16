@@ -1,6 +1,6 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
-import { cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
+import { cleanupExpiredUploadIntents, cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
 import { randomUUID, createHash } from "node:crypto";
 
 const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
@@ -61,6 +61,8 @@ export async function handle(request) {
   if (!(await allow(db, request, "community-upload-" + action))) {
     return response({ error: "Too many upload requests from this connection. Please try again shortly." }, 429);
   }
+  const expiredCleanupErrors = await cleanupExpiredUploadIntents(db, BUCKET);
+  if (expiredCleanupErrors.length) console.error("Expired upload cleanup deferred:", expiredCleanupErrors);
 
   const limits = await settings(db);
   if (action === "prepare") {
