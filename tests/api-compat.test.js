@@ -297,3 +297,33 @@ test("expired upload sweeper preserves intents with committed media", async () =
   assert.deepEqual(result, []);
   assert.deepEqual(deletedIds, ["intent-orphan"]);
 });
+
+
+test("group photo public-gallery migration defaults existing photos to private", async () => {
+  const migration = await readFile(
+    new URL("../supabase/migrations/015_group_photo_public_consent.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(migration, /public_gallery_requested boolean NOT NULL DEFAULT false/);
+  assert.match(migration, /public_gallery_approved_at timestamptz/);
+});
+
+test("group photo public listing requires every linked person to approve and retain group consent", async () => {
+  const migration = await readFile(
+    new URL("../supabase/migrations/015_group_photo_public_consent.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(migration, /m\.public_gallery_requested IS TRUE/);
+  assert.match(migration, /bool_and\(gpm\.approval_status = 'approved'\)/);
+  assert.match(migration, /bool_and\(gpm\.public_gallery_approved_at IS NOT NULL\)/);
+  assert.match(migration, /bool_and\(gp\.status = 'active' AND gp\.consent_group IS TRUE\)/);
+});
+
+test("group-photo public consent is collected separately from tag approval", async () => {
+  const groupApi = await readFile(new URL("../api/group-photos.ts", import.meta.url), "utf8");
+  const browser = await readFile(new URL("../src/main.js", import.meta.url), "utf8");
+  assert.match(groupApi, /public_gallery_approved_at: publicGalleryConsent \? nowIso : null/);
+  assert.match(groupApi, /public_gallery_requested: intent\.extra\?\.share_publicly === true/);
+  assert.match(browser, /Approve & share publicly/);
+  assert.match(browser, /Request public Community Gallery sharing/);
+});

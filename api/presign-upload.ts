@@ -203,7 +203,7 @@ export async function handle(request) {
       campus: body.campus ? String(body.campus) : participant?.campus || null,
       cohort: body.cohort ? String(body.cohort) : participant?.cohort || null,
       batch_id: batchId,
-      extra: { kind, codes: groupCodes, photo_people: kind === "group" ? photoPeople : [], admin_role: adminRole },
+      extra: { kind, codes: groupCodes, photo_people: kind === "group" ? photoPeople : [], share_publicly: kind === "group" && body.share_publicly === true, admin_role: adminRole },
     };
     const saved = await db.from("upload_intents").insert(item).select("id, media_id, storage_path").single();
     if (saved.error || !saved.data) return response({ error: "Couldn't prepare the upload. Please try again." }, 500);

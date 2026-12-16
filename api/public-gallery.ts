@@ -19,7 +19,7 @@ const knownCohorts = new Set([
 ]);
 
 const mediaPurposes: Record<string, string[]> = {
-  gallery: ["gallery_photo", "gallery_video", "portrait", "staff_portrait"],
+  gallery: ["gallery_photo", "gallery_video", "portrait", "staff_portrait", "group"],
   gallery_photos: ["gallery_photo", "portrait", "staff_portrait"],
   gallery_videos: ["gallery_video"],
   campus: ["fest_photo", "staff_team", "gallery_photo", "portrait", "staff_portrait"],
@@ -385,11 +385,11 @@ export async function handle(request: Request) {
   if (ownerIds.length > 0) {
     const { data: owners } = await supabase
       .from("participants")
-      .select("id, full_name, campus, cohort, consent_common_gallery, consent_gallery, status")
+      .select("id, full_name, campus, cohort, consent_common_gallery, consent_gallery, consent_group, status")
       .in("id", ownerIds);
     // deno-lint-ignore no-explicit-any
     for (const o of (owners || []) as any[]) {
-      const sharingAllowed = o.consent_common_gallery === true || o.consent_gallery === true;
+      const sharingAllowed = o.consent_common_gallery === true || o.consent_gallery === true || o.consent_group === true;
       consentById.set(o.id, o.status === "active" && sharingAllowed);
       ownerById.set(o.id, o);
     }

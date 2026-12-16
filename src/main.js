@@ -486,13 +486,13 @@ const api = {
 
   manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
   staffWall: (payload) => invoke("staff-wall", payload),
-  createGroup: async ({ code, token, files, codes }) => {
+  createGroup: async ({ code, token, files, codes, sharePublicly }) => {
     const saved = [];
     const failures = [];
     for (const file of files) {
       try {
         const prepared = await presignAndUpload("group", [file], {
-          participant_code: code, manage_token: token, codes: codes || []
+          participant_code: code, manage_token: token, codes: codes || [], share_publicly: sharePublicly === true
         });
         const result = await invoke("group-photos", {
           action: "confirm_create", participant_code: code, manage_token: token,
@@ -3082,6 +3082,10 @@ function renderGroups(root) {
             <p class="field-help">Enter an ID and tap +. They'll receive a request to approve the tag.</p>
             <p class="error-text" id="codeError"></p>
           </div>
+          <label class="consent-item" style="margin-top:16px">
+            <span class="switch"><input type="checkbox" id="groupPublicShare" /><span class="switch-track"></span></span>
+            <span class="consent-copy"><strong>Request public Community Gallery sharing</strong><p>Optional. This photo stays private unless every linked participant approves both the tag and public display. Only select this when everyone pictured, including guests, agrees to public sharing.</p></span>
+          </label>
           <p class="form-error" id="groupError" role="alert"></p>
           <button class="btn-submit" id="createBtn"><span id="createLabel">Save group photo</span></button>
         </section>
@@ -3208,7 +3212,8 @@ function renderGroups(root) {
                 <p>Group photo</p>
                 <span>Linked by ${esc(item.uploaded_by)} · ${esc(fmtDate(item.created_at))}</span>
                 <div class="pass-actions">
-                  <button class="btn btn--soft btn--sm" data-respond="approve" data-id="${esc(item.media_id)}">Approve tag</button>
+                  <button class="btn btn--soft btn--sm" data-respond="approve" data-public-gallery="no" data-id="${esc(item.media_id)}">Approve tag privately</button>
+                  ${item.public_gallery_requested ? `<button class="btn btn--soft btn--sm" data-respond="approve" data-public-gallery="yes" data-id="${esc(item.media_id)}">Approve & share publicly</button>` : ""}
                   <button class="btn btn--danger btn--sm" data-respond="reject" data-id="${esc(item.media_id)}">Decline</button>
                 </div>
               </div>
@@ -3241,8 +3246,10 @@ function renderGroups(root) {
     button.disabled = true;
     button.textContent = "Saving…";
     try {
-      await api.group({ ...session, action: "respond", media_id: button.dataset.id, decision: button.dataset.respond });
-      toast(button.dataset.respond === "approve" ? "Added to your group memories." : "Tag declined.", "success", 3500);
+      await api.group({ ...session, action: "respond", media_id: button.dataset.id, decision: button.dataset.respond, public_gallery_consent: button.dataset.publicGallery === "yes" });
+      toast(button.dataset.respond === "approve"
+        ? (button.dataset.publicGallery === "yes" ? "Tag approved and public sharing allowed." : "Added to your private group memories.")
+        : "Tag declined.", "success", 3500);
       detailSlot.innerHTML = "";
       loadLists();
     } catch (error) {
@@ -3387,14 +3394,15 @@ function renderGroups(root) {
     picker.setBusy(true);
 
     try {
-      const result = await api.createGroup({ ...session, files, codes });
+      const sharePublicly = Boolean(root.querySelector("#groupPublicShare")?.checked);
+      const result = await api.createGroup({ ...session, files, codes, sharePublicly });
       if (result.failures?.length) {
         const failedNames = result.failures.map((item) => item.name).join(", ");
         groupError.textContent = `Saved ${result.saved} of ${result.total} photos. Retry these files: ${failedNames}.`;
         toast(`Saved ${result.saved} group photos. Some files need to be retried.`, "error", 6500);
         picker.clear();
       } else {
-        toast(`Saved ${result.saved} group ${result.saved === 1 ? "photo" : "photos"}. ${result.invited || 0} ${result.invited === 1 ? "person was" : "people were"} invited to approve the tag.`, "success", 5500);
+        toast(`Saved ${result.saved} group ${result.saved === 1 ? "photo" : "photos"}. ${result.invited || 0} ${result.invited === 1 ? "person was" : "people were"} invited to approve the tag${sharePublicly ? " and public sharing" : ""}.`, "success", 5500);
         codes = [];
         codePeople.clear();
         renderChips();

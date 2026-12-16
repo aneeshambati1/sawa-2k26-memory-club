@@ -293,6 +293,7 @@ export async function handle(request: Request) {
     const { error: mediaError } = await supabase.from("media").insert({
       id: intent.media_id, participant_id: me.id, storage_path: intent.storage_path,
       bucket: intent.bucket || BUCKET, media_type: "photo", purpose: "group", moderation_status: "pending",
+      public_gallery_requested: intent.extra?.share_publicly === true,
       reviewed_at: null, caption: intent.caption, size_bytes: intent.size_bytes, mime_type: intent.mime_type,
       campus: me.campus, cohort: me.cohort,
     });
@@ -301,8 +302,9 @@ export async function handle(request: Request) {
       if (cleanupErrors.length) console.error("Group media insert cleanup failed:", cleanupErrors);
       return response({ error: "Couldn't save the group photo. Please try again." }, 500);
     }
+    const sharePublicly = intent.extra?.share_publicly === true;
     const members = [
-      { media_id: intent.media_id, participant_id: me.id, approval_status: "approved", approved_at: nowIso, invited_by: me.id },
+      { media_id: intent.media_id, participant_id: me.id, approval_status: "approved", approved_at: nowIso, public_gallery_approved_at: sharePublicly ? nowIso : null, invited_by: me.id },
       ...resolved.people.map((person: any) => ({ media_id: intent.media_id, participant_id: person.id, approval_status: "pending", invited_by: me.id })),
     ];
     // Non-registered people are photo credits, not UNVI accounts or approvals.
@@ -353,7 +355,7 @@ export async function handle(request: Request) {
     const { data, error } = await supabase
       .from("group_photo_members")
       .select(
-        "approval_status, media!inner(id, storage_path, bucket, caption, photo_credits, created_at, moderation_status, participant_id, removed_at, participants(full_name))",
+        "approval_status, public_gallery_approved_at, media!inner(id, storage_path, bucket, caption, photo_credits, created_at, moderation_status, participant_id, removed_at, public_gallery_requested, participants(full_name))",
       )
       .eq("participant_id", me.id)
       .neq("media.moderation_status", "rejected")
@@ -394,6 +396,8 @@ export async function handle(request: Request) {
         uploaded_by: row.media.participants?.full_name || "A participant",
         created_at: row.media.created_at,
         photo_url: urlByObject.get(`${row.media.bucket || BUCKET}::${row.media.storage_path}`) || null,
+        public_gallery_requested: row.media.public_gallery_requested === true,
+        public_gallery_approved_at: row.public_gallery_approved_at || null,
         people: row.approval_status === "approved" && Array.isArray(row.media.photo_credits) ? row.media.photo_credits : [],
         is_owner: row.media.participant_id === me.id,
       };
@@ -414,7 +418,7 @@ export async function handle(request: Request) {
 
     const { data: membership } = await supabase
       .from("group_photo_members")
-      .select("id, approval_status, media!inner(participant_id)")
+      .select("id, approval_status, media!inner(participant_id, public_gallery_requested)")
       .eq("media_id", mediaId)
       .eq("participant_id", me.id)
       .maybeSingle();
@@ -425,12 +429,24 @@ export async function handle(request: Request) {
       return response({ error: "You uploaded this photo — you're already part of it." }, 400);
     }
 
+    const publicGalleryConsent = body.public_gallery_consent === true;
+    if (publicGalleryConsent && decision !== "approve") {
+      return response({ error: "Public gallery consent can only be given when approving the tag." }, 400);
+    }
+    if (publicGalleryConsent &&
+        ((membership as any).media?.public_gallery_requested !== true ||
+         me.status !== "active" || me.consent_group !== true)) {
+      return response({ error: "The uploader has not requested public sharing, or your group-photo permission is off." }, 403);
+    }
+
+    const memberUpdate: Record<string, unknown> = {
+      approval_status: decision === "approve" ? "approved" : "rejected",
+      approved_at: decision === "approve" ? nowIso : null,
+      public_gallery_approved_at: publicGalleryConsent ? nowIso : null,
+    };
     const { error: respondError } = await supabase
       .from("group_photo_members")
-      .update({
-        approval_status: decision === "approve" ? "approved" : "rejected",
-        approved_at: decision === "approve" ? nowIso : null,
-      })
+      .update(memberUpdate)
       .eq("id", membership.id);
 
     if (respondError) {
@@ -571,12 +587,21 @@ export async function handle(request: Request) {
 
     const { data: media } = await supabase
       .from("media")
-      .select("participant_id")
+      .select("participant_id, purpose, public_gallery_requested")
       .eq("id", mediaId)
       .maybeSingle();
     if (!media) return response({ error: "Photo not found." }, 404);
     if (media.participant_id === me.id) {
       return response({ error: "You uploaded this photo. Use delete_photo to remove it entirely." }, 400);
+    }
+
+    if (media.purpose === "group" && media.public_gallery_requested === true) {
+      const { error: withdrawError } = await supabase.from("media")
+        .update({ public_gallery_requested: false }).eq("id", mediaId);
+      if (withdrawError) {
+        console.error("Group public-sharing withdrawal after tag removal failed:", withdrawError.message);
+        return response({ error: "Could not withdraw public sharing before removing your tag." }, 500);
+      }
     }
 
     const { error: removeError } = await supabase
