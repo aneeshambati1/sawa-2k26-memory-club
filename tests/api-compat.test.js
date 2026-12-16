@@ -8,6 +8,7 @@ import {
   parseOrFilter,
   parseNotFilter,
   buildUpsertConflictSql,
+  // no-op
 } from "../api/_lib/supabase-compat.js";
 
 test("media_gallery_ranked is queried as a set-returning function", () => {
@@ -173,4 +174,17 @@ test("participant credential lookup accepts a PIN-issued session token", async (
   assert.equal(await findParticipantByTokenHash(db, "UNVI-260001", "session-hash"), participant);
   assert.equal(calls.length, 2);
   assert.equal(calls[1].manage_session_token_hash, "session-hash");
+});
+
+
+test("participant storage quota counts every new upload against the shared cap", async () => {
+  const { wouldExceedQuota } = await import("../api/_lib/upload-limits.js");
+  assert.equal(wouldExceedQuota(900, 200, 1000), true);
+  assert.equal(wouldExceedQuota(700, 200, 1000), false);
+});
+
+test("replacing a portrait frees the prior portrait bytes before quota check", async () => {
+  const { wouldExceedQuota } = await import("../api/_lib/upload-limits.js");
+  assert.equal(wouldExceedQuota(950, 200, 1000, 300), false);
+  assert.equal(wouldExceedQuota(950, 400, 1000, 300), true);
 });
