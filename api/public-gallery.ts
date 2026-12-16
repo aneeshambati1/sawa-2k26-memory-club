@@ -108,15 +108,23 @@ async function autoPublishConsentedUploads(supabase: any): Promise<void> {
     if (error) console.error("Consented portrait auto-publish failed:", error.message);
   }
 
-  const { data: galleryOwners, error: galleryError } = await supabase
-    .from("participants").select("id")
-    .eq("status", "active")
-    .or("consent_common_gallery.eq.true,consent_gallery.eq.true");
-  if (galleryError) {
-    console.error("Gallery consent lookup failed:", galleryError.message);
+  // Query each consent separately: the lightweight Neon compatibility
+  // QueryBuilder intentionally supports simple filters, not Supabase .or().
+  const [commonGalleryResult, festGalleryResult] = await Promise.all([
+    supabase.from("participants").select("id")
+      .eq("status", "active").eq("consent_common_gallery", true),
+    supabase.from("participants").select("id")
+      .eq("status", "active").eq("consent_gallery", true),
+  ]);
+  if (commonGalleryResult.error || festGalleryResult.error) {
+    console.error("Gallery consent lookup failed:",
+      commonGalleryResult.error?.message || festGalleryResult.error?.message);
     return;
   }
-  const galleryIds = [...new Set((galleryOwners || []).map((row: any) => row.id).filter(Boolean))];
+  const galleryIds = [...new Set([
+    ...(commonGalleryResult.data || []),
+    ...(festGalleryResult.data || []),
+  ].map((row: any) => row.id).filter(Boolean))];
   if (galleryIds.length) {
     const { error } = await supabase.from("media").update({
       moderation_status: "approved", reviewed_at: now, rejection_reason: null,
