@@ -1,6 +1,7 @@
 import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
+import { wouldExceedQuota } from "./_lib/upload-limits.js";
 import { randomUUID, createHash } from "node:crypto";
 
 const corsHeaders = {
@@ -111,17 +112,32 @@ export async function handle(request) {
 
   const usageRow = participant
     ? await db.from("storage_usage").select("bytes_used, file_count").eq("participant_id", participant.id).maybeSingle()
-    : { data: { bytes_used: 0, file_count: 0 } };
+    : { data: { bytes_used: 0, file_count: 0 }, error: null };
+  if (participant && usageRow.error) {
+    console.error("Participant storage usage lookup failed:", usageRow.error.message);
+    return response({ error: "We couldn't check your storage allowance. Please try again." }, 503);
+  }
   const usage = usageRow.data || { bytes_used: 0, file_count: 0 };
   let previousPortrait = [];
   if (kind === "portrait") {
     const old = await db.from("media").select("size_bytes").eq("participant_id", participant.id).in("purpose", ["portrait", "staff_portrait"]);
+    if (old.error) {
+      console.error("Previous portrait size lookup failed:", old.error.message);
+      return response({ error: "We couldn't check your storage allowance. Please try again." }, 503);
+    }
     previousPortrait = old.data || [];
   }
   const replacedBytes = previousPortrait.reduce((total, row) => total + Number(row.size_bytes || 0), 0);
   const totalBytes = files.reduce((total, file) => total + Number(file?.size || 0), 0);
-  if (kind === "portrait" && Number(usage.bytes_used || 0) - replacedBytes + totalBytes > settings.participant_quota_bytes) {
-    return response({ error: "This upload would exceed your storage limit. Remove an older upload first." }, 413);
+  if (participant && wouldExceedQuota(
+    usage.bytes_used,
+    totalBytes,
+    settings.participant_quota_bytes,
+    kind === "portrait" ? replacedBytes : 0,
+  )) {
+    return response({
+      error: "This upload would exceed your 1 GB storage allowance. Remove an older upload first.",
+    }, 413);
   }
 
   if (kind !== "gallery" && files.length !== 1) return response({ error: "Upload one file at a time for this action." }, 400);
@@ -184,7 +200,10 @@ export async function handle(request) {
     const saved = await db.from("upload_intents").insert(item).select("id, media_id, storage_path").single();
     if (saved.error || !saved.data) return response({ error: "Couldn't prepare the upload. Please try again." }, 500);
     const signed = await db.storage.from(BUCKET).createSignedUploadUrl(path, type, 600);
-    if (signed.error || !signed.data?.signedURL) return response({ error: "Couldn't create a secure upload link." }, 503);
+    if (signed.error || !signed.data?.signedURL) {
+      await db.from("upload_intents").delete().eq("id", item.id);
+      return response({ error: "Couldn't create a secure upload link." }, 503);
+    }
     prepared.push({
       intent_id: item.id,
       media_id: mediaId,
