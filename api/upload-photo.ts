@@ -2,6 +2,7 @@ import { createClient } from "./_lib/supabase-compat.js";
 import { createVercelRequest, sendVercelResponse, sendVercelError } from "./_lib/vercel-request.js";
 import { findParticipantByTokenHash } from "./_lib/participant-auth.js";
 import { wouldExceedQuota } from "./_lib/upload-limits.js";
+import { cleanupUploadedIntents } from "./_lib/upload-cleanup.js";
 import {
   canPublishParticipantPortrait,
   canUploadParticipantGallery,
@@ -241,14 +242,27 @@ export async function handle(request: Request) {
       const { data: intents, error: intentError } = await supabase
         .from("upload_intents").select("*")
         .eq("participant_id", me.id).in("id", intentIds);
-      if (intentError || !intents || intents.length !== intentIds.length) {
+      if (intentError) {
+        console.error("Upload intent lookup failed:", intentError.message);
+        return response({ error: "Upload sessions are temporarily unavailable. Please try again." }, 503);
+      }
+      if (!intents || intents.length !== intentIds.length) {
+        if (intents?.length) {
+          const cleanupErrors = await cleanupUploadedIntents(supabase, intents, BUCKET);
+          if (cleanupErrors.length) console.error("Partial upload intent cleanup failed:", cleanupErrors);
+        }
         return response({ error: "One or more upload sessions expired. Please upload again." }, 409);
       }
       const now = Date.now();
       for (const intent of intents) {
-        if (intent.consumed_at || new Date(intent.expires_at).getTime() <= now ||
+        if (intent.consumed_at) {
+          return response({ error: "An upload session was already used. Please refresh My Memories and try again." }, 409);
+        }
+        if (new Date(intent.expires_at).getTime() <= now ||
             !["portrait", "staff_portrait", "gallery_photo", "gallery_video"].includes(intent.purpose)) {
-          return response({ error: "An upload session expired or was already used. Please upload again." }, 409);
+          const cleanupErrors = await cleanupUploadedIntents(supabase, intents, BUCKET);
+          if (cleanupErrors.length) console.error("Expired upload cleanup failed:", cleanupErrors);
+          return response({ error: "An upload session expired. Please upload again." }, 409);
         }
         const intentBucket = storageBucket(intent.bucket);
         const { data: object, error: headError } = await supabase.storage.from(intentBucket).headObject(intent.storage_path);
@@ -265,6 +279,8 @@ export async function handle(request: Request) {
             expected_mime: String(intent.mime_type),
             actual_mime: object?.contentType || null,
           });
+          const cleanupErrors = await cleanupUploadedIntents(supabase, intents, BUCKET);
+          if (cleanupErrors.length) console.error("Incomplete upload cleanup failed:", cleanupErrors);
           return response({ error: intent.file_name + ": the file did not finish uploading. Please try again." }, 409);
         }
       }
@@ -273,21 +289,31 @@ export async function handle(request: Request) {
       const autoApproved = intents.every((intent: any) => autoApproveForConsent(intent.purpose, me));
       const moderationStatus = autoApproved ? "approved" : "pending";
       const reviewedAt = autoApproved ? new Date().toISOString() : null;
-      if (intents.some((i: any) => i.extra?.kind !== kind)) return response({ error: "This upload batch is invalid." }, 400);
-      if (kind === "portrait" && intents.length !== 1) return response({ error: "Upload one portrait at a time." }, 400);
-      if (kind === "gallery" && (intents.length > settings.max_files_per_batch ||
-          intents.some((i: any) => i.batch_id !== intents[0].batch_id))) {
+      if (intents.some((i: any) => i.extra?.kind !== kind)) {
+        await cleanupUploadedIntents(supabase, intents, BUCKET);
         return response({ error: "This upload batch is invalid." }, 400);
       }
-      if (!["portrait", "gallery"].includes(kind)) return response({ error: "Unknown upload mode." }, 400);
+      if (kind === "portrait" && intents.length !== 1) {
+        await cleanupUploadedIntents(supabase, intents, BUCKET);
+        return response({ error: "Upload one portrait at a time." }, 400);
+      }
+      if (kind === "gallery" && (intents.length > settings.max_files_per_batch ||
+          intents.some((i: any) => i.batch_id !== intents[0].batch_id))) {
+        await cleanupUploadedIntents(supabase, intents, BUCKET);
+        return response({ error: "This upload batch is invalid." }, 400);
+      }
+      if (!["portrait", "gallery"].includes(kind)) {
+        await cleanupUploadedIntents(supabase, intents, BUCKET);
+        return response({ error: "Unknown upload mode." }, 400);
+      }
 
       const usage = await usageOf(supabase, me.id);
       const totalIncomingBytes = intents.reduce((n: number, intent: any) => n + Number(intent.size_bytes || 0), 0);
       if (kind === "gallery" && wouldExceedQuota(
         usage.bytes_used, totalIncomingBytes, settings.participant_quota_bytes,
       )) {
-        await removeStoredRows(supabase, intents.map((i: any) => ({ bucket: i.bucket, storage_path: i.storage_path })));
-        await supabase.from("upload_intents").delete().in("id", intentIds);
+        const cleanupErrors = await cleanupUploadedIntents(supabase, intents, BUCKET);
+        if (cleanupErrors.length) console.error("Rejected upload cleanup failed:", cleanupErrors);
         return response({ error: "This batch would exceed your 1 GB storage allowance. Remove older uploads first." }, 413);
       }
       if (kind === "portrait") {
