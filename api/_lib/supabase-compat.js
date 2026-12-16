@@ -63,6 +63,22 @@ function ident(value) {
   }
   return parts.map((part) => '"' + part.replace(/"/g, '""') + '"').join(".");
 }
+
+// Parse only the small, parameterized PostgREST OR subset used by the admin
+// registration search. Values are always sent as query parameters, never SQL.
+export function parseOrFilter(expression) {
+  const terms = String(expression || "").split(",");
+  if (!terms.length || terms.some((term) => !term.trim())) {
+    throw new Error("Invalid OR filter.");
+  }
+  return terms.map((term) => {
+    const match = term.trim().match(/^([a-zA-Z_][a-zA-Z0-9_]*)\\.ilike\\.(.+)$/i);
+    if (!match) {
+      throw new Error("Unsupported OR filter. Use column.ilike.pattern alternatives.");
+    }
+    return { column: match[1], op: "ILIKE", value: match[2] };
+  });
+}
 function splitTopLevel(input) {
   const out = [];
   let depth = 0, start = 0;
@@ -154,6 +170,7 @@ class QueryBuilder {
     this.operation = "select";
     this.selection = "*";
     this.filters = [];
+    this.orGroups = [];
     this.orders = [];
     this.limitValue = null;
     this.offsetValue = 0;
@@ -184,6 +201,7 @@ class QueryBuilder {
   gte(column, value) { this.filters.push({ column, op: ">=", value }); return this; }
   lt(column, value) { this.filters.push({ column, op: "<", value }); return this; }
   lte(column, value) { this.filters.push({ column, op: "<=", value }); return this; }
+  or(expression) { this.orGroups.push(parseOrFilter(expression)); return this; }
   order(column, options = {}) { this.orders.push({ column, ascending: options.ascending !== false }); return this; }
   limit(value) { this.limitValue = Math.max(0, Number(value) || 0); return this; }
   range(from, to) { this.offsetValue = Math.max(0, Number(from) || 0); this.limitValue = Math.max(0, Number(to) - this.offsetValue + 1); return this; }
@@ -227,6 +245,15 @@ class QueryBuilder {
         clauses.push(col + " " + filter.op + " $" + (startAt + params.length));
         params.push(filter.value);
       }
+    }
+    for (const group of this.orGroups) {
+      const terms = group.map((filter) => {
+        const col = qualifyColumn(filter.column, this.table, aliases);
+        const parameter = startAt + params.length;
+        params.push(filter.value);
+        return col + " ILIKE $" + parameter;
+      });
+      clauses.push("(" + terms.join(" OR ") + ")");
     }
     return { sql: clauses.length ? " WHERE " + clauses.join(" AND ") : "", params };
   }
