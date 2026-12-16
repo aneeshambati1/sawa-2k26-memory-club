@@ -263,3 +263,37 @@ test("community-upload source uses shared cleanup for failed confirmations", asy
   assert.match(source, /cleanupPreparedIntents\(\)/);
   assert.match(source, /Community upload intent consumption failed/);
 });
+
+
+test("expired upload sweeper preserves intents with committed media", async () => {
+  const { cleanupExpiredUploadIntents } = await import("../api/_lib/upload-cleanup.js");
+  const deletedIds = [];
+  const tables = {
+    upload_intents: [
+      { id: "intent-linked", media_id: "media-linked", storage_path: "saved.jpg", bucket: "private" },
+      { id: "intent-orphan", media_id: "media-orphan", storage_path: "orphan.jpg", bucket: "private" },
+    ],
+  };
+  const db = {
+    from: (table) => {
+      let chosen = [];
+      const query = {
+        select: () => query,
+        is: () => query,
+        lte: () => query,
+        limit: async () => ({ data: tables[table] || [], error: null }),
+        in: async (column, values) => {
+          if (table === "media") return { data: [{ id: "media-linked" }], error: null };
+          deletedIds.push(...values);
+          return { error: null };
+        },
+        delete: () => query,
+      };
+      return query;
+    },
+    storage: { from: () => ({ remove: async () => ({ error: null }) }) },
+  };
+  const result = await cleanupExpiredUploadIntents(db, "private");
+  assert.deepEqual(result, []);
+  assert.deepEqual(deletedIds, ["intent-orphan"]);
+});
