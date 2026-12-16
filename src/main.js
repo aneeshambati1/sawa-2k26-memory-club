@@ -384,7 +384,11 @@ async function currentAccessToken() {
 async function readApiResponse(res, fallback) {
   let data = {};
   try { data = await res.json(); } catch { /* non-JSON response */ }
-  if (!res.ok) throw new Error(data.error || fallback || "Something went wrong. Please try again.");
+  if (!res.ok) {
+    const error = new Error(data.error || fallback || "Something went wrong. Please try again.");
+    error.status = res.status;
+    throw error;
+  }
   return data;
 }
 
@@ -1821,7 +1825,7 @@ function renderStudentSuccess(root) {
   if (!session) {
     root.innerHTML = `<div class="page"><div class="empty-state">
       <h2>Your memory pass isn't open in this tab</h2>
-      <p>You don't need to register again. Open My Memories and enter the participant ID and private token from your saved pass.</p>
+      <p>You don't need to register again. Open My Memories and enter your participant ID and 4-digit PIN. Older accounts can use their recovery key.</p>
       <a class="btn btn--primary" href="#/memories">Open My Memories</a>
       <a class="link-btn" href="#/">Back to welcome</a>
     </div></div>`;
@@ -3038,7 +3042,7 @@ function renderGroups(root) {
         </div>
         <section class="panel group-signin-panel">
           <h3>Open your memory card first</h3>
-          <p>Your name and participant ID fill in automatically when your memory is open on this device. No separate password is needed here.</p>
+          <p>Your name and participant ID fill in automatically when your memory is open on this device. No separate PIN is needed here.</p>
           <a class="btn btn--soft" href="#/memories">Open My Memories</a>
         </section>
       </div>`;
@@ -3431,7 +3435,10 @@ function renderMemories(root) {
     try { data = await api.manage({ ...session, action: "lookup" }); }
     catch (err) {
       if (!alive || !root.isConnected) return;
-      clearSession();
+      // Do not erase a valid saved pass for a temporary network, rate-limit,
+      // timeout or server error. Only clear credentials when the API rejects
+      // the session or confirms that the participant record is gone.
+      if (err?.status === 401 || err?.status === 410) clearSession();
       root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't open your shelf</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Try again</a></div></div>`;
       return;
     }
@@ -3606,7 +3613,7 @@ function renderMemories(root) {
         await api.manage({ ...session, action: "set_password", new_password: password });
         root.querySelector("#m-new-password").value = "";
         root.querySelector("#m-confirm-password").value = "";
-        button.textContent = "Password saved";
+        button.textContent = "PIN saved";
         toast("Your 4-digit PIN has been updated.", "success", 3500);
       } catch (err) {
         error.textContent = err.message;
