@@ -124,3 +124,53 @@ test("ordinary upserts still update non-conflict columns", () => {
     ' ON CONFLICT ("user_id") DO UPDATE SET "role" = EXCLUDED."role", "created_by" = EXCLUDED."created_by"',
   );
 });
+
+
+test("participant credential lookup accepts the original recovery token", async () => {
+  const { findParticipantByTokenHash } = await import("../api/_lib/participant-auth.js");
+  const participant = { participant_code: "UNVI-260001", manage_token_hash: "recovery-hash" };
+  const calls = [];
+  const db = {
+    from: (table) => {
+      assert.equal(table, "participants");
+      const predicates = {};
+      const query = {
+        select: () => query,
+        eq: (column, value) => { predicates[column] = value; return query; },
+        maybeSingle: async () => {
+          calls.push({ ...predicates });
+          return { data: predicates.manage_token_hash === "recovery-hash" ? participant : null };
+        },
+      };
+      return query;
+    },
+  };
+
+  assert.equal(await findParticipantByTokenHash(db, "UNVI-260001", "recovery-hash"), participant);
+  assert.equal(calls.length, 1);
+});
+
+test("participant credential lookup accepts a PIN-issued session token", async () => {
+  const { findParticipantByTokenHash } = await import("../api/_lib/participant-auth.js");
+  const participant = { participant_code: "UNVI-260001", manage_session_token_hash: "session-hash" };
+  const calls = [];
+  const db = {
+    from: (table) => {
+      assert.equal(table, "participants");
+      const predicates = {};
+      const query = {
+        select: () => query,
+        eq: (column, value) => { predicates[column] = value; return query; },
+        maybeSingle: async () => {
+          calls.push({ ...predicates });
+          return { data: predicates.manage_session_token_hash === "session-hash" ? participant : null };
+        },
+      };
+      return query;
+    },
+  };
+
+  assert.equal(await findParticipantByTokenHash(db, "UNVI-260001", "session-hash"), participant);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].manage_session_token_hash, "session-hash");
+});
