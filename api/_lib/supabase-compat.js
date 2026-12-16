@@ -71,10 +71,11 @@ export function parseOrFilter(expression) {
   if (!terms.length || terms.some((term) => !term.trim())) {
     throw new Error("Invalid OR filter.");
   }
+  const allowedColumns = new Set(["full_name", "participant_code"]);
   return terms.map((term) => {
     const match = term.trim().match(/^([a-zA-Z_][a-zA-Z0-9_]*)\.ilike\.(.+)$/i);
-    if (!match) {
-      throw new Error("Unsupported OR filter. Use column.ilike.pattern alternatives.");
+    if (!match || !allowedColumns.has(match[1])) {
+      throw new Error("Unsupported OR filter. Only registration name and participant-code search is supported.");
     }
     return { column: match[1], op: "ILIKE", value: match[2] };
   });
