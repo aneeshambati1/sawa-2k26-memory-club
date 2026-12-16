@@ -1067,9 +1067,9 @@ function wirePassPanel(root, { code, token, profileLines, filename }) {
     downloadText(filename, [
       "UNVI 2K26 — THE MEMORY CLUB", "Your memory pass", "================================",
       ...profileLines, "",
-      `Secret token:    ${token}`, "",
+      `Private pass key: ${token}`, "",
       "Keep this file private. The participant ID is public and can be shared",
-      "so friends can link you in group photos. The secret token is yours only —",
+      "so friends can link you in group photos. The private pass key is yours only —",
       "it unlocks your photo, your permissions and your deletion request.", "",
       BRAND.years
     ].join("\n"));
@@ -2168,8 +2168,8 @@ const GALLERY_TABS = [
 ];
 
 function renderGallery(root) {
-  // Lead with registered portraits; community uploads remain one tap away.
-  let tab = "common";
+  // Lead with the public gallery: consented registration portraits and community uploads.
+  let tab = "gallery";
   let campus = "";
   let batch = "";
   let level = "";
