@@ -253,7 +253,21 @@ export async function handle(request: Request) {
     const resolved = await resolveCodes(supabase, Array.isArray(intent.extra?.codes) ? intent.extra.codes : [], me.id);
     if (resolved.error) return response({ error: resolved.error, unknown_codes: resolved.unknown_codes }, 400);
     const limits = await maxPhotoBytes(supabase);
-    const { data: usage } = await supabase.from("storage_usage").select("bytes_used").eq("participant_id", me.id).maybeSingle();
+    const { data: usage, error: usageError } = await supabase.from("storage_usage")
+      .select("bytes_used").eq("participant_id", me.id).maybeSingle();
+    if (usageError) {
+      console.error("Group upload quota lookup failed:", usageError.message);
+      const bucket = intent.bucket || BUCKET;
+      const { error: removeError } = await supabase.storage.from(bucket).remove([intent.storage_path]);
+      const { error: intentDeleteError } = await supabase.from("upload_intents").delete().eq("id", intent.id);
+      if (removeError || intentDeleteError) {
+        console.error("Group upload cleanup after quota lookup failure failed:", {
+          storage: removeError?.message || null,
+          intent: intentDeleteError?.message || null,
+        });
+      }
+      return response({ error: "We couldn't check your storage allowance. Please try again." }, 503);
+    }
     if (Number(usage?.bytes_used || 0) + Number(intent.size_bytes) > limits.quota) {
       // The browser already PUT the image to private object storage. Remove
       // both the object and intent on a quota race so it cannot become orphaned.
