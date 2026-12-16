@@ -1015,10 +1015,12 @@ async function playPouch({ card, pouch, onDone }) {
   // Reveal the fully decoded card, then let it settle straight into the sleeve.
   // Avoid viewport-to-viewport transforms; those caused mobile layout jumps.
   pouch.open();
+  card.style.zIndex = "4";
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   card.classList.remove("is-stowed");
   await wait(880);
   card.classList.add("is-stowed");
+  card.style.zIndex = "2";
   await wait(680);
   pouch.close();
   await wait(150);
