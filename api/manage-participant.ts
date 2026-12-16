@@ -273,17 +273,17 @@ export async function handle(request: Request) {
       return response({ error: "Choose exactly 4 digits for your PIN." }, 400);
     }
     if (me.status === "deletion_requested") {
-      return response({ error: "Cancel your deletion request before changing your password." }, 409);
+      return response({ error: "Cancel your deletion request before changing your PIN." }, 409);
     }
     const { error: passwordError } = await supabase
       .from("participants")
       .update({ manage_password_hash: await hashMemoryPassword(password) })
       .eq("id", me.id);
     if (passwordError) {
-      console.error("Password update failed:", passwordError.message);
-      return response({ error: "Couldn't save your password. Please try again." }, 500);
+      console.error("PIN update failed:", passwordError.message);
+      return response({ error: "Couldn't save your PIN. Please try again." }, 500);
     }
-    return response({ success: true, message: "Your private password was saved." });
+    return response({ success: true, message: "Your 4-digit PIN was saved." });
   }
 
   /* ---------- LOOKUP / MY MEMORIES ---------- */
