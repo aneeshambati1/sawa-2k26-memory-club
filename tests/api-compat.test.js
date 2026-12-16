@@ -78,5 +78,5 @@ test("admin OR search parses parameterized ILIKE alternatives", () => {
 test("OR search rejects unsupported operators and malformed terms", () => {
   assert.throws(() => parseOrFilter("full_name.eq.aneesh"));
   assert.throws(() => parseOrFilter("full_name.ilike.%a%,"));
-  assert.throws(() => parseOrFilter('full_name.ilike.%a%; DROP TABLE participants'));
+  assert.throws(() => parseOrFilter("full_name.ilike.%a%,id.eq.1"));
 });
