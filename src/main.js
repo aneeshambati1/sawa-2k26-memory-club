@@ -13,11 +13,25 @@ const NEON_URL = import.meta.env.VITE_NEON_URL || "";
 const API_BASE = "/api";
 // Private Neon storage was verified with a live signed upload on this Preview branch.
 const MEDIA_UPLOADS_PAUSED = false;
-const configured = Boolean(NEON_URL);
-const sb = configured ? createClient(NEON_URL) : null;
+const configured = true;
+const localAuthStub = {
+  auth: {
+    getSession: async () => ({ data: { session: null }, error: null }),
+    signInWithOtp: async () => ({
+      data: null,
+      error: { message: "Admin sign-in requires Neon Auth (set VITE_NEON_URL and NEON_AUTH_JWKS_URL)." }
+    }),
+    verifyOtp: async () => ({
+      data: null,
+      error: { message: "Admin sign-in requires Neon Auth (set VITE_NEON_URL and NEON_AUTH_JWKS_URL)." }
+    }),
+    signOut: async () => ({ error: null })
+  }
+};
+const sb = NEON_URL ? createClient(NEON_URL) : localAuthStub;
 
-if (!configured) {
-  console.warn("[UNVI] Neon is not configured. Set VITE_NEON_URL in the deployment environment.");
+if (!NEON_URL) {
+  console.warn("[UNVI] VITE_NEON_URL is not set — running against local in-memory /api preview stubs.");
 }
 
 /* ---------- CONSTANTS ---------- */
