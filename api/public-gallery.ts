@@ -8,7 +8,7 @@ const corsHeaders = {
 };
 
 const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
-const SIGNED_URL_SECONDS = 3600;
+const SIGNED_URL_SECONDS = 600;
 
 const campuses = ["Benz Circle", "HT Line", "Novotel", "Edupugallu"];
 
@@ -378,18 +378,14 @@ export async function handle(request: Request) {
   const hasMore = sourceRows.length > limit;
   let rows = pageRows;
 
-  // Owner privacy, signed URLs, and like information are independent reads.
-  // Run them together to avoid serial database + storage round trips.
+  // Check participant privacy first. Never issue signed media URLs for rows
+  // whose owner is inactive or has withdrawn the sharing permission.
   const ownerIds = [...new Set(rows.map((r) => r.participant_id).filter(Boolean))];
-  const [ownersResult, urls, likeData] = await Promise.all([
-    ownerIds.length
-      ? supabase.from("participants")
-          .select("id, full_name, campus, cohort, consent_common_gallery, consent_gallery, status")
-          .in("id", ownerIds)
-      : Promise.resolve({ data: [], error: null }),
-    signPaths(supabase, rows.map((r) => ({ path: r.storage_path, bucket: r.bucket }))),
-    likeInfo(supabase, rows.map((r) => r.id), visitorKey),
-  ]);
+  const ownersResult = ownerIds.length
+    ? await supabase.from("participants")
+        .select("id, full_name, campus, cohort, consent_common_gallery, consent_gallery, status")
+        .in("id", ownerIds)
+    : { data: [], error: null };
   const consentById = new Map<string, boolean>();
   const ownerById = new Map<string, any>();
   // deno-lint-ignore no-explicit-any
@@ -400,6 +396,12 @@ export async function handle(request: Request) {
   }
   // Community uploads stay visible only while the owner still consents.
   rows = rows.filter((row) => !row.participant_id || consentById.get(row.participant_id) === true);
+
+  // The remaining storage-signing and like reads can run concurrently.
+  const [urls, likeData] = await Promise.all([
+    signPaths(supabase, rows.map((r) => ({ path: r.storage_path, bucket: r.bucket }))),
+    likeInfo(supabase, rows.map((r) => r.id), visitorKey),
+  ]);
   const { counts, liked } = likeData;
 
   const items = rows.map((row) => {
