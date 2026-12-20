@@ -606,3 +606,18 @@ body.archive-viewing { overflow:hidden; }
   .memory-card-stage--interactive::before,.memory-card-stage--interactive::after { animation:none; }
   .archive-scene--fallback .archive-scene-fallback-card { animation:none; }
 }
+
+/* Preserve native hidden-state semantics after component styling. */
+.archive-lightbox[hidden],
+.archive-lightbox-arrow[hidden],
+.memory-card-open-link[hidden] { display:none !important; }
+
+/* Keep the WebGL interaction surface easy to recognize on touch devices. */
+.archive-scene-canvas { touch-action:none; }
+.archive-scene-stage { cursor:grab; }
+.archive-scene-stage:active { cursor:grabbing; }
+
+@media (max-width:520px) {
+  .archive-scene-stage { touch-action:pan-y; }
+  .archive-scene-canvas { touch-action:pan-y; }
+}
