@@ -2558,6 +2558,7 @@ function renderGallery(root) {
   function closeLightbox() {
     if (lightbox.hidden) return;
     lightbox.classList.remove("is-open");
+    lightboxVisual.querySelector("video")?.pause();
     document.body.classList.remove("archive-viewing");
     window.setTimeout(() => { lightbox.hidden = true; }, reduced() ? 0 : 240);
     if (lastGalleryFocus && lastGalleryFocus.isConnected) lastGalleryFocus.focus();
@@ -2933,6 +2934,20 @@ function renderGallery(root) {
     if (event.key === "Escape") closeLightbox();
     if (event.key === "ArrowLeft") stepLightbox(-1);
     if (event.key === "ArrowRight") stepLightbox(1);
+    if (event.key === "Tab") {
+      const focusable = Array.from(lightbox.querySelectorAll('button:not([hidden]), a[href], video[controls]'))
+        .filter((element) => !element.disabled);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
   };
   document.addEventListener("keydown", onLightboxKey);
   lightboxClose.addEventListener("click", closeLightbox);
