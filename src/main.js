@@ -968,24 +968,35 @@ function createPhotoPicker({ variant = "student", multiple = false, credit = "",
 function createIdentityCard({ title, message, name, campus, batch, photoUrl, mediaType }) {
   const card = document.createElement("article");
   card.className = "identity-card";
-  card.setAttribute("aria-label", "Your memory identity card");
+  card.setAttribute("aria-label", "Your interactive memory card");
   const place = [campus, batch].filter(Boolean).map(esc).join(" · ");
   const media = photoUrl
     ? (mediaType === "video"
-      ? `<video src="${esc(photoUrl)}" controls playsinline muted preload="auto" aria-label="Your memory video"></video>`
+      ? `<video src="${esc(photoUrl)}" controls playsinline muted preload="metadata" aria-label="Your memory video"></video>`
       : `<img src="${esc(photoUrl)}" alt="Your memory portrait" loading="eager" decoding="async" fetchpriority="high" />`)
     : ART.star;
   card.innerHTML = `
-    <div class="identity-foil" aria-hidden="true"></div>
-    <header class="identity-head"><span>THE MEMORY CLUB</span><span>UNVI 2K26</span></header>
-    <div class="identity-photo">${media}</div>
-    <p class="identity-title">${esc(title || "THE MEMORY MAKER")}</p>
-    <h2 class="identity-name">${esc(name || "You")}</h2>
-    <p class="identity-message">${esc(message || "You turned random moments into core memories.")}</p>
-    <footer class="identity-foot"><span>${place}</span><span>YOUR MEMORY</span></footer>`;
+    <div class="identity-card-inner">
+      <section class="identity-card-face identity-card-front">
+        <div class="identity-foil" aria-hidden="true"></div>
+        <header class="identity-head"><span>THE MEMORY CLUB</span><span>UNVI 2K26</span></header>
+        <div class="identity-photo">${media}</div>
+        <p class="identity-title">${esc(title || "THE MEMORY MAKER")}</p>
+        <h2 class="identity-name">${esc(name || "You")}</h2>
+        <p class="identity-message">${esc(message || "You turned random moments into core memories.")}</p>
+        <footer class="identity-foot"><span>${place}</span><span>YOUR MEMORY</span></footer>
+      </section>
+      <section class="identity-card-face identity-card-back" aria-hidden="true">
+        <div class="identity-back-orbit" aria-hidden="true"></div>
+        <p class="identity-back-kicker">UNVI 2K26 · THE LIVING ARCHIVE</p>
+        <div class="identity-back-seal">${ART.crest}</div>
+        <h2>YOUR STORY<br/><em>IS PART OF OURS.</em></h2>
+        <p>Keep the people. Keep the places. Keep the little things that became everything.</p>
+        <footer><span>FOUR CAMPUSES</span><span>2025 — 2027</span></footer>
+      </section>
+    </div>`;
   return card;
 }
-
 async function prepareCardMedia(card) {
   const image = card.querySelector(".identity-photo img");
   if (image) {
@@ -1093,60 +1104,63 @@ async function mountMemoryCardExperience(root, details) {
   const hint = root.querySelector("[data-memory-card-hint]");
   if (!stage || !toggle) return;
 
+  stage.classList.add("memory-card-stage--interactive");
+  const aura = document.createElement("div");
+  aura.className = "memory-card-aura";
+  aura.setAttribute("aria-hidden", "true");
+  stage.appendChild(aura);
+
   const card = createIdentityCard(details);
-  card.classList.add("is-stowed");
-  card.style.zIndex = "2";
   stage.appendChild(card);
-  // Start decoding eagerly, but never block the save-success experience on
-  // image/video decode. The card and its animation can appear immediately.
   void prepareCardMedia(card).catch(() => {});
-  if (!root.isConnected) return;
 
-  const pouch = createPouch();
-  stage.appendChild(pouch.element);
-  let stowed = true;
-  let busy = false;
-  void playPouch({
-    card, pouch,
-    onDone: () => {
-      if (!root.isConnected) return;
-      stowed = true;
-      toggle.hidden = false;
-      toggle.disabled = false;
-      toggle.textContent = "Tap here to open your memory card";
-      if (hint) hint.textContent = "Your card is tucked away. Tap to see it again ✨";
-    }
-  });
-
-  toggle.addEventListener("click", async () => {
-    if (busy) return;
-    busy = true;
-    toggle.disabled = true;
-    stowed = !stowed;
-    if (stowed) {
-      card.classList.add("is-stowed");
-      toggle.textContent = "Tap here to open your memory card";
-      if (hint) hint.textContent = "Sliding your memory back into its sleeve…";
-      await wait(reduced() ? 0 : 720);
-      pouch.close();
-      pouch.seal();
-      card.style.zIndex = "2";
-      if (hint) hint.textContent = "Your card is safely tucked away.";
-    } else {
-      pouch.unseal();
-      pouch.open();
-      card.style.zIndex = "4";
-      await wait(reduced() ? 0 : 90);
-      card.classList.remove("is-stowed");
-      toggle.textContent = "Tuck your memory card away";
-      if (hint) hint.textContent = "There's your memory ✨";
-      await wait(reduced() ? 0 : 760);
-    }
+  let flipped = false;
+  let alive = true;
+  const reducedMotion = reduced();
+  const reveal = () => {
+    if (!alive || !card.isConnected) return;
+    card.classList.add("is-revealed");
+    toggle.hidden = false;
     toggle.disabled = false;
-    busy = false;
-  });
-}
+    toggle.textContent = "Turn your memory card over";
+    if (hint) hint.textContent = "Your card is ready. Move your pointer or finger to tilt it, then turn it over to see the other side.";
+  };
+  requestAnimationFrame(() => requestAnimationFrame(reveal));
 
+  const setTilt = (event) => {
+    if (reducedMotion || flipped) return;
+    const rect = stage.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / Math.max(1, rect.width);
+    const y = (event.clientY - rect.top) / Math.max(1, rect.height);
+    card.style.setProperty("--card-tilt-x", `${(x - .5) * 13}deg`);
+    card.style.setProperty("--card-tilt-y", `${(.5 - y) * 10}deg`);
+    card.classList.add("is-interacting");
+  };
+  const resetTilt = () => {
+    card.style.setProperty("--card-tilt-x", "0deg");
+    card.style.setProperty("--card-tilt-y", "0deg");
+    card.classList.remove("is-interacting");
+  };
+  stage.addEventListener("pointermove", setTilt, { passive: true });
+  stage.addEventListener("pointerleave", resetTilt, { passive: true });
+
+  toggle.addEventListener("click", () => {
+    if (!alive) return;
+    flipped = !flipped;
+    card.classList.toggle("is-flipped", flipped);
+    resetTilt();
+    toggle.textContent = flipped ? "Return to the front of your card" : "Turn your memory card over";
+    if (hint) hint.textContent = flipped
+      ? "A little reminder: your story is part of the shared archive."
+      : "There it is — your place in the UNVI story.";
+  });
+
+  return () => {
+    alive = false;
+    stage.removeEventListener("pointermove", setTilt);
+    stage.removeEventListener("pointerleave", resetTilt);
+  };
+}
 function mountCertificate(root, registration) {
   const slot = root.querySelector("#certificateSlot");
   if (!slot) return;
@@ -1889,7 +1903,7 @@ function renderStudentSuccess(root) {
     return;
   }
 
-  root.innerHTML = `<div class="page"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Opening your memory pouch…</p></div></div>`;
+  root.innerHTML = `<div class="page"><div class="loading-state"><span class="spinner spinner--dark"></span><p>Opening your memory card…</p></div></div>`;
   let alive = true;
 
   (async () => {
@@ -1897,7 +1911,7 @@ function renderStudentSuccess(root) {
     try { data = await api.manage({ ...session, action: "lookup" }); }
     catch (err) {
       if (!alive || !root.isConnected) return;
-      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't open your pouch</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Open My Memories</a></div></div>`;
+      root.innerHTML = `<div class="page"><div class="empty-state"><h2>We couldn't open your memory card</h2><p>${esc(err.message)}</p><a class="btn btn--primary" href="#/memories">Open My Memories</a></div></div>`;
       return;
     }
     if (!alive || !root.isConnected) return;
@@ -2521,16 +2535,16 @@ function renderGallery(root) {
   lightbox.className = "archive-lightbox";
   lightbox.hidden = true;
   lightbox.innerHTML = `
-    <section class="archive-lightbox-shell" role="dialog" aria-modal="true" aria-label="Full-size memory card">
-      <button class="archive-lightbox-close" type="button" data-lightbox-close aria-label="Close full-size image">×</button>
-      <button class="archive-lightbox-arrow archive-lightbox-prev" type="button" data-lightbox-prev aria-label="Previous memory">‹</button>
+    <section class="archive-lightbox-stage" role="dialog" aria-modal="true" aria-label="Full-screen photograph">
+      <button class="archive-lightbox-close" type="button" data-lightbox-close aria-label="Close full-screen image">×</button>
+      <button class="archive-lightbox-arrow archive-lightbox-prev" type="button" data-lightbox-prev aria-label="Previous image">‹</button>
       <div class="archive-lightbox-visual" id="archiveLightboxVisual"></div>
-      <button class="archive-lightbox-arrow archive-lightbox-next" type="button" data-lightbox-next aria-label="Next memory">›</button>
-      <aside class="archive-lightbox-info" id="archiveLightboxInfo"></aside>
+      <button class="archive-lightbox-arrow archive-lightbox-next" type="button" data-lightbox-next aria-label="Next image">›</button>
+      <div class="archive-lightbox-counter" id="archiveLightboxCounter" aria-live="polite"></div>
     </section>`;
   root.appendChild(lightbox);
   const lightboxVisual = lightbox.querySelector("#archiveLightboxVisual");
-  const lightboxInfo = lightbox.querySelector("#archiveLightboxInfo");
+  const lightboxCounter = lightbox.querySelector("#archiveLightboxCounter");
   const lightboxClose = lightbox.querySelector("[data-lightbox-close]");
 
   function renderLightbox() {
@@ -2540,22 +2554,13 @@ function renderGallery(root) {
     if (!item) return;
     const isVideo = item.media_type === "video";
     const src = item.media_url || item.photo_url;
-    const name = item.contributor_name || item.name || "UNVI memory";
-    const meta = [item.campus, item.batch || item.role, item.created_at ? fmtDate(item.created_at) : ""].filter(Boolean).join(" · ");
-    lightboxInfo.dataset.mediaId = String(item.media_id || "");
+    const alt = item.caption || item.contributor_name || item.name || "UNVI memory";
     lightboxVisual.innerHTML = isVideo
-      ? `<video src="${esc(src)}" controls autoplay playsinline preload="metadata" aria-label="${esc(item.caption || name)}"></video>`
-      : `<img src="${esc(src)}" alt="${esc(item.caption || name || "UNVI memory")}" decoding="async" fetchpriority="high" />`;
-    lightboxInfo.innerHTML = `
-      <span class="archive-lightbox-index">UNVI 2K26 · MEMORY ${String(lightboxIndex + 1).padStart(2, "0")} / ${String(lightboxIds.length).padStart(2, "0")}</span>
-      <h2>${esc(name)}</h2>
-      <p>${esc(item.caption || (item.name ? "A portrait from the UNVI community." : "A moment from the years we shared. Kept here, together."))}</p>
-      ${meta ? `<div class="archive-lightbox-meta">${esc(meta)}</div>` : ""}
-      ${item.instagram ? `<p><a href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">@${esc(item.instagram)}</a></p>` : ""}
-      <div class="archive-lightbox-actions">
-        <button class="btn btn--soft like-btn${item.liked ? " is-liked" : ""}" data-act="like" ${item.liked ? "disabled" : ""} aria-label="Like this memory">${ART.heart}<span class="like-count">${Number(item.like_count || 0)}</span></button>
-        <button class="btn btn--ghost report-btn" data-act="report" aria-label="Report this memory">${ART.flag}<span>Report</span></button>
-      </div>`;
+      ? `<video src="${esc(src)}" controls autoplay playsinline preload="metadata" aria-label="${esc(alt)}"></video>`
+      : `<img src="${esc(src)}" alt="${esc(alt)}" decoding="async" fetchpriority="high" />`;
+    lightboxCounter.textContent = lightboxIds.length > 1
+      ? `${String(lightboxIndex + 1).padStart(2, "0")}  /  ${String(lightboxIds.length).padStart(2, "0")}`
+      : "UNVI 2K26";
     lightbox.querySelector("[data-lightbox-prev]").hidden = lightboxIds.length < 2;
     lightbox.querySelector("[data-lightbox-next]").hidden = lightboxIds.length < 2;
   }
@@ -2848,7 +2853,7 @@ function renderGallery(root) {
     if (reset) { offset = 0; visibleCount = 0; galleryItems.clear(); grid.className = "gallery-cards-grid"; grid.innerHTML = `<div class="gallery-card-skeleton"></div>`.repeat(12); }
     else moreBtn.textContent = "Loading…";
     try {
-      const params = { type: tab, limit: 18, offset, visitor_key: visitorKey };
+      const params = { type: tab, limit: 12, offset, visitor_key: visitorKey };
       if (campus) params.campus = campus;
       if (tab === "common") {
         if (level) params.level = level;
@@ -2869,7 +2874,7 @@ function renderGallery(root) {
       visibleCount += items.length;
       const nextOffset = Number(data.next_offset);
       offset = Number.isFinite(nextOffset) && nextOffset >= offset ? nextOffset : offset + items.length;
-      const hasMore = typeof data.has_more === "boolean" ? data.has_more : items.length === 18;
+      const hasMore = typeof data.has_more === "boolean" ? data.has_more : items.length === 12;
       countEl.textContent = visibleCount ? `${visibleCount} ${visibleCount === 1 ? "entry" : "entries"}` : "";
       if (!visibleCount && !hasMore) {
         const title = GALLERY_TABS.find((item) => item.key === tab)?.label || "Gallery";
@@ -2946,7 +2951,6 @@ function renderGallery(root) {
     if (event.target === lightbox || event.target.closest("[data-lightbox-close]")) { closeLightbox(); return; }
     if (event.target.closest("[data-lightbox-prev]")) { stepLightbox(-1); return; }
     if (event.target.closest("[data-lightbox-next]")) { stepLightbox(1); return; }
-    if (event.target.closest(".like-btn, .report-btn")) await handleGalleryAction(event);
   });
   const onLightboxKey = (event) => {
     if (lightbox.hidden) return;
