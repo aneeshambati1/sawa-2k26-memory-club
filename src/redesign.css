@@ -67,6 +67,25 @@ body {
   height: 100%;
   opacity: .82;
 }
+.archive-world::before,
+.archive-world::after {
+  content: "";
+  position: absolute;
+  width: min(44vw, 590px);
+  aspect-ratio: 1;
+  border: 1px solid rgba(164,127,115,.16);
+  border-radius: 48% 52% 58% 42%;
+  right: 5%;
+  top: 15%;
+  transform: rotate(28deg);
+}
+.archive-world::after {
+  width: min(34vw, 450px);
+  right: 11%;
+  top: 22%;
+  border-color: rgba(185,119,132,.16);
+  transform: rotate(-22deg);
+}
 .archive-world--fallback::before,
 .archive-world--fallback::after {
   content: "";
