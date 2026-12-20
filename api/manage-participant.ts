@@ -289,15 +289,51 @@ export async function handle(request: Request) {
   /* ---------- LOOKUP / MY MEMORIES ---------- */
   if (action === "lookup" || action === "my_memories") {
     await autoApproveConsentedMedia(supabase, me);
-    const { data: portrait } = await supabase
-      .from("media")
-      .select("id, storage_path, bucket, media_type, moderation_status, rejection_reason, created_at")
-      .eq("participant_id", me.id)
-      .in("purpose", ["portrait", "staff_portrait"])
-      .is("removed_at", null)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+
+    // These six reads are independent. Fetch them concurrently so opening
+    // My Memories costs one database round-trip window instead of six.
+    const [portraitResult, deletionResult, usageResult, settingsResult, approvedResult, pendingResult] = await Promise.all([
+      supabase.from("media")
+        .select("id, storage_path, bucket, media_type, moderation_status, rejection_reason, created_at")
+        .eq("participant_id", me.id)
+        .in("purpose", ["portrait", "staff_portrait"])
+        .is("removed_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase.from("deletion_requests")
+        .select("id, status, requested_at")
+        .eq("participant_id", me.id)
+        .order("requested_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase.from("storage_usage")
+        .select("bytes_used, file_count")
+        .eq("participant_id", me.id)
+        .maybeSingle(),
+      supabase.from("upload_settings")
+        .select("participant_quota_bytes, max_files_per_batch, max_photo_bytes, max_video_bytes")
+        .eq("id", 1)
+        .maybeSingle(),
+      supabase.from("media")
+        .select("id", { count: "exact", head: true })
+        .eq("participant_id", me.id)
+        .in("purpose", ["gallery_photo", "gallery_video"])
+        .eq("moderation_status", "approved")
+        .is("removed_at", null),
+      supabase.from("media")
+        .select("id", { count: "exact", head: true })
+        .eq("participant_id", me.id)
+        .in("purpose", ["gallery_photo", "gallery_video"])
+        .eq("moderation_status", "pending")
+        .is("removed_at", null),
+    ]);
+    const portrait = portraitResult.data;
+    const deletionRequest = deletionResult.data;
+    const usage = usageResult.data;
+    const settings = settingsResult.data;
+    const approvedUploads = approvedResult.count;
+    const pendingUploads = pendingResult.count;
 
     let portraitInfo = null;
     if (portrait) {
@@ -313,42 +349,6 @@ export async function handle(request: Request) {
         uploaded_at: portrait.created_at,
       };
     }
-
-    const { data: deletionRequest } = await supabase
-      .from("deletion_requests")
-      .select("id, status, requested_at")
-      .eq("participant_id", me.id)
-      .order("requested_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    const { data: usage } = await supabase
-      .from("storage_usage")
-      .select("bytes_used, file_count")
-      .eq("participant_id", me.id)
-      .maybeSingle();
-
-    const { data: settings } = await supabase
-      .from("upload_settings")
-      .select("participant_quota_bytes, max_files_per_batch, max_photo_bytes, max_video_bytes")
-      .eq("id", 1)
-      .maybeSingle();
-
-    const { count: approvedUploads } = await supabase
-      .from("media")
-      .select("id", { count: "exact", head: true })
-      .eq("participant_id", me.id)
-      .in("purpose", ["gallery_photo", "gallery_video"])
-      .eq("moderation_status", "approved")
-      .is("removed_at", null);
-
-    const { count: pendingUploads } = await supabase
-      .from("media")
-      .select("id", { count: "exact", head: true })
-      .eq("participant_id", me.id)
-      .in("purpose", ["gallery_photo", "gallery_video"])
-      .eq("moderation_status", "pending")
-      .is("removed_at", null);
 
     return response({
       success: true,
