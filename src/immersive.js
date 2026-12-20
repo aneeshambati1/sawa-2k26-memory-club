@@ -371,6 +371,7 @@ export function mountImmersiveStage(host) {
       const captions = ["OUR PEOPLE", "OUR PLACES", "OUR MOMENTS"];
       const label = nextButton?.querySelector("span");
       if (label) label.textContent = `Explore ${captions[activeIndex]}`;
+      draw(performance.now(), true);
     }
 
     const clock = new THREE.Clock();
