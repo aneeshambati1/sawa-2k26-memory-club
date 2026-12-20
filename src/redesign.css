@@ -55,7 +55,7 @@ body {
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  opacity: .56;
+  opacity: .34;
   contain: strict;
   background:
     radial-gradient(ellipse at 76% 48%, rgba(223,195,179,.2), transparent 34%),
@@ -457,6 +457,7 @@ body.archive-viewing { overflow: hidden; }
   .archive-hero { min-height: auto; grid-template-columns: 1fr; padding: 32px 0 60px; }
   .archive-hero h1 { font-size: clamp(58px,14vw,88px); max-width: 8ch; }
   .archive-hero-art { min-height: 390px; margin-top: 8px; }
+  .archive-world { opacity: .2; }
   .archive-polaroid { width: min(62%,260px); }
   .archive-art-stamp { right: 8%; top: 2%; }
   .archive-scroll-note { bottom: 10px; }
