@@ -804,19 +804,18 @@ async function renderRoute() {
 
   if (typeof pageCleanup === "function") { try { pageCleanup(); } catch { /* ignore */ } pageCleanup = null; }
 
-  if (!reduced() && outlet.childElementCount) {
-    try {
-      await outlet.animate([{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(10px)" }], { duration: 140, easing: "ease-in" }).finished;
-    } catch { /* interrupted */ }
-  }
-
+  // Route changes should never wait on an exit animation. Render immediately,
+  // then use a short non-blocking entrance cue for the new page.
   outlet.innerHTML = "";
   pageCleanup = r.handler(outlet) || null;
   window.scrollTo(0, 0);
 
   if (!reduced()) {
     try {
-      outlet.animate([{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "translateY(0)" }], { duration: 320, easing: "cubic-bezier(.2,.7,.2,1)" });
+      outlet.animate(
+        [{ opacity: 0, transform: "translateY(7px)" }, { opacity: 1, transform: "translateY(0)" }],
+        { duration: 170, easing: "cubic-bezier(.2,.7,.2,1)" }
+      );
     } catch { /* interrupted */ }
   }
 }
@@ -1089,12 +1088,12 @@ async function playPouch({ card, pouch, onDone }) {
   card.style.zIndex = "4";
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   card.classList.remove("is-stowed");
-  await wait(880);
+  await wait(460);
   card.classList.add("is-stowed");
   card.style.zIndex = "2";
-  await wait(680);
+  await wait(340);
   pouch.close();
-  await wait(150);
+  await wait(90);
   pouch.seal();
   done();
 }
@@ -1109,7 +1108,9 @@ async function mountMemoryCardExperience(root, details) {
   card.classList.add("is-stowed");
   card.style.zIndex = "2";
   stage.appendChild(card);
-  await prepareCardMedia(card);
+  // Start decoding eagerly, but never block the save-success experience on
+  // image/video decode. The card and its animation can appear immediately.
+  void prepareCardMedia(card);
   if (!root.isConnected) return;
 
   const pouch = createPouch();
