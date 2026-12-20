@@ -2401,6 +2401,10 @@ function renderGallery(root) {
   let visibleCount = 0;
   let loading = false;
   let alive = true;
+  const galleryItems = new Map();
+  let lightboxIds = [];
+  let lightboxIndex = 0;
+  let lastGalleryFocus = null;
   const visitorKey = getGalleryVisitorKey();
   const shareSession = loadSession();
   const primaryGalleryTabs = new Set(["gallery", "common", "staff"]);
@@ -2492,6 +2496,74 @@ function renderGallery(root) {
       </section>
     </div>
   </div>`;
+
+  const lightbox = document.createElement("div");
+  lightbox.className = "archive-lightbox";
+  lightbox.hidden = true;
+  lightbox.innerHTML = `
+    <section class="archive-lightbox-shell" role="dialog" aria-modal="true" aria-label="Full-size memory card">
+      <button class="archive-lightbox-close" type="button" data-lightbox-close aria-label="Close full-size image">×</button>
+      <button class="archive-lightbox-arrow archive-lightbox-prev" type="button" data-lightbox-prev aria-label="Previous memory">‹</button>
+      <div class="archive-lightbox-visual" id="archiveLightboxVisual"></div>
+      <button class="archive-lightbox-arrow archive-lightbox-next" type="button" data-lightbox-next aria-label="Next memory">›</button>
+      <aside class="archive-lightbox-info" id="archiveLightboxInfo"></aside>
+    </section>`;
+  root.appendChild(lightbox);
+  const lightboxVisual = lightbox.querySelector("#archiveLightboxVisual");
+  const lightboxInfo = lightbox.querySelector("#archiveLightboxInfo");
+  const lightboxClose = lightbox.querySelector("[data-lightbox-close]");
+
+  function renderLightbox() {
+    lightboxIds = Array.from(galleryItems.keys());
+    const mediaId = lightboxIds[lightboxIndex];
+    const item = galleryItems.get(mediaId);
+    if (!item) return;
+    const isVideo = item.media_type === "video";
+    const src = item.media_url || item.photo_url;
+    const name = item.contributor_name || item.name || "UNVI memory";
+    const meta = [item.campus, item.batch || item.role, item.created_at ? fmtDate(item.created_at) : ""].filter(Boolean).join(" · ");
+    lightboxVisual.innerHTML = isVideo
+      ? `<video src="${esc(src)}" controls autoplay playsinline preload="metadata" aria-label="${esc(item.caption || name)}"></video>`
+      : `<img src="${esc(src)}" alt="${esc(item.caption || name || "UNVI memory")}" decoding="async" fetchpriority="high" />`;
+    lightboxInfo.innerHTML = `
+      <span class="archive-lightbox-index">UNVI 2K26 · MEMORY ${String(lightboxIndex + 1).padStart(2, "0")} / ${String(lightboxIds.length).padStart(2, "0")}</span>
+      <h2>${esc(name)}</h2>
+      <p>${esc(item.caption || (item.name ? "A portrait from the UNVI community." : "A moment from the years we shared. Kept here, together."))}</p>
+      ${meta ? `<div class="archive-lightbox-meta">${esc(meta)}</div>` : ""}
+      ${item.instagram ? `<p><a href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">@${esc(item.instagram)}</a></p>` : ""}
+      <div class="archive-lightbox-actions">
+        <button class="btn btn--soft like-btn${item.liked ? " is-liked" : ""}" data-act="like" ${item.liked ? "disabled" : ""} aria-label="Like this memory">${ART.heart}<span class="like-count">${Number(item.like_count || 0)}</span></button>
+        <button class="btn btn--ghost report-btn" data-act="report" aria-label="Report this memory">${ART.flag}<span>Report</span></button>
+      </div>`;
+    lightbox.querySelector("[data-lightbox-prev]").hidden = lightboxIds.length < 2;
+    lightbox.querySelector("[data-lightbox-next]").hidden = lightboxIds.length < 2;
+  }
+
+  function openLightbox(mediaId) {
+    lightboxIds = Array.from(galleryItems.keys());
+    lightboxIndex = lightboxIds.indexOf(mediaId);
+    if (lightboxIndex < 0) return;
+    lastGalleryFocus = document.activeElement;
+    renderLightbox();
+    lightbox.hidden = false;
+    requestAnimationFrame(() => lightbox.classList.add("is-open"));
+    document.body.classList.add("archive-viewing");
+    lightboxClose.focus();
+  }
+
+  function closeLightbox() {
+    if (lightbox.hidden) return;
+    lightbox.classList.remove("is-open");
+    document.body.classList.remove("archive-viewing");
+    window.setTimeout(() => { lightbox.hidden = true; }, reduced() ? 0 : 240);
+    if (lastGalleryFocus && lastGalleryFocus.isConnected) lastGalleryFocus.focus();
+  }
+
+  function stepLightbox(delta) {
+    if (lightboxIds.length < 2) return;
+    lightboxIndex = (lightboxIndex + delta + lightboxIds.length) % lightboxIds.length;
+    renderLightbox();
+  }
 
   const grid = root.querySelector("#grid");
   const filters = root.querySelector("#filters");
@@ -2707,10 +2779,12 @@ function renderGallery(root) {
   }
 
   function personTile(item) {
+    const mediaId = String(item.media_id || "");
     const meta = [item.campus, item.batch || item.role].filter(Boolean).map(esc).join(" · ");
+    if (mediaId) galleryItems.set(mediaId, { ...item, media_type: "photo", media_url: item.photo_url });
     return `
-      <figure class="tile" data-media-id="${esc(item.media_id || "")}">
-        <div class="tile-photo"><img src="${esc(item.photo_url)}" alt="${esc(item.name)}" loading="lazy" decoding="async" /></div>
+      <figure class="tile" data-media-id="${esc(mediaId)}">
+        <div class="tile-photo" ${mediaId ? `data-open-media="${esc(mediaId)}" role="button" tabindex="0" aria-label="Open full-size portrait of ${esc(item.name)}"` : ""}><img src="${esc(item.photo_url)}" alt="${esc(item.name)}" loading="lazy" decoding="async" /></div>
         <figcaption>
           <p class="tile-name">${esc(item.name)}</p><p class="tile-meta">${meta}</p>
           ${item.instagram ? `<a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">@${esc(item.instagram)}</a>` : ""}
@@ -2719,13 +2793,15 @@ function renderGallery(root) {
   }
 
   function mediaTile(item) {
+    const mediaId = String(item.media_id || "");
     const meta = [item.campus, item.batch || fmtDate(item.created_at)].filter(Boolean).map(esc).join(" · ");
+    if (mediaId) galleryItems.set(mediaId, item);
     const frame = item.media_type === "video"
       ? `<video src="${esc(item.media_url)}" controls preload="metadata" playsinline></video>`
       : `<img src="${esc(item.media_url)}" alt="${esc(item.caption || "Fest photograph")}" loading="lazy" decoding="async" />`;
     return `
-      <figure class="media-tile" data-media-id="${esc(item.media_id)}">
-        <div class="media-frame">${frame}</div>
+      <figure class="media-tile" data-media-id="${esc(mediaId)}">
+        <div class="media-frame" data-open-media="${esc(mediaId)}" role="button" tabindex="0" aria-label="Open full-size memory">${frame}</div>
         <figcaption class="media-cap">
           <p class="gallery-card-name">${esc(item.contributor_name || "UNVI team")}</p>
           ${item.caption ? `<p class="gallery-card-caption">${esc(item.caption)}</p>` : ""}
@@ -2745,10 +2821,10 @@ function renderGallery(root) {
     loading = true;
     moreBtn.hidden = true;
     stateSlot.innerHTML = "";
-    if (reset) { offset = 0; visibleCount = 0; grid.className = "gallery-cards-grid"; grid.innerHTML = `<div class="gallery-card-skeleton"></div>`.repeat(6); }
+    if (reset) { offset = 0; visibleCount = 0; galleryItems.clear(); grid.className = "gallery-cards-grid"; grid.innerHTML = `<div class="gallery-card-skeleton"></div>`.repeat(12); }
     else moreBtn.textContent = "Loading…";
     try {
-      const params = { type: tab, limit: 6, offset, visitor_key: visitorKey };
+      const params = { type: tab, limit: 18, offset, visitor_key: visitorKey };
       if (campus) params.campus = campus;
       if (tab === "common") {
         if (level) params.level = level;
@@ -2769,7 +2845,7 @@ function renderGallery(root) {
       visibleCount += items.length;
       const nextOffset = Number(data.next_offset);
       offset = Number.isFinite(nextOffset) && nextOffset >= offset ? nextOffset : offset + items.length;
-      const hasMore = typeof data.has_more === "boolean" ? data.has_more : items.length === 6;
+      const hasMore = typeof data.has_more === "boolean" ? data.has_more : items.length === 18;
       countEl.textContent = visibleCount ? `${visibleCount} ${visibleCount === 1 ? "entry" : "entries"}` : "";
       if (!visibleCount && !hasMore) {
         const title = GALLERY_TABS.find((item) => item.key === tab)?.label || "Gallery";
@@ -2791,7 +2867,7 @@ function renderGallery(root) {
     stateSlot.innerHTML = `<div class="gallery-empty"><h3>${esc(title)}</h3><p>${esc(message)}</p></div>`;
   }
 
-  grid.addEventListener("click", async (event) => {
+  async function handleGalleryAction(event) {
     const likeBtn = event.target.closest(".like-btn");
     const reportBtn = event.target.closest(".report-btn");
     if (likeBtn) {
@@ -2800,6 +2876,7 @@ function renderGallery(root) {
       likeBtn.disabled = true;
       try {
         const result = await api.like(mediaId, visitorKey);
+        syncLikeEverywhere(mediaId, result.like_count, true);
         likeBtn.querySelector(".like-count").textContent = String(result.like_count);
         likeBtn.classList.add("is-liked");
         likeBtn.disabled = true;
@@ -2819,10 +2896,45 @@ function renderGallery(root) {
       catch (err) { toast(err.message, "error", 5000); }
       finally { reportBtn.disabled = false; }
     }
+  }
+
+  function syncLikeEverywhere(mediaId, count, liked) {
+    const item = galleryItems.get(mediaId);
+    if (item) { item.like_count = count; item.liked = liked; }
+    root.querySelectorAll(`[data-media-id="${CSS.escape(mediaId)}"] .like-count`).forEach((node) => { node.textContent = String(count); });
+  }
+
+  grid.addEventListener("click", async (event) => {
+    if (event.target.closest(".like-btn, .report-btn")) {
+      await handleGalleryAction(event);
+      return;
+    }
+    const openTarget = event.target.closest("[data-open-media]");
+    if (openTarget && !event.target.closest("video")) openLightbox(openTarget.dataset.openMedia);
   });
+  grid.addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && event.target.matches("[data-open-media]")) {
+      event.preventDefault();
+      openLightbox(event.target.dataset.openMedia);
+    }
+  });
+  lightbox.addEventListener("click", async (event) => {
+    if (event.target === lightbox || event.target.closest("[data-lightbox-close]")) { closeLightbox(); return; }
+    if (event.target.closest("[data-lightbox-prev]")) { stepLightbox(-1); return; }
+    if (event.target.closest("[data-lightbox-next]")) { stepLightbox(1); return; }
+    if (event.target.closest(".like-btn, .report-btn")) await handleGalleryAction(event);
+  });
+  const onLightboxKey = (event) => {
+    if (lightbox.hidden) return;
+    if (event.key === "Escape") closeLightbox();
+    if (event.key === "ArrowLeft") stepLightbox(-1);
+    if (event.key === "ArrowRight") stepLightbox(1);
+  };
+  document.addEventListener("keydown", onLightboxKey);
+  lightboxClose.addEventListener("click", closeLightbox);
 
   moreBtn.addEventListener("click", () => load(false));
-  // Seamless infinite scroll in six-item batches, with the button retained as an accessible fallback.
+  // Infinite scroll requests larger, efficient pages while retaining the button fallback.
   const moreObserver = typeof IntersectionObserver !== "undefined"
     ? new IntersectionObserver((entries) => {
         if (entries.some((entry) => entry.isIntersecting) && !moreBtn.hidden && !loading && alive) {
@@ -2839,6 +2951,8 @@ function renderGallery(root) {
   return () => {
     alive = false;
     moreObserver?.disconnect();
+    document.removeEventListener("keydown", onLightboxKey);
+    document.body.classList.remove("archive-viewing");
     if (sharePicker) sharePicker.destroy();
   };
 }
