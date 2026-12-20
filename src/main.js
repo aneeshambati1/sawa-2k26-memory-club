@@ -675,33 +675,9 @@ const ART = {
 
 /* ---------- FLUID BACKGROUND ---------- */
 function mountFluid() {
-  const stage = document.createElement("div");
-  stage.className = "archive-world";
-  stage.setAttribute("aria-hidden", "true");
-  document.body.prepend(stage);
-  const activate = () => {
-    if (!stage.isConnected || reduced()) {
-      stage.classList.add("archive-world--fallback");
-      return;
-    }
-    import("./immersive.js")
-      .then(({ mountImmersiveStage }) => {
-        if (stage.isConnected) mountImmersiveStage(stage);
-      })
-      .catch((error) => {
-        console.warn("[UNVI] Immersive layer unavailable; using the CSS fallback.", error);
-        stage.classList.add("archive-world--fallback");
-      });
-  };
-  // Let the first screen and interactive controls render before downloading
-  // the WebGL chunk. The orbital CSS scene is visible immediately.
-  if (reduced()) {
-    stage.classList.add("archive-world--fallback");
-  } else if ("requestIdleCallback" in window) {
-    window.requestIdleCallback(activate, { timeout: 1600 });
-  } else {
-    window.setTimeout(activate, 450);
-  }
+  // The old site mounted a faint fixed Three.js watermark behind every page.
+  // The new 3D experience lives visibly inside the home hero.
+  document.body.classList.add("living-archive");
 }
 
 /* ---------- BRAND / FOOTER / NAV ---------- */
@@ -1385,61 +1361,88 @@ function renderWelcome(root) {
   const hasSession = Boolean(loadSession());
   root.innerHTML = `
   <div class="page archive-home">
-    <section class="archive-hero">
+    <section class="archive-hero archive-hero--cinematic">
       <div class="archive-hero-copy">
-        <p class="archive-kicker reveal">UNVI 2K26 · THE LIVING ARCHIVE</p>
-        <h1 class="reveal">Some days <em>become forever.</em></h1>
-        <p class="archive-lede reveal">A place for the faces, friendships and little moments that made our years together unforgettable. Four campuses, one story — kept by everyone who lived it.</p>
+        <p class="archive-kicker reveal"><span>UNVI 2K26</span><i aria-hidden="true"></i><span>THE LIVING ARCHIVE</span></p>
+        <h1 class="archive-title reveal">WE WERE HERE.<em>WE MADE IT MATTER.</em></h1>
+        <p class="archive-lede reveal">Four campuses. Countless moments. One world that keeps them alive. Step inside the people, places and days that made these years ours.</p>
         <div class="archive-actions reveal">
-          <a class="btn btn--primary" href="${hasSession ? "#/memories" : "#/student"}">${hasSession ? "Open my memories" : "Create your memory card"} <span aria-hidden="true">↗</span></a>
-          <a class="archive-inline-link" href="#/gallery">Explore the archive</a>
+          <a class="btn btn--primary archive-primary-cta" href="${hasSession ? "#/memories" : "#/student"}">${hasSession ? "Open my memory card" : "Create your memory card"} <span aria-hidden="true">↗</span></a>
+          <a class="archive-inline-link" href="#/gallery">Enter the gallery</a>
         </div>
-        <div class="archive-facts reveal" aria-label="About the archive">
-          <div class="archive-fact"><strong>04</strong><span>Campuses</span></div>
-          <div class="archive-fact"><strong>2K26</strong><span>One shared story</span></div>
-          <div class="archive-fact"><strong>∞</strong><span>Ways to remember</span></div>
+        <div class="archive-hero-stats reveal" aria-label="Archive details">
+          <div><strong>04</strong><span>CAMPUSES</span></div>
+          <div><strong>2K26</strong><span>ONE SHARED STORY</span></div>
+          <div><strong>∞</strong><span>MEMORIES</span></div>
         </div>
-        <p class="home-staff-link reveal">Faculty and staff? <a href="#/faculty">Enter the appreciation archive ↗</a></p>
+        <p class="home-staff-link reveal">Faculty and staff? <a href="#/faculty">Your chapter belongs here too ↗</a></p>
       </div>
-      <div class="archive-hero-art" aria-label="A collection of keepsake memory cards">
-        <div class="archive-art-orbit" aria-hidden="true"></div>
-        <div class="archive-art-stamp" aria-hidden="true">FOUR CAMPUSES<br/>ONE STORY<br/>UNVI · 2K26</div>
-        <div class="archive-polaroid archive-polaroid--back" aria-hidden="true">
-          <div class="archive-polaroid-caption"><strong>Our people.</strong><span>01 / together</span></div>
+
+      <div class="archive-visual-column">
+        <div class="archive-scene-frame">
+          <div class="archive-scene-stage" id="archiveWorld" aria-label="Interactive three-dimensional memory world">
+            <div class="archive-scene-topline"><span>THE MEMORY UNIVERSE</span><span>01 <i></i> 03</span></div>
+            <div class="archive-scene-fallback-card archive-scene-fallback-card--back" aria-hidden="true"><span>OUR PLACES</span></div>
+            <div class="archive-scene-fallback-card archive-scene-fallback-card--front" aria-hidden="true"><span>OUR PEOPLE</span></div>
+            <div class="archive-scene-hint" aria-hidden="true"><span class="archive-scene-hint-dot"></span> DRAG TO ROTATE · TAP TO REVEAL</div>
+            <button class="archive-scene-control" type="button" data-scene-next aria-label="Explore the next memory"><span>Explore the next memory</span><b aria-hidden="true">↗</b></button>
+          </div>
+          <div class="archive-scene-caption"><span>01 / A LIVING COLLECTION</span><span>2025 — 2027</span></div>
         </div>
-        <div class="archive-polaroid archive-polaroid--front" aria-hidden="true">
-          <div class="archive-polaroid-caption"><strong>Our days.</strong><span>02 / forever</span></div>
-        </div>
+        <div class="archive-visual-note" aria-hidden="true"><span>KEEP</span><i></i><span>REVISIT</span><i></i><span>SHARE</span></div>
       </div>
-      <div class="archive-scroll-note">Scroll to explore the collection</div>
+      <div class="archive-hero-bottomline"><span>BENZ CIRCLE</span><span>HT LINE</span><span>NOVOTEL</span><span>EDUPUGALLU</span><span>EST. 2025 — 2027</span></div>
     </section>
 
     <section class="archive-index" aria-labelledby="archive-index-title">
       <div class="archive-section-heading">
-        <div><p class="eyebrow">THE COLLECTIONS</p><h2 id="archive-index-title">Every memory has a place.</h2></div>
-        <p>Find the photographs, people and shared chapters that make UNVI feel like home.</p>
+        <div><p class="eyebrow">CHOOSE YOUR NEXT CHAPTER</p><h2 id="archive-index-title">There is more to <em>discover.</em></h2></div>
+        <p>Move through the archive the way you remember it: with your people, your places and the moments in between.</p>
       </div>
       <div class="archive-index-grid">
         <a class="archive-index-card archive-index-card--feature" href="#/gallery">
           <span class="archive-index-num">01 / THE OPEN ALBUM</span>
+          <span class="archive-card-glyph archive-card-glyph--gallery" aria-hidden="true"><i></i><i></i><i></i></span>
           <h3>Moments worth keeping.</h3>
-          <span class="archive-index-foot">Browse the living gallery <b>↗</b></span>
+          <span class="archive-index-foot">Explore the gallery <b>↗</b></span>
         </a>
-        <a class="archive-index-card" href="#/groups">
+        <a class="archive-index-card archive-index-card--people" href="#/groups">
           <span class="archive-index-num">02 / WITH YOUR PEOPLE</span>
+          <span class="archive-card-glyph archive-card-glyph--people" aria-hidden="true"><i></i><i></i><i></i></span>
           <h3>Everyone in the frame.</h3>
           <span class="archive-index-foot">Group memories <b>↗</b></span>
         </a>
-        <a class="archive-index-card" href="#/staff-wall">
+        <a class="archive-index-card archive-index-card--thanks" href="#/staff-wall">
           <span class="archive-index-num">03 / WITH GRATITUDE</span>
+          <span class="archive-card-glyph archive-card-glyph--thanks" aria-hidden="true"><i></i><i></i></span>
           <h3>The people who guided us.</h3>
           <span class="archive-index-foot">Appreciation wall <b>↗</b></span>
         </a>
       </div>
-      <div class="archive-campus-line"><span>Benz Circle</span><span>HT Line</span><span>Novotel</span><span>Edupugallu</span><span>2025 — 2027</span></div>
+    </section>
+    <section class="archive-closing-strip">
+      <span>THE PEOPLE</span><i></i><span>THE PLACES</span><i></i><span>THE MOMENTS</span><i></i><strong>STAY WITH US.</strong>
     </section>
   </div>`;
+  const sceneHost = root.querySelector("#archiveWorld");
+  let sceneAlive = true;
+  let disposeScene = null;
+  if (sceneHost) {
+    import("./immersive.js")
+      .then(({ mountImmersiveStage }) => {
+        if (!sceneAlive || !sceneHost.isConnected) return;
+        disposeScene = mountImmersiveStage(sceneHost);
+      })
+      .catch((error) => {
+        console.warn("[UNVI] 3D memory world unavailable; CSS artwork remains visible.", error);
+        sceneHost.classList.add("archive-scene--fallback");
+      });
+  }
   initReveals(root);
+  return () => {
+    sceneAlive = false;
+    disposeScene?.();
+  };
 }
 function validateRegistrationStep(root, form, helpers, step, audience) {
   const data = new FormData(form);
