@@ -65,19 +65,21 @@ async function signPaths(supabase: any, refs: Array<{ path?: string | null; buck
   }
 
   const urls = new Map<string, string>();
-  for (const [bucket, pathSet] of grouped) {
+  // Storage signing is independent per bucket. Sign each group concurrently
+  // instead of serially adding one network round trip per bucket.
+  await Promise.all([...grouped.entries()].map(async ([bucket, pathSet]) => {
     const paths = [...pathSet];
     const { data, error } = await supabase.storage
       .from(bucket)
       .createSignedUrls(paths, SIGNED_URL_SECONDS);
     if (error) {
       console.error(`Signed URL creation failed for bucket ${bucket}:`, error.message);
-      continue;
+      return;
     }
     for (const item of data || []) {
       if (item.path && item.signedURL) urls.set(`${bucket}::${item.path}`, item.signedURL);
     }
-  }
+  }));
   return urls;
 }
 
@@ -138,24 +140,19 @@ async function likeInfo(supabase: any, mediaIds: string[], visitorKey: string | 
   const liked = new Set<string>();
   if (mediaIds.length === 0) return { counts, liked };
 
-  const { data: countRows, error } = await supabase.rpc("media_like_counts", {
-    p_media_ids: mediaIds,
-  });
-  if (error) console.error("Like counts failed:", error.message);
+  const [countResult, mineResult] = await Promise.all([
+    supabase.rpc("media_like_counts", { p_media_ids: mediaIds }),
+    visitorKey
+      ? supabase.from("media_likes").select("media_id").eq("visitor_key", visitorKey).in("media_id", mediaIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (countResult.error) console.error("Like counts failed:", countResult.error.message);
   // deno-lint-ignore no-explicit-any
-  for (const row of (countRows || []) as any[]) {
+  for (const row of (countResult.data || []) as any[]) {
     counts.set(row.media_id, Number(row.like_count || 0));
   }
-
-  if (visitorKey) {
-    const { data: mine } = await supabase
-      .from("media_likes")
-      .select("media_id")
-      .eq("visitor_key", visitorKey)
-      .in("media_id", mediaIds);
-    // deno-lint-ignore no-explicit-any
-    for (const row of (mine || []) as any[]) liked.add(row.media_id);
-  }
+  // deno-lint-ignore no-explicit-any
+  for (const row of (mineResult.data || []) as any[]) liked.add(row.media_id);
   return { counts, liked };
 }
 
@@ -292,15 +289,16 @@ export async function handle(request: Request) {
     return response({ success: true, stats: data });
   }
 
-  // Repair eligible legacy pending rows before serving public gallery results.
-  await autoPublishConsentedUploads(supabase);
+  // Browsing is read-only: consent approvals are applied at the point consent
+  // changes or an upload is confirmed. Do not scan every participant or update
+  // media rows on each anonymous gallery request.
 
   /* ---------- PEOPLE GALLERIES ---------- */
   if (type === "common" || type === "staff") {
     const isStudent = type === "common";
     let query = supabase
       .from("participants")
-      .select("full_name, campus, level, stream, cohort, role, department, instagram, consent_social, media!inner(storage_path, bucket, removed_at)")
+      .select("full_name, campus, level, stream, cohort, role, department, instagram, consent_social, media!inner(id, storage_path, bucket, removed_at)")
       .eq("participant_type", isStudent ? "Student" : "Staff")
       .eq("status", "active")
       .eq("consent_common_gallery", true)
@@ -337,6 +335,8 @@ export async function handle(request: Request) {
       if (!photoUrl) return null;
       const showSocial = row.consent_social === true && Boolean(row.instagram);
       return {
+        media_id: media?.id || null,
+        media_type: "photo",
         name: row.full_name,
         campus: row.campus,
         level: isStudent ? row.level : null,
@@ -378,26 +378,29 @@ export async function handle(request: Request) {
   const hasMore = sourceRows.length > limit;
   let rows = pageRows;
 
-  // Community uploads stay visible only while the owner still consents.
+  // Owner privacy, signed URLs, and like information are independent reads.
+  // Run them together to avoid serial database + storage round trips.
   const ownerIds = [...new Set(rows.map((r) => r.participant_id).filter(Boolean))];
+  const [ownersResult, urls, likeData] = await Promise.all([
+    ownerIds.length
+      ? supabase.from("participants")
+          .select("id, full_name, campus, cohort, consent_common_gallery, consent_gallery, status")
+          .in("id", ownerIds)
+      : Promise.resolve({ data: [], error: null }),
+    signPaths(supabase, rows.map((r) => ({ path: r.storage_path, bucket: r.bucket }))),
+    likeInfo(supabase, rows.map((r) => r.id), visitorKey),
+  ]);
   const consentById = new Map<string, boolean>();
   const ownerById = new Map<string, any>();
-  if (ownerIds.length > 0) {
-    const { data: owners } = await supabase
-      .from("participants")
-      .select("id, full_name, campus, cohort, consent_common_gallery, consent_gallery, status")
-      .in("id", ownerIds);
-    // deno-lint-ignore no-explicit-any
-    for (const o of (owners || []) as any[]) {
-      const sharingAllowed = o.consent_common_gallery === true || o.consent_gallery === true;
-      consentById.set(o.id, o.status === "active" && sharingAllowed);
-      ownerById.set(o.id, o);
-    }
+  // deno-lint-ignore no-explicit-any
+  for (const owner of (ownersResult.data || []) as any[]) {
+    const sharingAllowed = owner.consent_common_gallery === true || owner.consent_gallery === true;
+    consentById.set(owner.id, owner.status === "active" && sharingAllowed);
+    ownerById.set(owner.id, owner);
   }
-  rows = rows.filter((r) => !r.participant_id || consentById.get(r.participant_id) === true);
-
-  const urls = await signPaths(supabase, rows.map((r) => ({ path: r.storage_path, bucket: r.bucket })));
-  const { counts, liked } = await likeInfo(supabase, rows.map((r) => r.id), visitorKey);
+  // Community uploads stay visible only while the owner still consents.
+  rows = rows.filter((row) => !row.participant_id || consentById.get(row.participant_id) === true);
+  const { counts, liked } = likeData;
 
   const items = rows.map((row) => {
     const url = urls.get(signedPathKey(row.bucket, row.storage_path));
