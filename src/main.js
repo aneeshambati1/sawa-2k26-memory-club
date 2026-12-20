@@ -517,22 +517,25 @@ const api = {
   manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
   staffWall: (payload) => invoke("staff-wall", payload),
   createGroup: async ({ code, token, files, codes }) => {
-    // Prepare a single bounded batch and let the signed-storage PUTs run in
-    // parallel. The confirmation route is still one intent per photo, so only
-    // that lightweight commit step is fanned out after all objects are ready.
+    // One presign request plus parallel signed-storage PUTs removes the slow
+    // per-file preparation cycle. Keep confirmations sequential because the
+    // current quota ledger is updated by read/modify/write inside that route.
     const prepared = await presignAndUpload("group", files, {
       participant_code: code, manage_token: token, codes: codes || []
     });
-    const outcomes = await Promise.allSettled(prepared.uploads.map((upload, index) =>
-      invoke("group-photos", {
-        action: "confirm_create", participant_code: code, manage_token: token,
-        intent_id: upload.intent_id
-      }).then((result) => ({ name: files[index].name, ...result }))
-    ));
-    const saved = outcomes.filter((item) => item.status === "fulfilled").map((item) => item.value);
-    const failures = outcomes.map((item, index) => item.status === "rejected"
-      ? { name: files[index].name, message: item.reason?.message || "Upload failed." }
-      : null).filter(Boolean);
+    const saved = [];
+    const failures = [];
+    for (let index = 0; index < prepared.uploads.length; index += 1) {
+      try {
+        const result = await invoke("group-photos", {
+          action: "confirm_create", participant_code: code, manage_token: token,
+          intent_id: prepared.uploads[index].intent_id
+        });
+        saved.push({ name: files[index].name, ...result });
+      } catch (error) {
+        failures.push({ name: files[index].name, message: error?.message || "Upload failed." });
+      }
+    }
     if (!saved.length) throw new Error(failures[0]?.message || "Couldn't save the group photos.");
     return {
       success: true,
