@@ -679,16 +679,29 @@ function mountFluid() {
   stage.className = "archive-world";
   stage.setAttribute("aria-hidden", "true");
   document.body.prepend(stage);
-  // Keep the WebGL dependency out of the critical path. If it fails or the
-  // device cannot create a context, the same visual language has a CSS fallback.
-  import("./immersive.js")
-    .then(({ mountImmersiveStage }) => {
-      if (stage.isConnected) mountImmersiveStage(stage);
-    })
-    .catch((error) => {
-      console.warn("[UNVI] Immersive layer unavailable; using the CSS fallback.", error);
+  const activate = () => {
+    if (!stage.isConnected || reduced()) {
       stage.classList.add("archive-world--fallback");
-    });
+      return;
+    }
+    import("./immersive.js")
+      .then(({ mountImmersiveStage }) => {
+        if (stage.isConnected) mountImmersiveStage(stage);
+      })
+      .catch((error) => {
+        console.warn("[UNVI] Immersive layer unavailable; using the CSS fallback.", error);
+        stage.classList.add("archive-world--fallback");
+      });
+  };
+  // Let the first screen and interactive controls render before downloading
+  // the WebGL chunk. The orbital CSS scene is visible immediately.
+  if (reduced()) {
+    stage.classList.add("archive-world--fallback");
+  } else if ("requestIdleCallback" in window) {
+    window.requestIdleCallback(activate, { timeout: 1600 });
+  } else {
+    window.setTimeout(activate, 450);
+  }
 }
 
 /* ---------- BRAND / FOOTER / NAV ---------- */
@@ -1110,7 +1123,7 @@ async function mountMemoryCardExperience(root, details) {
   stage.appendChild(card);
   // Start decoding eagerly, but never block the save-success experience on
   // image/video decode. The card and its animation can appear immediately.
-  void prepareCardMedia(card);
+  void prepareCardMedia(card).catch(() => {});
   if (!root.isConnected) return;
 
   const pouch = createPouch();
@@ -2421,7 +2434,7 @@ function renderGallery(root) {
     <div class="gallery-topbar">
       <div>
         <p class="eyebrow reveal">THE MEMORY ALBUM</p>
-        <h1 class="page-title reveal">Top <em>Gallery</em></h1>
+        <h1 class="page-title reveal">The <em>gallery.</em></h1>
         <p class="page-sub reveal">A little window into the moments shared across our campuses.</p>
       </div>
       <button type="button" class="gallery-filter-toggle" id="filterToggle" aria-expanded="false" aria-controls="filters">
@@ -2786,11 +2799,12 @@ function renderGallery(root) {
 
   function personTile(item) {
     const mediaId = String(item.media_id || "");
+    const priority = galleryItems.size < 3 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
     const meta = [item.campus, item.batch || item.role].filter(Boolean).map(esc).join(" · ");
     if (mediaId) galleryItems.set(mediaId, { ...item, media_type: "photo", media_url: item.photo_url });
     return `
       <figure class="tile" data-media-id="${esc(mediaId)}">
-        <div class="tile-photo" ${mediaId ? `data-open-media="${esc(mediaId)}" role="button" tabindex="0" aria-label="Open full-size portrait of ${esc(item.name)}"` : ""}><img src="${esc(item.photo_url)}" alt="${esc(item.name)}" loading="lazy" decoding="async" /></div>
+        <div class="tile-photo" ${mediaId ? `data-open-media="${esc(mediaId)}" role="button" tabindex="0" aria-label="Open full-size portrait of ${esc(item.name)}"` : ""}><img src="${esc(item.photo_url)}" alt="${esc(item.name)}" ${priority} decoding="async" /></div>
         <figcaption>
           <p class="tile-name">${esc(item.name)}</p><p class="tile-meta">${meta}</p>
           ${item.instagram ? `<a class="tile-ig" href="${esc(item.instagram_url)}" target="_blank" rel="noopener noreferrer">@${esc(item.instagram)}</a>` : ""}
@@ -2800,11 +2814,12 @@ function renderGallery(root) {
 
   function mediaTile(item) {
     const mediaId = String(item.media_id || "");
+    const priority = galleryItems.size < 3 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
     const meta = [item.campus, item.batch || fmtDate(item.created_at)].filter(Boolean).map(esc).join(" · ");
     if (mediaId) galleryItems.set(mediaId, item);
     const frame = item.media_type === "video"
       ? `<video src="${esc(item.media_url)}" controls preload="metadata" playsinline></video>`
-      : `<img src="${esc(item.media_url)}" alt="${esc(item.caption || "Fest photograph")}" loading="lazy" decoding="async" />`;
+      : `<img src="${esc(item.media_url)}" alt="${esc(item.caption || "Fest photograph")}" ${priority} decoding="async" />`;
     return `
       <figure class="media-tile" data-media-id="${esc(mediaId)}">
         <div class="media-frame" data-open-media="${esc(mediaId)}" role="button" tabindex="0" aria-label="Open full-size memory">${frame}</div>
