@@ -8,7 +8,7 @@ const corsHeaders = {
 };
 
 const BUCKET = process.env.NEON_STORAGE_BUCKET || "memory-media";
-const SIGNED_URL_SECONDS = 600;
+const SIGNED_URL_SECONDS = 3600;
 
 const campuses = ["Benz Circle", "HT Line", "Novotel", "Edupugallu"];
 
