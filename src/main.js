@@ -2522,6 +2522,7 @@ function renderGallery(root) {
     const src = item.media_url || item.photo_url;
     const name = item.contributor_name || item.name || "UNVI memory";
     const meta = [item.campus, item.batch || item.role, item.created_at ? fmtDate(item.created_at) : ""].filter(Boolean).join(" · ");
+    lightboxInfo.dataset.mediaId = String(item.media_id || "");
     lightboxVisual.innerHTML = isVideo
       ? `<video src="${esc(src)}" controls autoplay playsinline preload="metadata" aria-label="${esc(item.caption || name)}"></video>`
       : `<img src="${esc(src)}" alt="${esc(item.caption || name || "UNVI memory")}" decoding="async" fetchpriority="high" />`;
