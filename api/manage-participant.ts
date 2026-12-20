@@ -117,22 +117,32 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
 async function autoApproveConsentedMedia(supabase: any, participant: any): Promise<void> {
   if (!participant || participant.status !== "active") return;
   const reviewedAt = new Date().toISOString();
+  const tasks: Promise<any>[] = [];
   if (participant.consent_common_gallery === true) {
-    const { error } = await supabase.from("media").update({
-      moderation_status: "approved", reviewed_at: reviewedAt, rejection_reason: null,
-    }).eq("participant_id", participant.id)
-      .in("purpose", ["portrait", "staff_portrait"])
-      .eq("moderation_status", "pending").is("removed_at", null);
-    if (error) console.error("Portrait auto-approval failed:", error.message);
+    tasks.push(
+      supabase.from("media").update({
+        moderation_status: "approved", reviewed_at: reviewedAt, rejection_reason: null,
+      }).eq("participant_id", participant.id)
+        .in("purpose", ["portrait", "staff_portrait"])
+        .eq("moderation_status", "pending").is("removed_at", null)
+        .then(({ error }: any) => {
+          if (error) console.error("Portrait auto-approval failed:", error.message);
+        })
+    );
   }
   if (participant.consent_gallery === true || participant.consent_common_gallery === true) {
-    const { error } = await supabase.from("media").update({
-      moderation_status: "approved", reviewed_at: reviewedAt, rejection_reason: null,
-    }).eq("participant_id", participant.id)
-      .in("purpose", ["gallery_photo", "gallery_video"])
-      .eq("moderation_status", "pending").is("removed_at", null);
-    if (error) console.error("Gallery auto-approval failed:", error.message);
+    tasks.push(
+      supabase.from("media").update({
+        moderation_status: "approved", reviewed_at: reviewedAt, rejection_reason: null,
+      }).eq("participant_id", participant.id)
+        .in("purpose", ["gallery_photo", "gallery_video"])
+        .eq("moderation_status", "pending").is("removed_at", null)
+        .then(({ error }: any) => {
+          if (error) console.error("Gallery auto-approval failed:", error.message);
+        })
+    );
   }
+  await Promise.all(tasks);
 }
 
 // deno-lint-ignore no-explicit-any
