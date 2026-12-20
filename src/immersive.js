@@ -369,7 +369,8 @@ export function mountImmersiveStage(host) {
       void nextButton?.offsetWidth;
       nextButton?.classList.add("is-pulsing");
       const captions = ["OUR PEOPLE", "OUR PLACES", "OUR MOMENTS"];
-      if (nextButton) nextButton.querySelector("span").textContent = `Explore ${captions[activeIndex]}`;
+      const label = nextButton?.querySelector("span");
+      if (label) label.textContent = `Explore ${captions[activeIndex]}`;
     }
 
     const clock = new THREE.Clock();
