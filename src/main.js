@@ -7,6 +7,7 @@ import { createClient } from "@neon/neon-js/supabase";
 import { createAdminPage } from "./admin.js";
 import "./style.css";
 import "./style-fixes.css";
+import "./redesign.css";
 
 /* ---------- CONFIG ---------- */
 const NEON_URL = import.meta.env.VITE_NEON_URL || "";
@@ -428,15 +429,44 @@ async function invokeForm(name, formData, timeout = 60000) {
   } finally { clearTimeout(timer); }
 }
 
+async function optimizePhotoFile(file) {
+  if (!file || !file.type?.startsWith("image/") || file.size < 1200000 ||
+      typeof createImageBitmap !== "function") return file;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    const maxEdge = 2560;
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    if (scale === 1 && file.size < 2400000) return file;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d", { alpha: true });
+    if (!context) return file;
+    context.drawImage(bitmap, 0, 0, width, height);
+    const optimized = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", .86));
+    if (!optimized || optimized.size >= file.size) return file;
+    const name = String(file.name || "memory").replace(/\.[^.]+$/, "") + ".webp";
+    return new File([optimized], name, { type: "image/webp", lastModified: file.lastModified || Date.now() });
+  } catch {
+    return file;
+  } finally {
+    bitmap?.close?.();
+  }
+}
+
 async function presignAndUpload(uploadKind, files, metadata = {}) {
   if (!configured) throw new Error(OFFLINE_MSG);
   if (!Array.isArray(files) || !files.length) throw new Error("Choose a file first.");
+  const uploadFiles = await Promise.all(files.map(optimizePhotoFile));
   const token = await currentAccessToken();
   const headers = { "Content-Type": "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   const requestBody = {
     upload_kind: uploadKind,
-    files: files.map((file) => ({ name: file.name, type: file.type, size: file.size })),
+    files: uploadFiles.map((file) => ({ name: file.name, type: file.type, size: file.size })),
     ...metadata
   };
   const signed = await fetch(`${API_BASE}/presign-upload`, {
@@ -446,7 +476,7 @@ async function presignAndUpload(uploadKind, files, metadata = {}) {
   const uploads = prepared.uploads || [];
   if (uploads.length !== files.length) throw new Error("The upload service returned an incomplete batch.");
   const results = await Promise.all(uploads.map(async (upload, index) => {
-    const file = files[index];
+    const file = uploadFiles[index];
     let put;
     try {
       put = await fetch(upload.upload_url, {
@@ -487,22 +517,22 @@ const api = {
   manage: ({ code, token, ...rest }) => invoke("manage-participant", { participant_code: code, manage_token: token, ...rest }),
   staffWall: (payload) => invoke("staff-wall", payload),
   createGroup: async ({ code, token, files, codes }) => {
-    const saved = [];
-    const failures = [];
-    for (const file of files) {
-      try {
-        const prepared = await presignAndUpload("group", [file], {
-          participant_code: code, manage_token: token, codes: codes || []
-        });
-        const result = await invoke("group-photos", {
-          action: "confirm_create", participant_code: code, manage_token: token,
-          intent_id: prepared.uploads[0].intent_id
-        });
-        saved.push({ name: file.name, ...result });
-      } catch (error) {
-        failures.push({ name: file.name, message: error?.message || "Upload failed." });
-      }
-    }
+    // Prepare a single bounded batch and let the signed-storage PUTs run in
+    // parallel. The confirmation route is still one intent per photo, so only
+    // that lightweight commit step is fanned out after all objects are ready.
+    const prepared = await presignAndUpload("group", files, {
+      participant_code: code, manage_token: token, codes: codes || []
+    });
+    const outcomes = await Promise.allSettled(prepared.uploads.map((upload, index) =>
+      invoke("group-photos", {
+        action: "confirm_create", participant_code: code, manage_token: token,
+        intent_id: upload.intent_id
+      }).then((result) => ({ name: files[index].name, ...result }))
+    ));
+    const saved = outcomes.filter((item) => item.status === "fulfilled").map((item) => item.value);
+    const failures = outcomes.map((item, index) => item.status === "rejected"
+      ? { name: files[index].name, message: item.reason?.message || "Upload failed." }
+      : null).filter(Boolean);
     if (!saved.length) throw new Error(failures[0]?.message || "Couldn't save the group photos.");
     return {
       success: true,
@@ -643,22 +673,19 @@ const ART = {
 /* ---------- FLUID BACKGROUND ---------- */
 function mountFluid() {
   const stage = document.createElement("div");
-  stage.className = "fluid-stage";
+  stage.className = "archive-world";
   stage.setAttribute("aria-hidden", "true");
-  stage.innerHTML = `
-    <svg class="fluid fluid--a" viewBox="0 0 600 600" focusable="false">
-      <defs><radialGradient id="sawaA" cx="35%" cy="35%" r="78%"><stop class="stop-a1" offset="0%"/><stop class="stop-a2" offset="100%"/></radialGradient></defs>
-      <path fill="url(#sawaA)" d="M300 52 C424 34 546 128 552 252 C558 376 470 476 348 514 C226 552 104 500 62 388 C20 276 84 136 196 84 C230 68 264 58 300 52 Z"/>
-    </svg>
-    <svg class="fluid fluid--b" viewBox="0 0 600 600" focusable="false">
-      <defs><radialGradient id="sawaB" cx="62%" cy="38%" r="80%"><stop class="stop-b1" offset="0%"/><stop class="stop-b2" offset="100%"/></radialGradient></defs>
-      <path fill="url(#sawaB)" d="M310 70 C430 96 540 190 528 316 C516 442 402 532 280 522 C158 512 60 420 66 296 C72 172 190 44 310 70 Z"/>
-    </svg>
-    <svg class="fluid-thread" viewBox="0 0 1200 800" preserveAspectRatio="none" focusable="false">
-      <path d="M-40 560 C220 420 420 660 640 520 C860 380 1020 560 1260 420" fill="none"/>
-    </svg>
-    <div class="grain"></div>`;
   document.body.prepend(stage);
+  // Keep the WebGL dependency out of the critical path. If it fails or the
+  // device cannot create a context, the same visual language has a CSS fallback.
+  import("./immersive.js")
+    .then(({ mountImmersiveStage }) => {
+      if (stage.isConnected) mountImmersiveStage(stage);
+    })
+    .catch((error) => {
+      console.warn("[UNVI] Immersive layer unavailable; using the CSS fallback.", error);
+      stage.classList.add("archive-world--fallback");
+    });
 }
 
 /* ---------- BRAND / FOOTER / NAV ---------- */
@@ -1338,55 +1365,65 @@ function formHelpers(root) {
 
 /* ---------- PAGE: WELCOME ---------- */
 function renderWelcome(root) {
-  const line = CAMPUSES.map((c) => `<span>${esc(c)}</span><i>✦</i>`).join("");
   const hasSession = Boolean(loadSession());
   root.innerHTML = `
-  <div class="page">
-    <section class="hero">
-      <span class="hero-mark" aria-hidden="true">UNVI · 2K26</span>
-      <p class="eyebrow reveal">FOUR CAMPUSES · ONE THOUSAND STORIES</p>
-      <h1 class="hero-title">
-        <span class="hero-line" id="hl1">UNVI 2K26</span>
-        <span class="hero-line hero-line--italic" id="hl2">The Memory Club.</span>
-      </h1>
-      <p class="hero-tagline reveal">Four campuses. A thousand stories.<br/>Zero chance we're forgetting this.</p>
-      <p class="stats-chip reveal"><span class="stats-dot" aria-hidden="true"></span><span>Four campuses. One shared album.</span></p>
-      <div class="choice-grid choice-grid--home">
-        <a class="choice choice--student reveal" href="#/student">
-          <span class="choice-art">${ART.polaroid}</span>
-          <span class="choice-title">I'm new here</span>
-          <span class="choice-copy">Join UNVI and create your own memory card.</span>
-          <span class="choice-arrow" aria-hidden="true">→</span>
-        </a>
-        <a class="choice choice--returning reveal" href="#/memories">
-          <span class="choice-art">${ART.star}</span>
-          <span class="choice-title">${hasSession ? "Open My Memories" : "I've been here before"}</span>
-          <span class="choice-copy">${hasSession ? "Your private shelf is ready on this device." : "Log in with your participant ID and 4-digit PIN."}</span>
-          <span class="choice-arrow" aria-hidden="true">→</span>
-        </a>
+  <div class="page archive-home">
+    <section class="archive-hero">
+      <div class="archive-hero-copy">
+        <p class="archive-kicker reveal">UNVI 2K26 · THE LIVING ARCHIVE</p>
+        <h1 class="reveal">Some days <em>become forever.</em></h1>
+        <p class="archive-lede reveal">A place for the faces, friendships and little moments that made our years together unforgettable. Four campuses, one story — kept by everyone who lived it.</p>
+        <div class="archive-actions reveal">
+          <a class="btn btn--primary" href="${hasSession ? "#/memories" : "#/student"}">${hasSession ? "Open my memories" : "Create your memory card"} <span aria-hidden="true">↗</span></a>
+          <a class="archive-inline-link" href="#/gallery">Explore the archive</a>
+        </div>
+        <div class="archive-facts reveal" aria-label="About the archive">
+          <div class="archive-fact"><strong>04</strong><span>Campuses</span></div>
+          <div class="archive-fact"><strong>2K26</strong><span>One shared story</span></div>
+          <div class="archive-fact"><strong>∞</strong><span>Ways to remember</span></div>
+        </div>
+        <p class="home-staff-link reveal">Faculty and staff? <a href="#/faculty">Enter the appreciation archive ↗</a></p>
       </div>
-      <p class="home-staff-link reveal">Faculty or staff? <a href="#/faculty">Open the staff registration →</a></p>
+      <div class="archive-hero-art" aria-label="A collection of keepsake memory cards">
+        <div class="archive-art-orbit" aria-hidden="true"></div>
+        <div class="archive-art-stamp" aria-hidden="true">FOUR CAMPUSES<br/>ONE STORY<br/>UNVI · 2K26</div>
+        <div class="archive-polaroid archive-polaroid--back" aria-hidden="true">
+          <div class="archive-polaroid-caption"><strong>Our people.</strong><span>01 / together</span></div>
+        </div>
+        <div class="archive-polaroid archive-polaroid--front" aria-hidden="true">
+          <div class="archive-polaroid-caption"><strong>Our days.</strong><span>02 / forever</span></div>
+        </div>
+      </div>
+      <div class="archive-scroll-note">Scroll to explore the collection</div>
     </section>
 
-    <section class="home-sections" aria-label="Explore the memory club">
-      <a class="home-section-card home-section-card--wide" href="#/gallery">
-        <span class="home-section-index">01 / THE ALBUM</span>
-        <h2>Find your people.<br/><em>Find your moments.</em></h2>
-        <span class="home-section-arrow" aria-hidden="true">↗</span>
-      </a>
-      <a class="home-section-card" href="${hasSession ? "#/memories" : "#/student"}"><span class="home-section-index">${hasSession ? "02 / YOUR SHELF" : "02 / JOIN"}</span><h3>${hasSession ? "Open My Memories" : "Your memory card"}</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
-      <a class="home-section-card" href="#/groups"><span class="home-section-index">03 / TOGETHER</span><h3>People in the frame</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
-      <a class="home-section-card" href="#/staff-wall"><span class="home-section-index">04 / GRATITUDE</span><h3>The appreciation wall</h3><span class="home-section-arrow" aria-hidden="true">↗</span></a>
-    </section>  </div>`;
-
-  revealWords(root.querySelector("#hl1"));
-  revealWords(root.querySelector("#hl2"));
+    <section class="archive-index" aria-labelledby="archive-index-title">
+      <div class="archive-section-heading">
+        <div><p class="eyebrow">THE COLLECTIONS</p><h2 id="archive-index-title">Every memory has a place.</h2></div>
+        <p>Find the photographs, people and shared chapters that make UNVI feel like home.</p>
+      </div>
+      <div class="archive-index-grid">
+        <a class="archive-index-card archive-index-card--feature" href="#/gallery">
+          <span class="archive-index-num">01 / THE OPEN ALBUM</span>
+          <h3>Moments worth keeping.</h3>
+          <span class="archive-index-foot">Browse the living gallery <b>↗</b></span>
+        </a>
+        <a class="archive-index-card" href="#/groups">
+          <span class="archive-index-num">02 / WITH YOUR PEOPLE</span>
+          <h3>Everyone in the frame.</h3>
+          <span class="archive-index-foot">Group memories <b>↗</b></span>
+        </a>
+        <a class="archive-index-card" href="#/staff-wall">
+          <span class="archive-index-num">03 / WITH GRATITUDE</span>
+          <h3>The people who guided us.</h3>
+          <span class="archive-index-foot">Appreciation wall <b>↗</b></span>
+        </a>
+      </div>
+      <div class="archive-campus-line"><span>Benz Circle</span><span>HT Line</span><span>Novotel</span><span>Edupugallu</span><span>2025 — 2027</span></div>
+    </section>
+  </div>`;
   initReveals(root);
-  initParallax(root);
-
-
 }
-
 function validateRegistrationStep(root, form, helpers, step, audience) {
   const data = new FormData(form);
   const value = (name) => String(data.get(name) || "").trim();
