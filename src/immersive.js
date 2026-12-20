@@ -69,7 +69,9 @@ export function mountImmersiveStage(host) {
     });
 
     const archive = new THREE.Group();
-    archive.position.set(2.25, 0.12, 0);
+    const compactStage = width < 700;
+    archive.position.set(compactStage ? 0.22 : 2.25, 0.12, 0);
+    archive.scale.setScalar(compactStage ? 0.34 : (width < 1050 ? 0.78 : 1));
     world.add(archive);
 
     const frameSpecs = [
@@ -161,6 +163,9 @@ export function mountImmersiveStage(host) {
       height = Math.max(1, host.clientHeight || window.innerHeight);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      const compact = width < 700;
+      archive.position.x = compact ? 0.22 : 2.25;
+      archive.scale.setScalar(compact ? 0.34 : (width < 1050 ? 0.78 : 1));
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
       renderer.setSize(width, height, false);
       draw(0);
