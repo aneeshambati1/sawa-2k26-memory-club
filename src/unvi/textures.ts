@@ -496,51 +496,93 @@ export class UnviTextureLibrary {
     return tex;
   }
 
-  /** Curated placeholder art plate for Memory Wall frames awaiting live uploaded media */
+  /** High-resolution curated placeholder art for frames awaiting real uploaded media. */
   makeMemoryPlaqueTexture(index: number, label: string, sublabel: string): THREE.CanvasTexture {
-    const [c, ctx] = makeCanvas(512);
-    c.height = 512;
+    // Draw on a 512-unit design grid at 2x physical resolution for crisp text and fine trim.
+    const [c, ctx] = makeCanvas(1024);
+    ctx.scale(2, 2);
     const tones = [
-      ["#3a1d26", "#6b3341", "#d6ba8a"],
-      ["#2c2224", "#594145", "#c98c98"],
-      ["#43252a", "#824b58", "#e6d6be"],
-      ["#291a1d", "#4f3235", "#d6ba8a"],
+      ["#24141b", "#63303c", "#d6ba8a"],
+      ["#21191b", "#514044", "#c98c98"],
+      ["#2c171d", "#784653", "#e6d6be"],
+      ["#191317", "#493036", "#d6ba8a"],
     ];
-    const [c0, c1, acc] = tones[index % tones.length];
+    const [c0, c1, acc] = tones[((index % tones.length) + tones.length) % tones.length];
     const g = ctx.createLinearGradient(0, 0, 512, 512);
     g.addColorStop(0, c0);
-    g.addColorStop(1, c1);
+    g.addColorStop(0.58, c1);
+    g.addColorStop(1, "#1c1217");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 512, 512);
 
-    // Subtle geometric architectural motif
+    // Soft centre illumination keeps the framed art legible without looking neon.
+    const glow = ctx.createRadialGradient(256, 194, 24, 256, 194, 270);
+    glow.addColorStop(0, "rgba(239,207,171,0.12)");
+    glow.addColorStop(1, "rgba(239,207,171,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Double engraved border and fine corner marks.
     ctx.strokeStyle = acc;
+    ctx.globalAlpha = 0.58;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(24, 24, 464, 464);
+    ctx.globalAlpha = 0.24;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(34, 34, 444, 444);
+    ctx.globalAlpha = 0.64;
+    for (const x of [48, 464]) {
+      for (const y of [48, 464]) {
+        const sx = x < 256 ? 1 : -1;
+        const sy = y < 256 ? 1 : -1;
+        ctx.beginPath();
+        ctx.moveTo(x, y + sy * 24);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + sx * 24, y);
+        ctx.stroke();
+      }
+    }
+
+    // A restrained campus arch motif with a central medallion.
     ctx.globalAlpha = 0.25;
     ctx.lineWidth = 2;
-    ctx.strokeRect(36, 36, 440, 440);
     ctx.beginPath();
-    ctx.arc(256, 200, 74, 0, Math.PI * 2);
+    ctx.moveTo(148, 238);
+    ctx.lineTo(148, 182);
+    ctx.bezierCurveTo(148, 96, 364, 96, 364, 182);
+    ctx.lineTo(364, 238);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(140, 200);
-    ctx.lineTo(372, 200);
+    ctx.arc(256, 188, 52, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(188, 238);
+    ctx.lineTo(324, 238);
+    ctx.moveTo(208, 252);
+    ctx.lineTo(304, 252);
     ctx.stroke();
     ctx.globalAlpha = 1;
 
+    // Clear, high-contrast lettering with measured tracking.
     ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#f6efe4";
-    ctx.font = "600 34px Georgia, serif";
-    ctx.fillText(label, 256, 326);
+    ctx.font = "600 33px Georgia, serif";
+    ctx.fillText(label.toUpperCase(), 256, 326, 410);
     ctx.fillStyle = acc;
-    ctx.font = "500 20px 'DM Sans', system-ui, sans-serif";
-    ctx.fillText(sublabel, 256, 370);
-    ctx.fillStyle = "rgba(246,239,228,0.68)";
-    ctx.font = "400 17px 'DM Sans', system-ui, sans-serif";
-    ctx.fillText("Tap Interact to view or add a memory", 256, 418);
+    ctx.font = "500 19px 'DM Sans', system-ui, sans-serif";
+    ctx.fillText(sublabel.toUpperCase(), 256, 370, 410);
+    ctx.fillStyle = "rgba(246,239,228,0.74)";
+    ctx.font = "400 15px 'DM Sans', system-ui, sans-serif";
+    ctx.fillText("A PLACE FOR YOUR MEMORY", 256, 418, 410);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     tex.anisotropy = this.anisotropy;
+    tex.needsUpdate = true;
     this.textures.push(tex);
     return tex;
   }
