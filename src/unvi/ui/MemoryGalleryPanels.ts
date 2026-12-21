@@ -49,7 +49,7 @@ export class MemoryGalleryController {
   /* ================== 1. MEMORY WALL BROWSER ================== */
   renderMemoryWall(panelEl: HTMLElement, resetPagination = false): void {
     if (resetPagination) {
-      this.wallOffset = unviStore.state.exhibitItems.length;
+      this.wallOffset = 30;
       this.wallHasMore = true;
     }
 
@@ -96,7 +96,7 @@ export class MemoryGalleryController {
                       ${
                         item.media_type === "video"
                           ? `<video src="${esc(src)}" muted playsinline preload="metadata"></video><span class="us-wall-badge">VIDEO</span>`
-                          : `<img src="${esc(src)}" alt="${esc(item.caption || credit)}" loading="lazy" />`
+                          : `<img src="${esc(src)}" alt="${esc(item.caption || credit)}" loading="lazy" decoding="async" />`
                       }
                     </div>
                     <div class="us-wall-card-foot">
@@ -137,6 +137,8 @@ export class MemoryGalleryController {
     panelEl.querySelectorAll("[data-mw-tab]").forEach((tab) =>
       tab.addEventListener("click", () => {
         this.wallFilter = (tab as HTMLElement).dataset.mwTab as MemoryWallFilter;
+        this.wallOffset = 30;
+        this.wallHasMore = true;
         this.cb.onPlayUi("toggle");
         this.renderMemoryWall(panelEl);
       }),

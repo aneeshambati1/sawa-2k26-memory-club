@@ -236,73 +236,45 @@ export async function fetchGallerySection(
 }
 
 export async function fetchApprovedMemoryItems(): Promise<GalleryMediaItem[]> {
+  // Fetch one predictable startup page per gallery. Portraits are deliberately first:
+  // the first twenty 3D display slots should show people, not videos or generic event photos.
+  // Remaining items are paged when the full Memory Wall is opened.
   const categories: Array<{
     type: "gallery_photos" | "gallery_videos" | "common" | "staff" | "fest_photos" | "fest_videos";
     category: GalleryMediaItem["category"];
     defaultType: "photo" | "video";
   }> = [
+    { type: "common", category: "portrait", defaultType: "photo" },
+    { type: "staff", category: "staff", defaultType: "photo" },
     { type: "gallery_photos", category: "gallery_photo", defaultType: "photo" },
     { type: "fest_photos", category: "fest_photo", defaultType: "photo" },
     { type: "gallery_videos", category: "gallery_video", defaultType: "video" },
     { type: "fest_videos", category: "fest_video", defaultType: "video" },
-    { type: "common", category: "portrait", defaultType: "photo" },
-    { type: "staff", category: "staff", defaultType: "photo" },
   ];
 
-  const items: GalleryMediaItem[] = [];
-  const seen = new Set<string>();
-
-  await Promise.all(
+  const pages = await Promise.all(
     categories.map(async (spec) => {
-      let offset = 0;
-      let hasMore = true;
-      while (hasMore && offset < 120) {
-        try {
-          const res = await fetchGallerySection(spec.type, 30, offset);
-          if (!res || !Array.isArray(res.items)) break;
-          hasMore = Boolean(res.has_more);
-          offset = res.next_offset || offset + 30;
-          for (const raw of res.items) {
-            const url = String(raw.media_url || raw.photo_url || "");
-            const id = String(raw.media_id || url);
-            if (!url || seen.has(id)) continue;
-            seen.add(id);
-            items.push({
-              id,
-              media_id: raw.media_id ? String(raw.media_id) : undefined,
-              media_url: raw.media_url ? String(raw.media_url) : undefined,
-              photo_url: raw.photo_url ? String(raw.photo_url) : undefined,
-              media_type: raw.media_type === "video" ? "video" : spec.defaultType,
-              mime_type: raw.mime_type ? String(raw.mime_type) : null,
-              caption: raw.caption ? String(raw.caption) : null,
-              contributor_name: raw.contributor_name
-                ? String(raw.contributor_name)
-                : raw.name
-                  ? String(raw.name)
-                  : null,
-              name: raw.name ? String(raw.name) : null,
-              campus: raw.campus ? String(raw.campus) : null,
-              batch: raw.batch ? String(raw.batch) : null,
-              level: raw.level ? String(raw.level) : null,
-              stream: raw.stream ? String(raw.stream) : null,
-              role: raw.role ? String(raw.role) : null,
-              department: raw.department ? String(raw.department) : null,
-              instagram: raw.instagram ? String(raw.instagram) : null,
-              instagram_url: raw.instagram_url ? String(raw.instagram_url) : null,
-              created_at: raw.created_at ? String(raw.created_at) : null,
-              like_count: Number(raw.like_count || 0),
-              liked: Boolean(raw.liked),
-              category: spec.category,
-            });
-          }
-          if (!res.items.length) break;
-        } catch {
-          break;
-        }
+      try {
+        const res = await fetchGallerySection(spec.type, 30, 0);
+        return { spec, items: Array.isArray(res?.items) ? res.items : [] };
+      } catch (error) {
+        console.warn(`[UNVI gallery] Could not load ${spec.type} startup page:`, error);
+        return { spec, items: [] as Record<string, unknown>[] };
       }
     }),
   );
 
+  const items: GalleryMediaItem[] = [];
+  const seen = new Set<string>();
+  // Flatten in the declared category order instead of depending on async completion order.
+  for (const page of pages) {
+    for (const raw of page.items) {
+      const normalized = normalizeGalleryRawItem(raw, page.spec.category, page.spec.defaultType);
+      if (!normalized || seen.has(normalized.id)) continue;
+      seen.add(normalized.id);
+      items.push(normalized);
+    }
+  }
   return items;
 }
 
@@ -379,8 +351,10 @@ export async function fetchMemoryWallPage(
               { type: "staff", category: "staff", defaultType: "photo" },
             ];
 
-  const perSourceLimit = Math.max(4, Math.ceil(limit / Math.max(1, specs.length)) + 2);
-  const perSourceOffset = Math.floor(offset / Math.max(1, specs.length));
+  // Offset is a per-source cursor: startup loads 30 from each source, then
+  // each Load More request advances every selected source by the same amount.
+  const perSourceLimit = Math.max(2, Math.ceil(limit / Math.max(1, specs.length)) + 1);
+  const perSourceOffset = Math.max(0, Math.floor(offset));
 
   const settled = await Promise.allSettled(
     specs.map((s) => fetchGallerySection(s.type, perSourceLimit, perSourceOffset)),
@@ -389,12 +363,15 @@ export async function fetchMemoryWallPage(
   const items: GalleryMediaItem[] = [];
   const seen = new Set<string>();
   let anyMore = false;
-  let totalAdvanced = 0;
+  let successfulSources = 0;
 
   settled.forEach((res, idx) => {
-    if (res.status !== "fulfilled") return;
+    if (res.status !== "fulfilled") {
+      console.warn(`[UNVI gallery] Load-more failed for ${specs[idx].type}.`);
+      return;
+    }
+    successfulSources++;
     if (res.value.has_more) anyMore = true;
-    totalAdvanced += res.value.items.length;
     const sp = specs[idx];
     for (const raw of res.value.items) {
       const normalized = normalizeGalleryRawItem(raw, sp.category, sp.defaultType);
@@ -404,9 +381,11 @@ export async function fetchMemoryWallPage(
     }
   });
 
+  if (!successfulSources) throw new Error("The Memory Wall could not reach any gallery source. Please retry.");
+
   return {
     items,
-    nextOffset: offset + Math.max(perSourceLimit * specs.length, totalAdvanced),
+    nextOffset: perSourceOffset + perSourceLimit,
     hasMore: anyMore,
   };
 }

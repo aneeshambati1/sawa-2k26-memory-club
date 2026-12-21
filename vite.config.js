@@ -156,7 +156,7 @@ export default defineConfig({
         scope: "/",
         display: "fullscreen",
         display_override: ["fullscreen", "standalone"],
-        orientation: "landscape",
+        orientation: "any",
         theme_color: "#1a1214",
         background_color: "#1a1214",
         icons: [

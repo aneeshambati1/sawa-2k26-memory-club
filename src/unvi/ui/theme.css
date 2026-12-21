@@ -951,6 +951,33 @@ body {
   font-size: 16px;
 }
 
+/* Android keyboard reduces visualViewport height: keep the active notebook field reachable. */
+.us-root.is-registration-entry.is-keyboard-open .us-backdrop {
+  align-items: start;
+  padding-top: max(6px, env(safe-area-inset-top));
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
+}
+
+.us-root.is-registration-entry.is-keyboard-open .us-panel--notebook {
+  max-height: calc(var(--us-visual-height, 100dvh) - 12px);
+}
+
+.us-root.is-registration-entry.is-keyboard-open .us-notebook {
+  padding-top: 12px;
+  padding-bottom: 14px;
+}
+
+.us-root.is-registration-entry.is-keyboard-open .us-nb-head {
+  padding-bottom: 7px;
+  margin-bottom: 8px;
+}
+
+.us-root.is-registration-entry.is-keyboard-open .us-nb-note,
+.us-root.is-registration-entry.is-keyboard-open .us-nb-section-label {
+  margin-top: 5px;
+  margin-bottom: 5px;
+}
+
 .us-nb-section-label {
   margin: 10px 0 6px;
   font-size: 11.5px;
@@ -1366,18 +1393,26 @@ body {
 .us-wall-thumb {
   position: relative;
   width: 100%;
-  height: 132px;
-  background: #0d0709;
+  height: clamp(168px, 22vw, 224px);
+  min-height: 160px;
+  background:
+    radial-gradient(circle at 50% 35%, rgba(155, 85, 103, 0.18), transparent 58%),
+    #0d0709;
   display: grid;
   place-items: center;
+  overflow: hidden;
 }
 
 .us-wall-thumb img,
 .us-wall-thumb video {
+  width: 100%;
+  height: 100%;
   max-width: 100%;
-  max-height: 132px;
+  max-height: none;
   object-fit: contain;
+  object-position: center;
   display: block;
+  image-rendering: auto;
 }
 
 .us-wall-badge {

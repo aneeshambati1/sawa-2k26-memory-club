@@ -68,6 +68,7 @@ export class GameHUD {
   private panelOpenSeq = 0;
   private playInFlight = false;
   private registrationOrientationSeq = 0;
+  private focusedPanelField: HTMLElement | null = null;
 
   private notebookCtrl: NotebookRegistrationController;
   private addMemoryCtrl: AddMemoryFlowController;
@@ -273,6 +274,7 @@ export class GameHUD {
     this.toastEl = this.mountEl.querySelector("[data-toast]")!;
     this.syncVisualViewportHeight();
     this.panelEl.addEventListener("focusin", this.onPanelFocusIn);
+    this.panelEl.addEventListener("focusout", this.onPanelFocusOut);
     this.pwaBtnEl = this.mountEl.querySelector("[data-pwa-install]");
 
     const joyZone = this.mountEl.querySelector("[data-joy-zone]") as HTMLElement;
@@ -298,6 +300,7 @@ export class GameHUD {
     window.addEventListener("resize", this.onViewportChange);
     window.addEventListener("orientationchange", this.onViewportChange);
     window.visualViewport?.addEventListener("resize", this.onViewportChange);
+    window.visualViewport?.addEventListener("scroll", this.onViewportChange);
     this.updateOrientationBanner();
 
     return this.canvasSlot;
@@ -484,6 +487,8 @@ export class GameHUD {
     const height = Math.max(1, Math.round(vv?.height || window.innerHeight));
     this.root.style.setProperty("--us-visual-width", `${width}px`);
     this.root.style.setProperty("--us-visual-height", `${height}px`);
+    const keyboardOpen = Boolean(vv && window.innerHeight - vv.height > 120);
+    this.root.classList.toggle("is-keyboard-open", keyboardOpen);
   }
 
   private setRegistrationOrientation(active: boolean): void {
@@ -519,17 +524,32 @@ export class GameHUD {
   private onPanelFocusIn = (event: FocusEvent): void => {
     const target = event.target;
     if (!(target instanceof HTMLElement) || !target.matches("input, select, textarea")) return;
-    window.requestAnimationFrame(() => {
-      if (!target.isConnected) return;
-      const panelRect = this.panelEl.getBoundingClientRect();
-      const fieldRect = target.getBoundingClientRect();
-      if (fieldRect.bottom > panelRect.bottom - 16) {
-        this.panelEl.scrollTop += fieldRect.bottom - panelRect.bottom + 24;
-      } else if (fieldRect.top < panelRect.top + 12) {
-        this.panelEl.scrollTop -= panelRect.top - fieldRect.top + 16;
-      }
-    });
+    this.focusedPanelField = target;
+    window.requestAnimationFrame(() => this.keepFocusedFieldVisible());
   };
+
+  private onPanelFocusOut = (event: FocusEvent): void => {
+    const next = event.relatedTarget;
+    if (!(next instanceof HTMLElement) || !this.panelEl.contains(next) || !next.matches("input, select, textarea")) {
+      this.focusedPanelField = null;
+    }
+  };
+
+  private keepFocusedFieldVisible(): void {
+    const target = this.focusedPanelField;
+    if (!target?.isConnected || document.activeElement !== target) return;
+    const panelRect = this.panelEl.getBoundingClientRect();
+    const fieldRect = target.getBoundingClientRect();
+    const viewportTop = window.visualViewport?.offsetTop ?? 0;
+    const viewportBottom = viewportTop + (window.visualViewport?.height ?? window.innerHeight);
+    const visibleTop = Math.max(panelRect.top, viewportTop);
+    const visibleBottom = Math.min(panelRect.bottom, viewportBottom);
+    if (fieldRect.bottom > visibleBottom - 16) {
+      this.panelEl.scrollTop += fieldRect.bottom - visibleBottom + 24;
+    } else if (fieldRect.top < visibleTop + 12) {
+      this.panelEl.scrollTop -= visibleTop - fieldRect.top + 16;
+    }
+  }
 
   private onViewportChange = (): void => {
     this.syncVisualViewportHeight();
@@ -538,6 +558,7 @@ export class GameHUD {
       this.applyRotatedFallback(window.innerWidth < window.innerHeight);
     }
     this.engine.forceResize();
+    window.requestAnimationFrame(() => this.keepFocusedFieldVisible());
   };
 
   private updateOrientationBanner(): void {
@@ -658,7 +679,18 @@ export class GameHUD {
       const prevPanel = this.lastPanel;
       this.lastPanel = st.activePanel;
       this.panelOpenSeq++;
-      this.setRegistrationOrientation(st.activePanel === SystemPanel.Registration);
+      if (st.activePanel === SystemPanel.MemoryWall) {
+        const wallOpenSeq = this.panelOpenSeq;
+        // Refresh short-lived signed URLs on entry; ignore stale completion after closing/navigating.
+        void this.engine.refreshMemoryWall().then(() => {
+          if (
+            unviStore.state.activePanel === SystemPanel.MemoryWall &&
+            this.panelOpenSeq === wallOpenSeq
+          ) {
+            this.galleryCtrl.renderMemoryWall(this.panelEl, true);
+          }
+        });
+      }
 
       if (prevPanel === SystemPanel.AddMemory && st.activePanel !== SystemPanel.AddMemory) {
         this.addMemoryCtrl.stopCamera();
@@ -703,6 +735,9 @@ export class GameHUD {
   openPanel(panel: SystemPanel, payload?: Record<string, unknown>): void {
     const gs = unviStore.state.gameState;
     if (gs !== GameState.Playing && gs !== GameState.Interacting && gs !== GameState.Paused) return;
+    const wasRegistration = unviStore.state.activePanel === SystemPanel.Registration;
+    if (panel === SystemPanel.Registration && !wasRegistration) this.setRegistrationOrientation(true);
+    else if (wasRegistration && panel !== SystemPanel.Registration) this.setRegistrationOrientation(false);
     if (panel === SystemPanel.AddMemory) this.addMemoryCtrl.reset();
     if (panel === SystemPanel.Registration && payload?.regMode) {
       this.notebookCtrl.reset(payload.regMode as "role" | "action" | "register" | "signin" | "success");
@@ -714,6 +749,7 @@ export class GameHUD {
   closePanel(): void {
     this.addMemoryCtrl.stopCamera();
     if (unviStore.state.activePanel === SystemPanel.None) return;
+    if (unviStore.state.activePanel === SystemPanel.Registration) this.setRegistrationOrientation(false);
     this.panelOpenSeq++;
     this.engine.audio.playUi("panel_close");
     unviStore.setPanel(SystemPanel.None);
@@ -992,6 +1028,8 @@ export class GameHUD {
     window.removeEventListener("orientationchange", this.onViewportChange);
     window.visualViewport?.removeEventListener("resize", this.onViewportChange);
     this.panelEl.removeEventListener("focusin", this.onPanelFocusIn);
+    this.panelEl.removeEventListener("focusout", this.onPanelFocusOut);
+    window.visualViewport?.removeEventListener("scroll", this.onViewportChange);
     window.removeEventListener("beforeinstallprompt", this.onBeforeInstall);
     window.removeEventListener("appinstalled", this.onAppInstalled);
     this.unsub?.();
