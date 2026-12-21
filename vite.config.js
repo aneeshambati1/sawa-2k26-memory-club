@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
 
 const API_ROUTES = new Set([
   "admin",
@@ -130,7 +131,93 @@ function localApiPlugin() {
 }
 
 export default defineConfig({
-  plugins: [localApiPlugin()],
+  plugins: [
+    localApiPlugin(),
+    VitePWA({
+      registerType: "autoUpdate",
+      devOptions: {
+        enabled: true,
+        type: "module",
+      },
+      includeAssets: [
+        "favicon.svg",
+        "apple-touch-icon.png",
+        "pwa-192x192.png",
+        "pwa-512x512.png",
+        "pwa-maskable-512x512.png",
+        "assets-manifest.json",
+      ],
+      manifest: {
+        id: "/",
+        name: "UNVI 2K26 — The Memory Club",
+        short_name: "UNVI 2K26",
+        description: "Four campuses. One living 3D archive. Walk the promenade, visit the Memory Wall, and preserve your stories together.",
+        start_url: "/",
+        scope: "/",
+        display: "fullscreen",
+        display_override: ["fullscreen", "standalone"],
+        orientation: "landscape",
+        theme_color: "#1a1214",
+        background_color: "#1a1214",
+        icons: [
+          {
+            src: "/pwa-192x192.png",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "/pwa-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "/pwa-maskable-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
+          },
+        ],
+      },
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff,woff2,json}"],
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        navigateFallbackDenylist: [/^\/api\//, /^\/models\//],
+        runtimeCaching: [
+          {
+            urlPattern: /^\/models\/.*\.glb$/i,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "unvi-3d-models",
+              expiration: {
+                maxEntries: 8,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: /^\/api\//i,
+            handler: "NetworkOnly",
+          },
+          {
+            urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,
+            handler: "StaleWhileRevalidate",
+            options: {
+              cacheName: "unvi-fonts",
+              expiration: {
+                maxEntries: 16,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+            },
+          },
+        ],
+      },
+    }),
+  ],
   server: { host: "0.0.0.0", port: 3000, open: false, allowedHosts: true },
   preview: { host: "0.0.0.0", port: 3000, allowedHosts: true },
   build: { outDir: "dist", sourcemap: false, target: "es2020" },

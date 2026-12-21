@@ -285,7 +285,7 @@ export async function handle(request: Request) {
     const isStudent = type === "common";
     let query = supabase
       .from("participants")
-      .select("full_name, campus, level, stream, cohort, role, department, instagram, consent_social, media!inner(storage_path, bucket, removed_at)")
+      .select("full_name, campus, level, stream, cohort, role, department, instagram, consent_social, media!inner(id, storage_path, bucket, removed_at)")
       .eq("participant_type", isStudent ? "Student" : "Staff")
       .eq("status", "active")
       .eq("consent_common_gallery", true)
@@ -315,6 +315,11 @@ export async function handle(request: Request) {
       const m = Array.isArray(r.media) ? r.media[0] : r.media;
       return { path: m?.storage_path, bucket: m?.bucket };
     }));
+    const mediaIds = rows.map((r) => {
+      const m = Array.isArray(r.media) ? r.media[0] : r.media;
+      return m?.id;
+    }).filter(Boolean);
+    const { counts, liked } = await likeInfo(supabase, mediaIds, visitorKey);
 
     const items = rows.map((row) => {
       const media = Array.isArray(row.media) ? row.media[0] : row.media;
@@ -322,7 +327,9 @@ export async function handle(request: Request) {
       if (!photoUrl) return null;
       const showSocial = row.consent_social === true && Boolean(row.instagram);
       return {
+        media_id: media?.id,
         name: row.full_name,
+        caption: `${row.full_name} (${row.campus || "UNVI 2K26"})`,
         campus: row.campus,
         level: isStudent ? row.level : null,
         stream: isStudent ? row.stream : null,
@@ -332,6 +339,8 @@ export async function handle(request: Request) {
         instagram: showSocial ? row.instagram : null,
         instagram_url: showSocial ? `https://www.instagram.com/${row.instagram}/` : null,
         photo_url: photoUrl,
+        like_count: media?.id ? counts.get(media.id) || 0 : 0,
+        liked: media?.id ? liked.has(media.id) : false,
       };
     }).filter(Boolean);
 

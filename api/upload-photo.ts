@@ -105,13 +105,20 @@ async function findParticipant(supabase: any, code: unknown, token: unknown) {
   if (typeof code !== "string" || !CODE_RE.test(code)) return null;
   if (typeof token !== "string" || !TOKEN_RE.test(token)) return null;
   const hash = await sha256Hex(token);
-  const { data } = await supabase
+  const { data: recoveryData } = await supabase
     .from("participants")
     .select("*")
     .eq("participant_code", code)
     .eq("manage_token_hash", hash)
     .maybeSingle();
-  return data || null;
+  if (recoveryData) return recoveryData;
+  const { data: sessionData } = await supabase
+    .from("participants")
+    .select("*")
+    .eq("participant_code", code)
+    .eq("manage_session_token_hash", hash)
+    .maybeSingle();
+  return sessionData || null;
 }
 
 // Publication is automatic only when the participant has opted into the exact

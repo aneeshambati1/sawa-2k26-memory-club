@@ -82,8 +82,10 @@ export async function handle(request) {
     if (!/^(?:UNVI|SAWA)-([A-HJ-NP-Z2-9]{6}|[0-9]{6,})$/.test(code) || !/^(?:unvi|sawa)_mt_[A-Za-z0-9_-]{32}$/.test(token)) {
       return response({ error: "We couldn't verify your participant code and token." }, 401);
     }
-    const found = await db.from("participants").select("*").eq("participant_code", code).eq("manage_token_hash", sha256(token)).maybeSingle();
-    participant = found.data;
+    const tokenHash = sha256(token);
+    const recoveryFound = await db.from("participants").select("*").eq("participant_code", code).eq("manage_token_hash", tokenHash).maybeSingle();
+    const sessionFound = recoveryFound.data ? recoveryFound : await db.from("participants").select("*").eq("participant_code", code).eq("manage_session_token_hash", tokenHash).maybeSingle();
+    participant = sessionFound.data;
     if (!participant || participant.status !== "active") return response({ error: "This registration can't upload right now." }, 409);
     if (kind === "group" && participant.consent_group !== true) {
       return response({ error: "Turn on group-photo participation in My Memories before uploading a group photo." }, 403);

@@ -1,0 +1,54 @@
+{
+  "version": "2.0.0",
+  "project": "UNVI 2K26 — The Memory Club (Redesigned 3D Experience)",
+  "generatedAt": "2026-12-21",
+  "assets": [
+    {
+      "id": "protagonist-glb",
+      "path": "/models/protagonist.glb",
+      "type": "model/gltf-binary",
+      "role": "Main playable male protagonist (detailed face, eyes, beard, tailored clothing & boots; headwear removed; procedural sculpted hair + spring-simulated trench coat attached in runtime)",
+      "source": "Ready Player Me athletic male sample mesh (mrdoob/three.js examples/models/gltf/readyplayer.me.glb) retargeted with Mixamo Xbot skeletal clips (mrdoob/three.js examples/models/gltf/Xbot.glb)",
+      "license": "MIT (Three.js official repository examples) / Ready Player Me sample license",
+      "clips": ["idle", "walk", "run", "interact", "crouch", "headShake", "jump", "fall", "land"],
+      "notes": "No external runtime fetch required; served locally from /models/protagonist.glb. Cowboy headwear node stripped; sculpted espresso hair and multi-panel spring-damper long trench coat built procedurally on the skeleton at runtime."
+    },
+    {
+      "id": "campus-npc-student-glb",
+      "path": "/models/student.glb",
+      "type": "model/gltf-binary",
+      "role": "Ambient campus NPCs and legacy rollback protagonist",
+      "source": "Mixamo Michelle mesh & Xbot animations (mrdoob/three.js examples/models/gltf/)",
+      "license": "MIT (Three.js official repository examples)",
+      "clips": ["idle", "walk", "run", "interact", "crouch", "headShake"]
+    },
+    {
+      "id": "procedural-pbr-textures",
+      "path": "src/unvi/textures.ts",
+      "type": "procedural/canvas",
+      "role": "1024x1024 albedo, normal, and roughness maps (travertine limestone, warm sandstone ashlar, terracotta brick, architectural glass, espresso walnut timber, brushed champagne bronze, courtyard flagstone, grass meadow, asphalt promenade, herringbone marble, gabardine trench coat weave, water ripple normals, district crests)",
+      "license": "Original generated in-code"
+    },
+    {
+      "id": "procedural-audio",
+      "path": "src/unvi/audio/SoundEngine.ts",
+      "type": "procedural/web-audio",
+      "role": "Ambient courtyard breeze, fountain water shimmer, warm harmonic pad, surface-aware footsteps, system-panel chimes",
+      "license": "Original synthesized via Web Audio API"
+    },
+    {
+      "id": "pwa-icons",
+      "path": "/pwa-*.png, /apple-touch-icon.png, /favicon.svg",
+      "type": "image/png & image/svg+xml",
+      "role": "Installable PWA icons (192x192, 512x512, 512x512 maskable with safe-zone margin, 180x180 iOS touch icon)",
+      "license": "Original generated brand crest"
+    },
+    {
+      "id": "backend-media",
+      "path": "/api/public-gallery",
+      "type": "runtime-api",
+      "role": "Real approved uploaded memories displayed dynamically on the 3D Grand Memory Wall and Museum Pavilion exhibits preserving original aspect ratios",
+      "license": "User-submitted with recorded consent"
+    }
+  ]
+}

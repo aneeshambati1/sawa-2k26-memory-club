@@ -1,5 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="UNVI">
-  <rect width="64" height="64" rx="16" fill="#FBF6EC"/>
-  <path d="M14 18v18c0 11 7 18 18 18s18-7 18-18V18h-9v18c0 6-3 10-9 10s-9-4-9-10V18z" fill="#C4838F"/>
-  <circle cx="49" cy="15" r="5" fill="#E4CBA8"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="UNVI 2K26">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3E1E28"/>
+      <stop offset="100%" stop-color="#1E1416"/>
+    </linearGradient>
+    <linearGradient id="crest" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F6EFE4"/>
+      <stop offset="100%" stop-color="#C98C98"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <rect x="6" y="6" width="52" height="52" rx="10" fill="none" stroke="#D6BA8A" stroke-opacity="0.7" stroke-width="1.5"/>
+  <path d="M18 19v16c0 8.5 6 14.5 14 14.5s14-6 14-14.5V19h-6.5v16c0 4.8-3.1 8-7.5 8s-7.5-3.2-7.5-8V19z" fill="url(#crest)"/>
+  <polygon points="32,16 36,20.5 32,25 28,20.5" fill="#D6BA8A"/>
 </svg>

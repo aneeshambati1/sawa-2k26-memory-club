@@ -680,7 +680,7 @@ async function mockRpc(name, args = {}) {
   }
   if (name === "next_registration_code") {
     db.seq += 1;
-    return { data: `UNVI-${db.seq}`, error: null };
+    return { data: `SAWA-${db.seq}`, error: null };
   }
   if (name === "get_public_stats") {
     const active = getTable("participants").filter((p) => p.status === "active");
