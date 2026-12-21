@@ -673,6 +673,13 @@ body {
   visibility: visible;
 }
 
+/* During registration keep the world/character visible behind a lighter notebook. */
+.us-backdrop.is-open.is-registration {
+  background: rgba(14, 8, 10, 0.26);
+  backdrop-filter: blur(1px);
+  -webkit-backdrop-filter: blur(1px);
+}
+
 .us-panel {
   position: relative;
   width: clamp(320px, 62vw, 680px);
@@ -703,9 +710,12 @@ body {
 .us-panel--notebook {
   padding: 0;
   border: 2px solid #7d5b49;
-  background: #fbf5ea;
+  background: rgba(251, 245, 234, 0.96);
   color: #211518;
   width: clamp(330px, 64vw, 700px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .us-panel--notebook::before,
@@ -884,14 +894,14 @@ body {
 .us-nb-input,
 .us-nb-select {
   width: 100%;
-  min-height: 40px;
-  padding: 7px 11px;
-  background: rgba(255, 253, 248, 0.92);
+  min-height: 44px;
+  padding: 8px 11px;
+  background: rgba(255, 253, 248, 0.96);
   border: 1px solid rgba(125, 91, 73, 0.45);
   border-bottom: 2px solid #8c6b3b;
   color: #221518;
   font-family: var(--us-font-body);
-  font-size: 13.5px;
+  font-size: 16px;
   outline: none;
 }
 
@@ -899,6 +909,46 @@ body {
 .us-nb-select:focus {
   border-color: #5c1f2e;
   background: #ffffff;
+}
+
+/* Keyboard-safe form viewport. The JS updates these values from visualViewport. */
+.us-root.is-registration-entry .us-backdrop {
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  place-items: center;
+}
+
+.us-root.is-registration-entry .us-panel--notebook {
+  width: min(760px, calc(var(--us-visual-width, 100vw) - 16px));
+  max-width: calc(var(--us-visual-width, 100vw) - 16px);
+  max-height: calc(var(--us-visual-height, 100dvh) - 16px);
+  background: rgba(251, 245, 234, 0.94);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  overscroll-behavior: contain;
+}
+
+.us-root.is-registration-entry .us-notebook {
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 29px,
+      rgba(155, 134, 120, 0.18) 29px,
+      rgba(155, 134, 120, 0.18) 30px
+    ),
+    linear-gradient(90deg, rgba(243, 232, 214, 0.96) 0%, rgba(251, 245, 234, 0.96) 6%, rgba(251, 245, 234, 0.96) 96%, rgba(239, 227, 207, 0.96) 100%);
+}
+
+.us-root.is-registration-entry .us-grid-2,
+.us-root.is-registration-entry .us-grid-3 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.us-root.is-registration-entry .us-nb-input,
+.us-root.is-registration-entry .us-nb-select {
+  min-height: 46px;
+  font-size: 16px;
 }
 
 .us-nb-section-label {
@@ -1645,7 +1695,7 @@ body {
   .us-panel--compact,
   .us-panel--notebook {
     width: calc(100vw - 24px);
-    max-height: 78dvh;
+    max-height: calc(var(--us-visual-height, 100dvh) - 16px);
   }
   .us-grid-2,
   .us-grid-3 {

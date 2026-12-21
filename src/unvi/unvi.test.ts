@@ -108,6 +108,16 @@ describe("CampusPhysics Collision & Camera Clipping", () => {
     assert.equal(farPos.z, -MOVEMENT.worldBound);
   });
 
+  it("interpolates museum approach ramp height and surface without a vertical ground snap", () => {
+    const physics = new CampusPhysics();
+    physics.addRamp(-2.6, 2.6, -19, -16, 0.22, 0, "marble");
+    assert.ok(Math.abs(physics.groundHeightAt(0, -19) - 0.22) < 1e-6);
+    assert.ok(Math.abs(physics.groundHeightAt(0, -17.5) - 0.11) < 1e-6);
+    assert.ok(Math.abs(physics.groundHeightAt(0, -16) - 0) < 1e-6);
+    assert.equal(physics.groundHeightAt(2.7, -17.5), 0);
+    assert.equal(physics.surfaceAt(0, -17.5), "marble");
+  });
+
   it("pulls camera closer when solid box blocks sightline", () => {
     const physics = new CampusPhysics();
     physics.addBox(0, -3, 6, 1.5, 6, "wall");

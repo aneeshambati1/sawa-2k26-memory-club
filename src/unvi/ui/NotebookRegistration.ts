@@ -26,6 +26,7 @@ export interface NotebookCallbacks {
   onClose: () => void;
   onOpenPanel: (panel: SystemPanel, payload?: Record<string, unknown>) => void;
   onTyping: () => void;
+  onFinishWriting: () => void;
   onToast: (msg: string, ms?: number) => void;
   onPlayUi: (kind: "confirm" | "toggle" | "panel_open" | "panel_close") => void;
   onRefreshWall: () => void;
@@ -469,6 +470,9 @@ export class NotebookRegistrationController {
           }
         }
 
+        // Registration is confirmed by the backend. End the writing pose and
+        // return the physical notebook to the board shelf before showing success.
+        this.cb.onFinishWriting();
         this.mode = "success";
         this.cb.onPlayUi("confirm");
         this.cb.onRefreshWall();

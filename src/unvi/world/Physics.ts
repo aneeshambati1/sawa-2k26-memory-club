@@ -32,10 +32,21 @@ export interface ElevationZone {
   surface: "stone" | "marble" | "grass" | "asphalt" | "wood";
 }
 
+export interface ElevationRamp {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  yAtMinZ: number;
+  yAtMaxZ: number;
+  surface: "stone" | "marble" | "grass" | "asphalt" | "wood";
+}
+
 export class CampusPhysics {
   private boxes: BoxCollider[] = [];
   private cyls: CylCollider[] = [];
   private zones: ElevationZone[] = [];
+  private ramps: ElevationRamp[] = [];
 
   addBox(cx: number, cz: number, sx: number, sz: number, maxY = 8, tag?: string): void {
     this.boxes.push({
@@ -63,11 +74,34 @@ export class CampusPhysics {
     this.zones.push({ minX, maxX, minZ, maxZ, y, surface });
   }
 
+  addRamp(
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    yAtMinZ: number,
+    yAtMaxZ: number,
+    surface: ElevationRamp["surface"],
+  ): void {
+    if (maxX <= minX || maxZ <= minZ) throw new Error("Ramp bounds must have positive width and length.");
+    this.ramps.push({ minX, maxX, minZ, maxZ, yAtMinZ, yAtMaxZ, surface });
+  }
+
+  private rampHeightAt(ramp: ElevationRamp, z: number): number {
+    const t = Math.max(0, Math.min(1, (z - ramp.minZ) / (ramp.maxZ - ramp.minZ)));
+    return ramp.yAtMinZ + (ramp.yAtMaxZ - ramp.yAtMinZ) * t;
+  }
+
   groundHeightAt(x: number, z: number): number {
     let highest = 0;
     for (const zDef of this.zones) {
       if (x >= zDef.minX && x <= zDef.maxX && z >= zDef.minZ && z <= zDef.maxZ) {
         if (zDef.y > highest) highest = zDef.y;
+      }
+    }
+    for (const ramp of this.ramps) {
+      if (x >= ramp.minX && x <= ramp.maxX && z >= ramp.minZ && z <= ramp.maxZ) {
+        highest = Math.max(highest, this.rampHeightAt(ramp, z));
       }
     }
     return highest;
@@ -84,9 +118,18 @@ export class CampusPhysics {
         }
       }
     }
+    for (const ramp of this.ramps) {
+      if (x >= ramp.minX && x <= ramp.maxX && z >= ramp.minZ && z <= ramp.maxZ) {
+        const rampY = this.rampHeightAt(ramp, z);
+        if (rampY >= bestY) {
+          bestY = rampY;
+          surf = ramp.surface;
+        }
+      }
+    }
     // Promenade walkway check
-    if (surf === "grass" && Math.abs(x) <= 5.8 && z >= -18 && z <= 42) return "asphalt";
-    if (surf === "grass" && Math.hypot(x - WORLD_POS.memoryWall.x, z - WORLD_POS.memoryWall.z) < 18) return "stone";
+    if (bestY < 0 && surf === "grass" && Math.abs(x) <= 5.8 && z >= -18 && z <= 42) return "asphalt";
+    if (bestY < 0 && surf === "grass" && Math.hypot(x - WORLD_POS.memoryWall.x, z - WORLD_POS.memoryWall.z) < 18) return "stone";
     return surf;
   }
 

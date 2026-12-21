@@ -55,6 +55,7 @@ export class CampusWorld {
   private flags: FlagBanner[] = [];
   private jets: FountainJet[] = [];
   private mediaTextures: THREE.Texture[] = [];
+  private galleryMediaRevision = 0;
   private disposables: Array<{ dispose(): void }> = [];
   private textureLoader = new THREE.TextureLoader();
   private boardNotebookGroup: THREE.Group | null = null;
@@ -658,10 +659,10 @@ export class CampusWorld {
       `MEMORY #${String(slotIndex + 1).padStart(2, "0")}`,
       isWall ? "GRAND MEMORY WALL" : "MUSEUM ARCHIVE",
     );
-    const photoMat = this.track(new THREE.MeshStandardMaterial({
+    const photoMat = this.track(new THREE.MeshBasicMaterial({
       map: defaultTex,
-      roughness: 0.34,
-      metalness: 0.05,
+      color: 0xffffff,
+      toneMapped: false,
     }));
     const photoMesh = new THREE.Mesh(this.track(new THREE.PlaneGeometry(maxW - 0.04, maxH - 0.04)), photoMat);
     photoMesh.position.z = 0.092;
@@ -714,6 +715,43 @@ export class CampusWorld {
     floor.receiveShadow = true;
     g.add(floor);
     this.physics.addZone(-13, 13, mz - 11, mz + 11, 0.22, "marble");
+
+    // Central approach is a continuous, walkable transition from the Memory Wall
+    // podium down to the promenade, then up into the museum's raised marble floor.
+    // The meshes and physics ramps use the same world-space endpoints.
+    const approachWalk = new THREE.Mesh(
+      this.track(new THREE.BoxGeometry(5.2, 0.08, 8.4)),
+      mats.matCourtyard,
+    );
+    approachWalk.position.set(0, -0.028, 18.2);
+    approachWalk.receiveShadow = true;
+    approachWalk.castShadow = true;
+    g.add(approachWalk);
+    this.physics.addZone(-2.6, 2.6, -16.0, -7.6, 0.012, "stone");
+
+    const wallRampAngle = Math.atan2(0.24, 3.05);
+    const wallRamp = new THREE.Mesh(
+      this.track(new THREE.BoxGeometry(5.2, 0.24, 3.05)),
+      mats.matCourtyard,
+    );
+    wallRamp.position.set(0, 0.12, 23.9);
+    wallRamp.rotation.x = -wallRampAngle;
+    wallRamp.receiveShadow = true;
+    wallRamp.castShadow = true;
+    g.add(wallRamp);
+    this.physics.addRamp(-2.6, 2.6, -7.625, -4.575, 0, 0.24, "stone");
+
+    const museumRampAngle = Math.atan2(0.22, 3.05);
+    const museumRamp = new THREE.Mesh(
+      this.track(new THREE.BoxGeometry(5.2, 0.22, 3.05)),
+      mats.matMarble,
+    );
+    museumRamp.position.set(0, 0.11, 12.5);
+    museumRamp.rotation.x = museumRampAngle;
+    museumRamp.receiveShadow = true;
+    museumRamp.castShadow = true;
+    g.add(museumRamp);
+    this.physics.addRamp(-2.6, 2.6, -19.025, -15.975, 0.22, 0, "marble");
 
     // Colonnaded side walls with tall glass windows & interior gallery dividers
     for (const side of [-1, 1]) {
@@ -1186,6 +1224,7 @@ export class CampusWorld {
 
   /* ================== DYNAMIC REAL MEDIA BINDING (Aspect-Preserved!) ================== */
   applyGalleryMedia(items: GalleryMediaItem[]): void {
+    const mediaRevision = ++this.galleryMediaRevision;
     // Clear old runtime media textures
     for (const t of this.mediaTextures) t.dispose();
     this.mediaTextures = [];
@@ -1216,8 +1255,18 @@ export class CampusWorld {
       this.textureLoader.load(
         url,
         (tex) => {
+          if (mediaRevision !== this.galleryMediaRevision) {
+            tex.dispose();
+            return;
+          }
           tex.colorSpace = THREE.SRGBColorSpace;
+          tex.generateMipmaps = true;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.wrapS = THREE.ClampToEdgeWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
           tex.anisotropy = this.textures.anisotropy;
+          tex.needsUpdate = true;
           const img = tex.image as HTMLImageElement | undefined;
           const aspect = img && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1.33;
           item.aspectRatio = aspect;
@@ -1234,14 +1283,21 @@ export class CampusWorld {
           slot.matteMesh.scale.set((fitW + 0.14) / (slot.maxW + 0.12), (fitH + 0.14) / (slot.maxH + 0.12), 1);
           slot.frameMesh.scale.set((fitW + 0.28) / (slot.maxW + 0.28), (fitH + 0.28) / (slot.maxH + 0.28), 1);
 
-          const mat = slot.photoMesh.material as THREE.MeshStandardMaterial;
+          const mat = slot.photoMesh.material as THREE.MeshBasicMaterial;
           mat.map = tex;
+          mat.color.set(0xffffff);
+          mat.toneMapped = false;
           mat.needsUpdate = true;
           this.mediaTextures.push(tex);
         },
         undefined,
         () => {
-          /* ignore broken individual user media URL gracefully */
+          // Keep the frame stable if one signed media URL has expired or failed.
+          // The next gallery refresh retries with a fresh URL.
+          if (mediaRevision === this.galleryMediaRevision) {
+            const intDef = this.interactables.find((it) => it.id === slot.interactableId);
+            if (intDef) intDef.subtitle = "Preview unavailable — refresh the Memory Wall to retry.";
+          }
         },
       );
     });
