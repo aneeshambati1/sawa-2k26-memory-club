@@ -73,6 +73,7 @@ export class UnviGameEngine {
   private unsubStore: (() => void) | null = null;
   private targetTurnYaw: number | null = null;
   private lastWritePulseMs = 0;
+  private notebookReturnTimer = 0;
 
   constructor(
     container: HTMLElement,
@@ -248,6 +249,10 @@ export class UnviGameEngine {
   }
 
   beginNotebookInteraction(): void {
+    if (this.notebookReturnTimer) {
+      window.clearTimeout(this.notebookReturnTimer);
+      this.notebookReturnTimer = 0;
+    }
     const board = this.world.interactables.find((i) => i.kind === "registration_board");
     if (board) {
       this.targetTurnYaw = Math.atan2(-(board.position.x - this.playerPos.x), -(board.position.z - this.playerPos.z));
@@ -265,8 +270,15 @@ export class UnviGameEngine {
 
   endNotebookInteraction(): void {
     this.targetTurnYaw = null;
-    this.world.setBoardNotebookVisible(true);
     this.protagonist.endNotebookSequence();
+
+    // Let the character finish closing and lowering the held notebook before
+    // restoring the physical notebook on the registration board.
+    if (this.notebookReturnTimer) window.clearTimeout(this.notebookReturnTimer);
+    this.notebookReturnTimer = window.setTimeout(() => {
+      this.notebookReturnTimer = 0;
+      if (!this.disposed) this.world.setBoardNotebookVisible(true);
+    }, 620);
   }
 
   triggerMemoryCardPlacement(): void {
@@ -727,6 +739,8 @@ export class UnviGameEngine {
     cancelAnimationFrame(this.rafId);
     window.clearTimeout(this.timerId);
     window.clearTimeout(this.transitionTimer);
+    window.clearTimeout(this.notebookReturnTimer);
+    this.notebookReturnTimer = 0;
     window.removeEventListener("resize", this.handleResize);
     window.removeEventListener("orientationchange", this.handleOrientationChange);
     window.visualViewport?.removeEventListener("resize", this.handleResize);

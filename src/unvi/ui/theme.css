@@ -919,10 +919,12 @@ body {
 }
 
 .us-root.is-registration-entry .us-panel--notebook {
-  width: min(760px, calc(var(--us-visual-width, 100vw) - 16px));
-  max-width: calc(var(--us-visual-width, 100vw) - 16px);
+  /* Keep the notebook portrait-composed even when a browser denies the
+     requested device-orientation lock. */
+  width: min(520px, calc(var(--us-visual-width, 100vw) - 16px));
+  max-width: min(520px, calc(var(--us-visual-width, 100vw) - 16px));
   max-height: calc(var(--us-visual-height, 100dvh) - 16px);
-  background: rgba(251, 245, 234, 0.94);
+  background: rgba(251, 245, 234, 0.86);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   overscroll-behavior: contain;
@@ -937,7 +939,7 @@ body {
       rgba(155, 134, 120, 0.18) 29px,
       rgba(155, 134, 120, 0.18) 30px
     ),
-    linear-gradient(90deg, rgba(243, 232, 214, 0.96) 0%, rgba(251, 245, 234, 0.96) 6%, rgba(251, 245, 234, 0.96) 96%, rgba(239, 227, 207, 0.96) 100%);
+    linear-gradient(90deg, rgba(243, 232, 214, 0.88) 0%, rgba(251, 245, 234, 0.88) 6%, rgba(251, 245, 234, 0.88) 96%, rgba(239, 227, 207, 0.88) 100%);
 }
 
 .us-root.is-registration-entry .us-grid-2,
@@ -949,6 +951,13 @@ body {
 .us-root.is-registration-entry .us-nb-select {
   min-height: 46px;
   font-size: 16px;
+}
+
+@media (max-width: 920px) and (orientation: landscape) {
+  .us-root.is-registration-entry .us-panel--notebook {
+    width: min(440px, calc(var(--us-visual-width, 100vw) - 16px));
+    max-width: min(440px, calc(var(--us-visual-width, 100vw) - 16px));
+  }
 }
 
 /* Android keyboard reduces visualViewport height: keep the active notebook field reachable. */
